@@ -32,12 +32,23 @@ Open http://127.0.0.1:8000/ in your browser. Stop other servers using port 8000 
 
 ```bash
 cd frontend/mobile_app
-# If ios/Runner.xcodeproj is missing:
-flutter create --platforms=ios .
+# If ios/Runner.xcodeproj is missing, run: flutter create --platforms=ios .
 flutter pub get
+python3 tool/app_branding.py
 flutter devices
 flutter run -d 206D287C-9F48-49AB-830D-C1E894C2AB9C
 ```
+
+### Physical iPhone and launcher branding
+The generated iOS project is local to the Mac. Run the branding script after generating the native project and before building; it updates the existing AppIcon asset catalog and Info.plist without replacing signing settings. It uses the existing CareGrid JPEG logo. An alternative square opaque original logo can be supplied with `python3 tool/app_branding.py --logo /path/to/logo.jpg`.
+
+```bash
+python3 tool/app_branding.py
+flutter devices
+flutter run --release -d YOUR_PHYSICAL_IPHONE_ID
+```
+
+Release builds can launch from the iPhone home screen without an attached debugger. The home-screen label is CareGrid. The script does not change the bundle identifier or development team. If Flutter cannot find Runner.app, use Xcode's Runner scheme in Release mode after applying branding.
 
 Use your actual simulator ID if different. Run from a local development folder outside an iCloud-synced Desktop/Documents if codesign encounters Finder metadata. Use the three-account mobile demo picker. Staff and NGO accounts are not part of the mobile authentication directory. Beneficiary can sign out from Profile; other roles use their app bar. Restaurant opens four food-listing screens; Sponsor opens the integrated donation flow and history.
 

@@ -1,6 +1,6 @@
 name: caregrid_mobile
 version: 1.0.0+1
-description: CareGrid unified mobile application for Beneficiaries, Restaurants, Pharmacies, Labs, NGOs, and Admins.
+description: CareGrid mobile application for Beneficiaries, Restaurants and Sponsors.
 publish_to: 'none'
 
 environment:

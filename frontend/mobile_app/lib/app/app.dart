@@ -54,7 +54,7 @@ class _CareGridAppState extends State<CareGridApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'CareGrid · Compassion Connected',
+      title: 'CareGrid',
       debugShowCheckedModeBanner: false,
       theme: CareGridTheme.light,
       home: _currentUser == null
