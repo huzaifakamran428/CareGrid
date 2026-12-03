@@ -2,7 +2,7 @@
 
 GitHub Pages serves only static files. This deployment exports the existing five Django web role views using a fresh fictional demo database at build time and copies their existing static workspace modules. No database or backend is deployed.
 
-The public landing page links to all five workspaces; these links are not authentication. Do not submit personal, financial or medical information. Native server-dependent form actions are disabled. Browser-only prototype interactions remain demonstrations. The mobile app is distributed separately.
+The original CareGrid sign-in layout accepts the five public demo accounts and routes to their matching static workspaces. Credentials are checked only in browser JavaScript; session storage is used for demo navigation. This is not secure authentication or access control. The underlying static files remain public. Do not submit personal, financial or medical information. Native server-dependent form actions are disabled. Browser-only prototype interactions remain demonstrations. The mobile app is distributed separately.
 
 ## Activate
 1. Open repository Settings → Pages.

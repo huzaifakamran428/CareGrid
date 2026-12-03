@@ -4,6 +4,7 @@ Run from the repository root: python frontend/web/export_pages.py _site /CareGri
 Uses a fresh temporary SQLite database, never a local project's data.
 """
 import os
+import json
 import re
 import shutil
 import sys
@@ -31,7 +32,7 @@ PAGES = {
     "lab": ("Laboratory", "lab@chughtai-care.org", "Lab@123", "lab_portal"),
 }
 
-NOTICE = '<div role="note" style="background:#fff4e2;color:#624611;padding:10px 18px;font:600 13px system-ui;border-bottom:1px solid #ebcf9f">Public static FYP demonstration · fictional records only. No secure login, backend, real payment or medical service. <a href="' + BASE + '">Choose a workspace</a>.</div>'
+NOTICE = '<div role="note" style="background:#fff4e2;color:#624611;padding:10px 18px;font:600 13px system-ui;border-bottom:1px solid #ebcf9f">Public static FYP demonstration · fictional records only. Demo login only · no secure authentication, backend, real payment or medical service. <a href="' + BASE + '">Return to sign in</a>.</div>'
 SCRIPT = """
 <script>
 document.addEventListener('submit', function(e) {
@@ -79,26 +80,74 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
         html = re.sub(r'<input[^>]+name=["\x27]csrfmiddlewaretoken["\x27][^>]*>', '', html)
         html = re.sub(r'(<form\b[^>]*?)\saction=["\x27][^"\x27]*["\x27]', r'\1 action="#"', html, flags=re.I)
         html = re.sub(r'<body\b[^>]*>', lambda m: m[0] + NOTICE, html, count=1)
-        html = html.replace("</body>", SCRIPT + "</body>")
+        # A browser session is a navigation convenience, never authorization.
+        guard = '<script>try{if(sessionStorage.getItem("caregrid.pages.role")!==' + json.dumps(role) + '){location.replace(' + json.dumps(BASE) + ');}}catch(e){location.replace(' + json.dumps(BASE) + ');}</script>'
+        html = html.replace("</head>", guard + "</head>", 1)
+        html = html.replace("</body>", SCRIPT + '<script src="' + BASE + 'static/js/pages-signout.js"></script></body>')
         write_page(role + ".html", html)
 
-    # Reuse the original login page styling, but use public role links instead
-    # of asking visitors for credentials on a static website.
+    # Preserve the original Django sign-in layout and demo-account picker.
+    # The static demo never sends credentials to a server.
     html = paths(Client().get(reverse("web_login")).content.decode())
-    links = '<div class="d-grid gap-2">' + ''.join(
-        '<a class="btn btn-cg-outline text-start p-3" href="' + role + '.html">' + account[0] + ' workspace →</a>'
-        for role, account in PAGES.items()) + '</div>'
-    html = re.sub(r'<form\b[\s\S]*?</form>\s*<details\b[\s\S]*?</details>\s*<script>[\s\S]*?</script>', lambda _: links, html, count=1)
-    html = html.replace("Welcome Back", "Explore CareGrid")
-    html = html.replace("Enter your assigned web account credentials", "Select one of the five public demonstration workspaces.")
-    html = html.replace("Automatic Role Detection via Credentials", "Five separate demonstration workspaces")
-    html = html.replace("Sign in once with your assigned credentials. CareGrid automatically routes you to your authorized workspace", "Explore the five public, fictional CareGrid web workspaces")
+    html = re.sub(r'<input[^>]+name=["\x27]csrfmiddlewaretoken["\x27][^>]*>', '', html)
+    html = re.sub(r'<form\b[^>]*>', '<form id="cg-pages-login" method="post" action="#" autocomplete="off">', html, count=1)
+    html = html.replace('name="username" ', '').replace('name="password" ', '')
+    html = html.replace('autocomplete="username"', 'autocomplete="off"').replace('autocomplete="current-password"', 'autocomplete="off"')
+    html = html.replace('placeholder="name@organization.org"', 'placeholder="Choose a demo account below"')
+    html = html.replace('type="submit" class="btn btn-cg-primary', 'type="submit" disabled id="cg-pages-submit" class="btn btn-cg-primary', 1)
+    html = html.replace('Keep me signed in on this device', 'Keep this demo session in this tab')
+    html = html.replace('id="rememberMe" checked', 'id="rememberMe" checked disabled')
+    html = html.replace('Enter your assigned web account credentials', 'Enter a fictional demo account or select one below. Never enter a real password.')
+    html = html.replace('Sign in once with your assigned credentials. CareGrid automatically routes you to your authorized workspace', 'Try a public demo account. CareGrid routes you to its corresponding sample workspace')
+    html = html.replace('Automatic Role Detection via Credentials', 'Demo role detection via sample credentials')
+    html = html.replace('Forgot password?</a>', 'Demo accounts below</a>').replace('href="#" class="small text-decoration-none fw-semibold"', 'href="#cg-demo-accounts" class="small text-decoration-none fw-semibold"')
+    html = html.replace('<details class="mt-4">', '<details class="mt-4" id="cg-demo-accounts">', 1)
+    html = html.replace('These public credentials are for local demonstration only.', 'These public, fictional credentials are for the static demonstration only.')
+    html = html.replace('Sign In to Workspace', 'Sign In to Workspace')
+    html = html.replace('</form>', '<div id="cg-pages-error" class="alert alert-danger mt-3 mb-0" role="alert" hidden></div></form>', 1)
     html = re.sub(r'<body\b[^>]*>', lambda m: m[0] + NOTICE, html, count=1)
-    if "<form" in html or "loginPassInput" in html:
-        raise RuntimeError("Public landing page still contains a credential form.")
+    html = html.replace("</body>", '<script src="' + BASE + 'static/js/pages-login.js"></script></body>')
+    if 'id="cg-pages-login"' not in html or 'id="loginPassInput"' not in html:
+        raise RuntimeError("Static login form was not exported.")
     write_page("index.html", html)
 
     shutil.copytree(DJANGO / "static", OUT / "static")
+    accounts = {email: {"password": password, "role": role} for role, (_, email, password, _) in PAGES.items()}
+    login_js = "const demoAccounts = " + json.dumps(accounts) + ";\n"
+    login_js += r"""
+(() => {
+  const form = document.getElementById('cg-pages-login');
+  const email = document.getElementById('loginEmailInput');
+  const password = document.getElementById('loginPassInput');
+  const error = document.getElementById('cg-pages-error');
+  if (!form || !email || !password || !error) return;
+  try { sessionStorage.removeItem('caregrid.pages.role'); } catch (_) {}
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const account = Object.hasOwn(demoAccounts, email.value.trim().toLowerCase()) ?
+      demoAccounts[email.value.trim().toLowerCase()] : null;
+    if (!account || account.password !== password.value) {
+      error.textContent = 'Invalid demo credentials. Choose one of the five web demo accounts below.';
+      error.hidden = false;
+      return;
+    }
+    password.value = '';
+    try {
+      sessionStorage.setItem('caregrid.pages.role', account.role);
+    } catch (_) {
+      error.textContent = 'Enable browser session storage to continue.';
+      error.hidden = false;
+      return;
+    }
+    location.assign(account.role + '.html');
+  });
+  document.getElementById('cg-pages-submit').disabled = false;
+})();
+"""
+    (OUT / "static/js/pages-login.js").write_text(login_js, encoding="utf-8")
+    (OUT / "static/js/pages-signout.js").write_text(
+        "document.querySelectorAll('.cg-navbar a.btn-outline-light').forEach(a=>a.addEventListener('click',()=>{try{sessionStorage.removeItem('caregrid.pages.role')}catch(e){}}));",
+        encoding="utf-8")
     preview = OUT / "preview-files"
     # Export only the web prototype assets and known static HTML pages, never
     # databases, Python source, .env files, uploaded documents or backend code.
