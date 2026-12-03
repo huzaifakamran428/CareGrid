@@ -1,0 +1,43 @@
+name: Deploy CareGrid to GitHub Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/web/**'
+      - '.github/workflows/pages.yml'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: caregrid-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r frontend/web/django_portal/requirements.txt
+      - name: Export public static demo
+        run: python frontend/web/export_pages.py _site "/${GITHUB_REPOSITORY#*/}/"
+      - name: Verify output
+        run: |
+          for page in index admin membership ngo pharmacy lab; do test -s "_site/$page.html" || exit 1; done
+          node --check _site/static/js/workspace.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment
