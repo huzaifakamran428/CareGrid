@@ -33,7 +33,11 @@ jobs:
           grep -q 'id="cg-pages-login"' _site/index.html
           grep -q 'id="loginEmailInput"' _site/index.html
           grep -q 'id="loginPassInput"' _site/index.html
-          if grep -qE 'Explore CareGrid|Public static FYP demonstration|Choose a workspace' _site/index.html; then exit 1; fi
+          if grep -q 'Explore CareGrid' _site/index.html; then exit 1; fi
+          if grep -riEn --include='*.html' 'Public static FYP demonstration|No secure login, backend, real payment or medical service|Choose a workspace|Public frontend demo · fictional data only' _site; then
+            echo 'Unexpected legacy announcement text in generated pages'
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

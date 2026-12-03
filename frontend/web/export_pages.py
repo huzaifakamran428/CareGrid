@@ -32,7 +32,6 @@ PAGES = {
     "lab": ("Laboratory", "lab@chughtai-care.org", "Lab@123", "lab_portal"),
 }
 
-DEMO_NOTICE = "Public frontend demo · fictional data only. No secure authentication or live services."
 SCRIPT = """
 <script>
 document.addEventListener('submit', function(e) {
@@ -79,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
         # form destinations, prevent submitting data, and remove CSRF tokens.
         html = re.sub(r'<input[^>]+name=["\x27]csrfmiddlewaretoken["\x27][^>]*>', '', html)
         html = re.sub(r'(<form\b[^>]*?)\saction=["\x27][^"\x27]*["\x27]', r'\1 action="#"', html, flags=re.I)
-        html = html.replace("Local FYP demonstration · fictional data", DEMO_NOTICE)
+        html = html.replace("Local FYP demonstration · fictional data", "CareGrid · Demo workspace")
         # A browser session is a navigation convenience, never authorization.
         guard = '<script>try{if(sessionStorage.getItem("caregrid.pages.role")!==' + json.dumps(role) + '){location.replace(' + json.dumps(BASE) + ');}}catch(e){location.replace(' + json.dumps(BASE) + ');}</script>'
         html = html.replace("</head>", guard + "</head>", 1)
@@ -105,11 +104,11 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
     html = html.replace('These public credentials are for local demonstration only.', 'These public, fictional credentials are for the static demonstration only.')
     html = html.replace('Sign In to Workspace', 'Sign In to Workspace')
     html = html.replace('</form>', '<div id="cg-pages-error" class="alert alert-danger mt-3 mb-0" role="alert" hidden></div></form>', 1)
-    html = html.replace("Local demonstration only. Use fictional data; no real financial or medical information.", DEMO_NOTICE + " Never enter real credentials or medical information.")
+    html = html.replace("Local demonstration only. Use fictional data; no real financial or medical information.", "CareGrid demo · Use sample credentials only.")
     html = html.replace("</body>", '<script src="' + BASE + 'static/js/pages-login.js"></script></body>')
     if 'id="cg-pages-login"' not in html or 'id="loginPassInput"' not in html or "Explore CareGrid" in html:
         raise RuntimeError("Static login form was not exported.")
-    html = html.replace("static/js/pages-login.js", "static/js/pages-login.js?v=3")
+    html = html.replace("static/js/pages-login.js", "static/js/pages-login.js?v=4")
     write_page("index.html", html)
 
     shutil.copytree(DJANGO / "static", OUT / "static")
