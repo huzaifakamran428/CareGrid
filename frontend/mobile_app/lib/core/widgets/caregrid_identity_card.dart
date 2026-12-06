@@ -13,6 +13,7 @@ class CareGridIdentityCard extends StatelessWidget {
     this.address = 'Lahore',
     this.status = 'ACTIVE · DEMO',
     this.compact = false,
+    this.liveRecord = false,
   });
 
   final String name;
@@ -22,6 +23,7 @@ class CareGridIdentityCard extends StatelessWidget {
   final String address;
   final String status;
   final bool compact;
+  final bool liveRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -129,8 +131,8 @@ class CareGridIdentityCard extends StatelessWidget {
                 Text('Issued $issuedAt', style: const TextStyle(
                   color: CareGridPalette.secondaryText, fontSize: 10,
                 )),
-                const Text('FRONTEND PROTOTYPE · NOT VALID FOR VERIFICATION',
-                  style: TextStyle(color: CareGridPalette.primaryDeep,
+                Text(liveRecord ? 'LIVE NGO RECORD · NOT A SIGNED CREDENTIAL' : 'FRONTEND PROTOTYPE · NOT VALID FOR VERIFICATION',
+                  style: const TextStyle(color: CareGridPalette.primaryDeep,
                     fontSize: 8, fontWeight: FontWeight.w900,
                     letterSpacing: .25)),
               ],
