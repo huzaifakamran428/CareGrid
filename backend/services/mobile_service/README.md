@@ -2,6 +2,10 @@
 
 This is a **temporary standalone Django REST integration service**, not the final shared authentication/NGO database. On the branch used for this change the shared auth and beneficiary Python files were empty; this service avoids editing SP2-01–06 and SP2-10–12. Only use fictional beneficiary data until the team has integrated and reviewed the shared source of truth.
 
+
+## Branch integration
+The service code is on `feature/backend`, its migration package on `feature/database`, and the Flutter client on `feature/mobile`, per the CareGrid branching strategy. Combine all three in `develop` after review before running the complete setup below; the individual branches are intentionally partial. The temporary `feature/mobile-sprint2` branch is superseded.
+
 ## Local setup (macOS)
 From this directory:
 ```sh
