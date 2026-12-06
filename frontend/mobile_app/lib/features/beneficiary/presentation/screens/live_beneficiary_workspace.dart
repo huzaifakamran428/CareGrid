@@ -43,7 +43,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
 
   Future<void> _restore() async {
     try {
-      if (await _api.restore()) await _refresh();
+      if (await _api.restore()) {
+        if (mounted) setState(() {});
+        await _refresh();
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Secure session unavailable. Sign in again.');
     } finally {
@@ -97,6 +100,8 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
       }
     } on MobileApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Unable to complete secure sign-in.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

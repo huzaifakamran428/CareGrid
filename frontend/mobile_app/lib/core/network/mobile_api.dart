@@ -84,7 +84,7 @@ class MobileApi {
         await _storage.delete(key: _key);
       }
     } catch (_) {
-      await signOut();
+      try { await signOut(); } catch (_) { _token = null; }
       throw const MobileApiException('Secure session storage unavailable.');
     }
   }

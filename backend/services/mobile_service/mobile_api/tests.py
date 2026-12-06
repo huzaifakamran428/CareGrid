@@ -85,3 +85,13 @@ class MobileTests(APITestCase):
         self.sign_in()
         self.assertEqual(self.client.get(self.root+"beneficiary/me/?user_id="+str(other.pk)).data["full_name"],"Fictional Test")
         self.assertEqual(self.client.patch(self.root+"beneficiary/me/",{"account_status":"blocked"}).status_code,405)
+
+    def test_sensitive_responses_not_cached(self):
+        self.sign_in()
+        response=self.client.get(self.root+"beneficiary/me/")
+        self.assertIn("no-store", response["Cache-Control"])
+
+    def test_expired_session(self):
+        self.sign_in()
+        MobileSession.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(self.client.get(self.root+"beneficiary/me/").status_code,401)
