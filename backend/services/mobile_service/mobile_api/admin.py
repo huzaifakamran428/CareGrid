@@ -1,0 +1,29 @@
+from django.contrib import admin
+from .models import Beneficiary, MobileSession, EmailChallenge
+
+@admin.register(Beneficiary)
+class BeneficiaryAdmin(admin.ModelAdmin):
+    list_display = ("id", "ngo_reference", "account_status", "card_status", "updated_at")
+    list_filter = ("account_status", "card_status")
+    readonly_fields = ("updated_at",)
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.account_status != "active":
+            MobileSession.objects.filter(user=obj.user).delete()
+            EmailChallenge.objects.filter(user=obj.user, consumed=False).update(consumed=True)
