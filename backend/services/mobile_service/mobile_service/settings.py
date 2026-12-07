@@ -71,3 +71,20 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {"mobile_login": "10/min", "mobile_verify": "15/min"},
 }
+
+
+# Local integration uses the existing CareGrid System Admin UI with the same
+# database and actual Django administrator credentials as the mobile APIs.
+# Never serve the demonstration portal in a production deployment.
+CAREGRID_INTEGRATED_ADMIN = DEBUG and os.getenv("CAREGRID_INTEGRATED_ADMIN", "1") == "1"
+if CAREGRID_INTEGRATED_ADMIN:
+    import sys
+    PORTAL_ROOT = BASE_DIR.parents[2] / "frontend" / "web" / "django_portal"
+    sys.path.insert(0, str(PORTAL_ROOT))
+    INSTALLED_APPS += ["modules.auth_module", "modules.admin_module"]
+    TEMPLATES[0]["DIRS"] = [PORTAL_ROOT / "templates"]
+    STATICFILES_DIRS = [PORTAL_ROOT / "static"]
+    MIDDLEWARE += [
+        "django.middleware.clickjacking.XFrameOptionsMiddleware",
+        "mobile_api.portal.AdminWorkspaceMiddleware",
+    ]

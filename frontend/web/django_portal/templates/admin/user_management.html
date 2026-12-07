@@ -34,7 +34,7 @@
       </button>
     </div>
     <span class="badge badge-active px-3 py-2 rounded-pill">
-      <i class="bi bi-circle-fill me-1" style="font-size: 0.55rem;"></i> Demo data
+      <i class="bi bi-circle-fill me-1" style="font-size: 0.55rem;"></i> {% if mobile_backend_connected %}Mobile backend connected · local test{% else %}Demo data{% endif %}
     </span>
   </div>
 
@@ -144,6 +144,7 @@
 
     <!-- TAB 2: Account & Role Control -->
     <div class="tab-pane fade {% if active_tab == 'users' or not active_tab %}show active{% endif %}" id="tabUsers">
+      {% if mobile_backend_connected %}{% include "admin/mobile_beneficiary_accounts.html" %}<div class="cg-label mt-4 mb-2">Other roles — existing demonstration data only</div>{% endif %}
       <div class="cg-card p-4">
         <div class="row g-2 align-items-center mb-4">
           <div class="col-md-7">
@@ -246,6 +247,7 @@
 
     <!-- TAB 3: Beneficiary Registry -->
     <div class="tab-pane fade {% if active_tab == 'beneficiaries' %}show active{% endif %}" id="tabBeneficiaries">
+      {% if mobile_backend_connected %}{% include "admin/mobile_beneficiary_registry.html" %}{% else %}
       <div class="cg-card p-4">
         <div class="row g-4">
           <div class="col-lg-7">
@@ -300,6 +302,7 @@
           </div>
         </div>
       </div>
+      {% endif %}
     </div>
 
     <!-- TAB 4: Surplus Food Tracking -->
