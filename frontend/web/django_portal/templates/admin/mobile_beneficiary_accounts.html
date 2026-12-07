@@ -1,0 +1,33 @@
+<section class="cg-card p-4 mb-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h5 class="fw-bold mb-1"><i class="bi bi-people-fill me-2"></i>Mobile beneficiary accounts</h5>
+      <p class="text-muted small mb-0">Connected to the mobile API database. Use fictional test records only.</p></div>
+    <span class="badge badge-active px-3 py-2">{{ mobile_records|length }} records</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>Beneficiary / email</th><th>Registered NGO</th><th>Account status</th><th>Access control</th></tr></thead>
+      <tbody>
+      {% for p in mobile_records %}
+      <tr>
+        <td><strong>{{ p.full_name }}</strong><br><small>{{ p.user.email }}</small></td>
+        <td>{{ p.ngo_name }}</td>
+        <td><span class="badge {% if p.account_status == 'active' %}badge-active{% else %}badge-suspended{% endif %}">{{ p.get_account_status_display }}</span></td>
+        <td>
+          {% if p.account_status == 'active' or p.account_status == 'blocked' %}
+          <form method="post" action="{% url 'mobile_beneficiary_access' p.pk %}">{% csrf_token %}
+            {% if p.account_status == 'active' %}
+            <button class="btn btn-sm btn-outline-danger" name="action" value="block_account">Suspend account</button>
+            {% else %}
+            <button class="btn btn-sm btn-cg-primary" name="action" value="reactivate_account">Reactivate account</button>
+            {% endif %}
+          </form>
+          {% else %}<span class="text-muted small">NGO registration pending</span>{% endif %}
+        </td>
+      </tr>
+      {% empty %}<tr><td colspan="4" class="text-muted">No mobile beneficiaries registered in this database.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small text-muted mb-0">Suspending an account revokes mobile sessions and pending email verification codes. Registration remains the NGO's responsibility.</p>
+</section>
