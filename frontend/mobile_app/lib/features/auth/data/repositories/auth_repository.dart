@@ -39,6 +39,19 @@ class CareGridAuthRepository {
 
   bool emailExists(String email) => _accounts.containsKey(email.trim().toLowerCase());
 
+  PortalUser registerDemoPartner({
+    required String name, required String email, required String password,
+    required CareGridPortalRole role,
+  }) {
+    if (role == CareGridPortalRole.beneficiary) throw ArgumentError('Use beneficiary demo signup');
+    final cleanEmail = email.trim().toLowerCase();
+    if (_accounts.containsKey(cleanEmail)) throw StateError('Account already exists');
+    final user = PortalUser(id: 'CG-DEMO-${_accounts.length}', name: name.trim(),
+      email: cleanEmail, role: role, subtitle: 'Fictional demo account');
+    _accounts[cleanEmail] = (password: password, user: user);
+    return user;
+  }
+
   PortalUser registerBeneficiary({
     required String fullName,
     required String cnic,

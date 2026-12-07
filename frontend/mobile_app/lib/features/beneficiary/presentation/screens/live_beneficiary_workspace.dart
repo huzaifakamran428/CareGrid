@@ -3,24 +3,25 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../core/widgets/caregrid_identity_card.dart';
+import '../../../auth/presentation/screens/unified_auth_screen.dart';
+import '../../../auth/domain/entities/portal_user.dart';
 
 /// SP2-07 / SP2-08 / SP2-09: real beneficiary session; never falls back to demo records.
 class LiveBeneficiaryWorkspace extends StatefulWidget {
-  const LiveBeneficiaryWorkspace({super.key, this.api});
+  const LiveBeneficiaryWorkspace({super.key, this.api, this.onDemoAuthenticated});
   final MobileApi? api;
+  final ValueChanged<PortalUser>? onDemoAuthenticated;
   @override
   State<LiveBeneficiaryWorkspace> createState() => _LiveBeneficiaryWorkspaceState();
 }
 
 class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> with WidgetsBindingObserver {
   late final MobileApi _api = widget.api ?? MobileApi();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
   final _code = TextEditingController();
   final _form = GlobalKey<FormState>();
   Map<String, dynamic>? _profile, _card;
   String? _challenge, _error;
-  bool _busy = true, _remember = false, _hide = true, _refreshing = false;
+  bool _busy = true, _remember = false, _refreshing = false;
   int _tab = 0, _generation = 0;
   Timer? _poll;
 
@@ -82,22 +83,31 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
     }
   }
 
+  Future<void> _beginLogin(String email, String password, bool remember) async {
+    if (_busy || _api.signedIn) return;
+    setState(() { _busy = true; _error = null; _remember = remember; });
+    try {
+      final challenge = await _api.login(email, password);
+      if (mounted) setState(() => _challenge = challenge);
+    } on MobileApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Unable to complete secure sign-in.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
     setState(() { _busy = true; _error = null; });
     try {
-      if (_challenge == null) {
-        final challenge = await _api.login(_email.text, _password.text);
-        if (!mounted) return;
-        setState(() => _challenge = challenge);
-        _password.clear();
-      } else {
-        await _api.verify(_challenge!, _code.text.trim(), remember: _remember);
-        if (!mounted) return;
-        _code.clear();
-        setState(() => _challenge = null);
-        await _refresh();
-      }
+      if (_challenge == null) return;
+      await _api.verify(_challenge!, _code.text.trim(), remember: _remember);
+      if (!mounted) return;
+      _code.clear();
+      setState(() => _challenge = null);
+      await _refresh();
     } on MobileApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -119,7 +129,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
   void dispose() {
     _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    _email.dispose(); _password.dispose(); _code.dispose(); _api.close();
+    _code.dispose(); _api.close();
     super.dispose();
   }
 
@@ -130,28 +140,20 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
     child: Text(text, style: const TextStyle(color: CareGridPalette.danger)),
   );
 
-  Widget _login() => Scaffold(
-    body: SafeArea(child: Center(child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Form(key: _form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Image.asset('assets/images/caregrid_logo.png', height: 88),
-        const Text('CareGrid', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        Text(_challenge == null ? 'Beneficiary sign in' : 'Verify your email', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        if (_challenge == null) ...[
-          TextFormField(controller: _email, keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email address', prefixIcon: Icon(Icons.email_outlined)),
-            validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v?.trim() ?? '') ? null : 'Enter a valid email'),
-          const SizedBox(height: 12),
-          TextFormField(controller: _password, obscureText: _hide,
-            decoration: InputDecoration(labelText: 'Password', suffixIcon: IconButton(
-              icon: Icon(_hide ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _hide = !_hide))),
-            validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null),
-          CheckboxListTile(value: _remember, onChanged: _busy ? null : (v) => setState(() => _remember = v ?? false),
-            title: const Text('Keep me signed in securely'), contentPadding: EdgeInsets.zero),
-          const Text('Use the account provided by your NGO. Contact the NGO to register or restore access.'),
-        ] else ...[
+  Widget _login() {
+    if (_challenge == null) {
+      return UnifiedAuthScreen(
+        onAuthenticated: widget.onDemoAuthenticated ?? (_) {},
+        onLiveSignIn: _beginLogin, busy: _busy, error: _error,
+        allowDemoPreview: widget.onDemoAuthenticated != null,
+      );
+    }
+    return Scaffold(
+      body: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Form(key: _form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Image.asset('assets/images/caregrid_logo.png', height: 88),
+          const Text('Verify your email', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
           const Text('Enter the six-digit code sent to your email. It expires after five minutes.'),
           const SizedBox(height: 12),
           TextFormField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
@@ -159,14 +161,13 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
             validator: (v) => RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '') ? null : 'Enter a six-digit code'),
           TextButton(onPressed: _busy ? null : () => setState(() { _challenge = null; _error = null; _code.clear(); }),
             child: const Text('Back / request another code')),
-        ],
-        if (_error != null) _notice(_error!),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _busy ? null : _submit, child: Text(_challenge == null ? 'Sign in' : 'Verify and sign in')),
-        if (_busy) const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator())),
-      ])),
-    ))),
-  );
+          if (_error != null) _notice(_error!),
+          FilledButton(onPressed: _busy ? null : _submit, child: const Text('Verify and sign in')),
+          if (_busy) const Center(child: CircularProgressIndicator()),
+        ])),
+      ))),
+    );
+  }
 
   Widget _cardView() {
     final status = _value(_card, 'status');

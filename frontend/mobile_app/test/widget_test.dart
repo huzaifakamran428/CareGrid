@@ -9,7 +9,7 @@ void main() {
     await tester.pumpWidget(const CareGridApp());
     await tester.pumpAndSettle();
     expect(find.text('CareGrid'), findsWidgets);
-    expect(find.text('Beneficiary sign in'), findsOneWidget);
+    expect(find.text('Sign In to CareGrid'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
