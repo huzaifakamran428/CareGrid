@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme/caregrid_theme.dart';
+import '../features/beneficiary/presentation/screens/live_beneficiary_workspace.dart';
 import '../features/sponsor/presentation/screens/sponsor_workspace.dart';
 import '../features/chatbot/presentation/screens/chatbot_screen.dart';
 import '../features/chatbot/presentation/screens/chat_history_screen.dart';
@@ -26,6 +27,7 @@ class CareGridApp extends StatefulWidget {
 }
 
 class _CareGridAppState extends State<CareGridApp> {
+  static const _demoMode = bool.fromEnvironment('CAREGRID_DEMO');
   PortalUser? _currentUser;
 
   @override
@@ -57,7 +59,9 @@ class _CareGridAppState extends State<CareGridApp> {
       title: 'CareGrid',
       debugShowCheckedModeBanner: false,
       theme: CareGridTheme.light,
-      home: _currentUser == null
+      home: !widget.startAuthenticated && !_demoMode
+          ? const LiveBeneficiaryWorkspace()
+          : _currentUser == null
           ? UnifiedAuthScreen(onAuthenticated: (user) => setState(() => _currentUser = user))
           : _buildPortalForUser(_currentUser!),
     );
