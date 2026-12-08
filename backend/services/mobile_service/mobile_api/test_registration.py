@@ -1,0 +1,99 @@
+from unittest import skipUnless
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core import mail
+from django.core.cache import cache
+from django.test import override_settings
+from django.urls import reverse
+from rest_framework.test import APITestCase
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary
+
+@skipUnless(settings.CAREGRID_INTEGRATED_ADMIN,"Local registration integration")
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class RegistrationTests(APITestCase):
+    root="/api/mobile/v1/"
+    def setUp(self):
+        cache.clear()
+        self.admin=get_user_model().objects.create_superuser("reviewer","reviewer@example.test","Local-reviewer-password-42!")
+    def payload(self,role="beneficiary"):
+        data={"role":role,"full_name":"Fictional Applicant","email":"applicant@example.test","password":"A-unique-local-passphrase-49!","phone":"03000000000","address":"Fictional address","cnic":"12345-1234567-1",
+              "identity":SimpleUploadedFile("identity.pdf",b"%PDF-1.4 synthetic identity")}
+        if role=="beneficiary":
+            data.update(utility_bills=SimpleUploadedFile("bills.pdf",b"%PDF-1.4 synthetic bills"),
+                        photo=SimpleUploadedFile("photo.png",b"\x89PNG\r\n\x1a\nsynthetic photo"))
+        elif role in ("ngo","restaurant"):
+            data["registration"]=SimpleUploadedFile("registration.pdf",b"%PDF-1.4 synthetic registration")
+        elif role in ("pharmacy","lab"):
+            data["license"]=SimpleUploadedFile("license.pdf",b"%PDF-1.4 synthetic license")
+        return data
+    def apply(self,role="beneficiary"):
+        response=self.client.post(self.root+"auth/signup/",self.payload(role),format="multipart")
+        self.assertEqual(response.status_code,201,response.data)
+        app=Application.objects.get(pk=response.data["reference"])
+        self.assertEqual(app.status,"pending")
+        self.assertTrue(app.user.check_password("A-unique-local-passphrase-49!"))
+        self.assertFalse(app.user.is_staff)
+        return app
+    def test_real_upload_pending_and_approval(self):
+        app=self.apply()
+        self.assertEqual(app.documents.count(),3)
+        self.assertTrue(bytes(app.documents.get(kind="identity").content).startswith(b"%PDF"))
+        self.assertFalse(Beneficiary.objects.filter(user=app.user).exists())
+        credentials={"email":app.user.email,"password":"A-unique-local-passphrase-49!"}
+        self.assertEqual(self.client.post(self.root+"auth/login/",credentials).status_code,401)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("registration_reviews")),str(app.pk))
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_name":"Test NGO","ngo_reference":"NGO-TEST"})
+        app.refresh_from_db()
+        self.assertEqual(app.status,"approved")
+        self.assertEqual(Beneficiary.objects.get(user=app.user).account_status,"active")
+        self.client.logout()
+        response=self.client.post(self.root+"auth/login/",credentials)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(mail.outbox),1)
+    def test_rejection_and_private_documents(self):
+        app=self.apply()
+        doc=app.documents.first()
+        url=reverse("registration_document",args=[doc.pk])
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(app.user)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(url)["Content-Disposition"],'attachment; filename="'+doc.filename+'"')
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"reject","reason":"Documents incomplete"})
+        app.refresh_from_db()
+        self.assertEqual(app.status,"rejected")
+        self.assertFalse(Beneficiary.objects.filter(user=app.user).exists())
+    def test_no_staff_signup_or_fake_document(self):
+        data=self.payload("admin")
+        self.assertEqual(self.client.post(self.root+"auth/signup/",data,format="multipart").status_code,400)
+        data=self.payload()
+        data["identity"]=SimpleUploadedFile("fake.pdf",b"not a supported format")
+        self.assertEqual(self.client.post(self.root+"auth/signup/",data,format="multipart").status_code,400)
+        self.assertFalse(Application.objects.exists())
+    def test_approved_partner_has_no_beneficiary_permissions(self):
+        import re
+        app=self.apply("restaurant")
+        self.client.force_login(self.admin)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
+        self.client.logout()
+        response=self.client.post(self.root+"auth/login/",{"email":app.user.email,"password":"A-unique-local-passphrase-49!"})
+        self.assertEqual(response.status_code,200)
+        code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
+        response=self.client.post(self.root+"auth/verify/",{"challenge_id":response.data["challenge_id"],"code":code})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.data["role"],"restaurant")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer "+response.data["token"])
+        self.assertEqual(self.client.get(self.root+"beneficiary/me/").data["role"],"restaurant")
+        self.assertEqual(self.client.get(self.root+"beneficiary/me/digital-id/").status_code,403)
+    def test_pending_web_account_otp_and_status(self):
+        import re
+        app=self.apply("ngo")
+        response=self.client.post(reverse("web_login"),{"username":app.user.email,"password":"A-unique-local-passphrase-49!","action":"login"})
+        self.assertContains(response,"Verify your email")
+        code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
+        self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
+        self.assertContains(self.client.get(reverse("registration_account")),"Pending")
+        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)

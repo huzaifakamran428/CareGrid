@@ -4,15 +4,17 @@ import 'package:flutter/foundation.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/entities/portal_user.dart';
+import 'live_signup_form.dart';
 
 class UnifiedAuthScreen extends StatefulWidget {
   final ValueChanged<PortalUser> onAuthenticated;
   final Future<void> Function(String email, String password, bool remember)? onLiveSignIn;
+  final SubmitRegistration? onLiveSignup;
   final bool busy;
   final String? error;
   final bool allowDemoPreview;
   const UnifiedAuthScreen({super.key, required this.onAuthenticated,
-    this.onLiveSignIn, this.busy = false, this.error, this.allowDemoPreview = false});
+    this.onLiveSignIn, this.onLiveSignup, this.busy = false, this.error, this.allowDemoPreview = false});
 
   @override
   State<UnifiedAuthScreen> createState() => _UnifiedAuthScreenState();
@@ -173,7 +175,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     final headerSubtitle = !_isSignup
         ? 'Beneficiaries, restaurants and sponsors only'
         : switch (_signupStep) {
-            0 => _live ? 'Choose your role to see registration instructions' : 'Demo registration — fictional information only',
+            0 => _live ? 'Complete your application and upload documents' : 'Demo registration — fictional information only',
             1 => 'Step 1 of 2: Household, Income & Assistance Details',
             _ => 'Linked to Application Ref: CG-APP-2026-8841',
           };
@@ -337,7 +339,10 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                   child: !_isSignup
                       ? _buildLoginForm()
                       : switch (_signupStep) {
-                          0 => _live ? _buildRegistrationInstructions() : _buildSignupStep1(),
+                          0 => _live
+                            ? (widget.onLiveSignup == null ? const Text('Registration is unavailable.') :
+                              LiveSignupForm(submit:widget.onLiveSignup!,onSignIn:()=>setState(()=>_isSignup=false)))
+                            : _buildSignupStep1(),
                           1 => _buildSignupStep2(),
                           _ => _buildSignupStep3(),
                         },
@@ -362,23 +367,6 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     onChanged: (role) {
       if (role != null) setState(() => _signupRole = role);
     },
-  );
-
-  Widget _buildRegistrationInstructions() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _roleSelector(),
-      const SizedBox(height: 16),
-      Text(switch (_signupRole) {
-        CareGridPortalRole.beneficiary => 'Visit your NGO to register with your eligibility documents. Your NGO provides your account credentials and issues your Digital ID. Public self-registration is not enabled.',
-        CareGridPortalRole.restaurant => 'Restaurant registration and live authentication will be connected in the food redistribution sprint.',
-        CareGridPortalRole.sponsor => 'Sponsor registration and live authentication will be connected in the financial management sprint.',
-      }),
-      const SizedBox(height: 16),
-      FilledButton(onPressed: () => setState(() => _isSignup = false), child: const Text('Back to Sign In')),
-      if (_canPreview)
-        TextButton(onPressed: () => setState(() => _preview = true), child: const Text('Try demo signup (fictional data only)')),
-    ],
   );
 
   Widget _buildSignupStep1() {
@@ -863,7 +851,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           ),
           const SizedBox(height: 12),
           if (_live) ...[
-            const Text('Live accounts: use the credentials provided by your NGO. Restaurant and sponsor backend authentication is not yet available.'),
+            const Text('Use your approved CareGrid account. Pending applications can be tracked through the unified web gateway. NGO, pharmacy, lab and staff use the web portal.'),
             if (widget.error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(widget.error!, style: const TextStyle(color: CareGridPalette.danger))),
             if (widget.busy) const Center(child: CircularProgressIndicator()),

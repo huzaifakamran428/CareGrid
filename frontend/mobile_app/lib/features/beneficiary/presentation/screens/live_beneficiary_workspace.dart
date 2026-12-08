@@ -61,14 +61,14 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
     final generation = _generation;
     try {
       final account = await _api.status();
-      if (account['role'] != 'beneficiary' || account['account_status'] != 'active') {
+      if (!const ['beneficiary','restaurant','sponsor'].contains(account['role']) || account['account_status'] != 'active') {
         throw const MobileApiException('Account access restricted.', 403);
       }
       final profile = await _api.profile();
-      if (profile['role'] != 'beneficiary' || profile['account_status'] != 'active') {
+      if (profile['role'] != account['role'] || profile['account_status'] != 'active') {
         throw const MobileApiException('Account access restricted.', 403);
       }
-      final card = await _api.digitalId();
+      final card = account['role'] == 'beneficiary' ? await _api.digitalId() : <String,dynamic>{};
       if (!mounted || generation != _generation) return;
       setState(() { _profile = profile; _card = card; _error = null; });
     } on MobileApiException catch (e) {
@@ -144,8 +144,8 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
     if (_challenge == null) {
       return UnifiedAuthScreen(
         onAuthenticated: widget.onDemoAuthenticated ?? (_) {},
-        onLiveSignIn: _beginLogin, busy: _busy, error: _error,
-        allowDemoPreview: widget.onDemoAuthenticated != null,
+        onLiveSignIn: _beginLogin, onLiveSignup: _api.signup, busy: _busy, error: _error,
+        allowDemoPreview: false,
       );
     }
     return Scaffold(
@@ -188,6 +188,21 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
 
   Widget _field(String label, String key) => ListTile(
     title: Text(label), subtitle: Text(_value(_profile, key)),
+  );
+
+  Widget _partnerDashboard() => Scaffold(
+    appBar:AppBar(title:const Text('CareGrid'),actions:[
+      IconButton(onPressed:_busy?null:_refresh,tooltip:'Refresh',icon:const Icon(Icons.refresh)),
+      IconButton(onPressed:_busy?null:_logout,tooltip:'Sign out',icon:const Icon(Icons.logout)),
+    ]),
+    body:RefreshIndicator(onRefresh:_refresh,child:ListView(
+      physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(18),children:[
+        Text('Welcome, ${_value(_profile,'full_name')}',style:Theme.of(context).textTheme.headlineSmall),
+        _field('Account type','role'),_field('Email','email'),_field('Phone','phone'),
+        _field('Address','address'),_field('Account status','account_status'),
+        const Text('Your account is approved. The service dashboard will be connected in its assigned sprint.'),
+      ],
+    )),
   );
 
   Widget _dashboard() => Scaffold(
@@ -234,7 +249,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
 
   @override
   Widget build(BuildContext context) {
-    if (_api.signedIn) return _dashboard();
+    if (_api.signedIn) {
+      if (const ['restaurant','sponsor'].contains(_profile?['role'])) return _partnerDashboard();
+      return _dashboard();
+    }
     return _login();
   }
 }

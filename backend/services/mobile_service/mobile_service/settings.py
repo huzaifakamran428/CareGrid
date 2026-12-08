@@ -69,7 +69,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"mobile_login": "10/min", "mobile_verify": "15/min"},
+    "DEFAULT_THROTTLE_RATES": {"mobile_login": "10/min", "mobile_verify": "15/min", "mobile_signup": "5/hour"},
 }
 
 
@@ -88,3 +88,8 @@ if CAREGRID_INTEGRATED_ADMIN:
         "django.middleware.clickjacking.XFrameOptionsMiddleware",
         "mobile_api.portal.AdminWorkspaceMiddleware",
     ]
+
+# Limit multipart form shape; the reverse proxy must also enforce a total body limit.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 256 * 1024
+DATA_UPLOAD_MAX_NUMBER_FILES = 4
+FILE_UPLOAD_MAX_MEMORY_SIZE = 512 * 1024

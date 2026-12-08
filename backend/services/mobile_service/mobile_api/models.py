@@ -43,3 +43,30 @@ class MobileSession(models.Model):
     token_hash = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+class RegistrationApplication(models.Model):
+    ROLES = [(x, x.title()) for x in ("beneficiary", "restaurant", "sponsor", "ngo", "pharmacy", "lab")]
+    STATES = [(x, x.title()) for x in ("pending", "approved", "rejected")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role = models.CharField(max_length=16, choices=ROLES)
+    full_name = models.CharField(max_length=200)
+    phone = models.CharField(max_length=32)
+    address = models.CharField(max_length=500)
+    cnic = models.CharField(max_length=15, blank=True)
+    status = models.CharField(max_length=12, choices=STATES, default="pending", db_index=True)
+    decision_reason = models.CharField(max_length=500, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="reviewed_caregrid_applications")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RegistrationDocument(models.Model):
+    application = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="documents")
+    kind = models.CharField(max_length=32)
+    filename = models.CharField(max_length=200)
+    content_type = models.CharField(max_length=40)
+    content = models.BinaryField(editable=False)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["application", "kind"], name="unique_registration_document_kind")]

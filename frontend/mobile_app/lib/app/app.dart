@@ -62,7 +62,7 @@ class _CareGridAppState extends State<CareGridApp> {
       home: _currentUser != null
           ? _buildPortalForUser(_currentUser!)
           : !widget.startAuthenticated && !_demoMode
-          ? LiveBeneficiaryWorkspace(onDemoAuthenticated: (user) => setState(() => _currentUser = user))
+          ? const LiveBeneficiaryWorkspace()
           : UnifiedAuthScreen(onAuthenticated: (user) => setState(() => _currentUser = user)),
     );
   }

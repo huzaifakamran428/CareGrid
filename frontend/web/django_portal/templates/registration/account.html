@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}CareGrid — Account Status{% endblock %}
+{% block content %}<div class="container py-5" style="max-width:760px"><div class="cg-card p-4">
+<h1 class="h3">CareGrid account</h1>
+{% if membership %}<h2 class="h5">Membership Administrator</h2><p>Your staff identity is authenticated. Licensing and membership operations are not connected to this service yet.</p>{% else %}
+<h2 class="h5">{{ application.full_name }}</h2><p>Role: {{ application.get_role_display }}</p><p>Reference: {{ application.pk }}</p><p>Status: <strong>{{ application.get_status_display }}</strong></p>
+{% if application.decision_reason %}<p>Reviewer note: {{ application.decision_reason }}</p>{% endif %}
+{% if application.status == 'pending' %}<p>Your documents are awaiting review.</p>{% elif application.status == 'rejected' %}<p>Contact CareGrid support about this decision.</p>{% elif application.role == 'beneficiary' or application.role == 'restaurant' or application.role == 'sponsor' %}<p>Sign in using the CareGrid mobile app. Beneficiary services remain subject to account status.</p>{% else %}<p>Your account is approved. Your organization's service dashboard still requires integration with its backend.</p>{% endif %}
+{% endif %}
+<form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-cg-outline">Sign Out</button></form>
+</div></div>{% endblock %}

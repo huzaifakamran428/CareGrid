@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}CareGrid — Account Gateway{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width:760px">
+<div class="cg-card p-4 mb-3 cg-login-hero text-white">
+<img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="56" class="bg-white rounded-3 p-1 mb-3">
+<h1 class="h3 fw-bold">CareGrid — Compassion Connected</h1>
+<p class="mb-0">One account gateway for all CareGrid roles. Administrators use assigned accounts.</p>
+</div>
+{% for message in messages %}<div class="alert alert-info">{{ message }}</div>{% endfor %}
+{% if reference %}<p class="cg-mint-box p-3">Application reference: <strong>{{ reference }}</strong></p>{% endif %}
+{% if errors %}<div class="alert alert-danger">{% for field,error in errors.items %}<p class="mb-1">{{ field }}: {{ error|join:", " }}</p>{% endfor %}</div>{% endif %}
+<div class="cg-card p-4">
+{% if verify %}
+<h2 class="h5">Verify your email</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify"><label class="cg-label" for="code">Six-digit code</label><input class="form-control form-control-cg mb-3" name="code" id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button class="btn btn-cg-primary">Verify and sign in</button> <a href="{% url 'web_login' %}">Back to sign in</a></form>
+{% else %}
+<div class="d-flex gap-2 mb-4"><button class="btn btn-cg-primary flex-fill" type="button" id="loginTab">Sign In</button><button class="btn btn-cg-outline flex-fill" type="button" id="signupTab">Sign Up</button></div>
+<form method="post" id="loginForm" {% if signup %}hidden{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="login">
+<label class="cg-label" for="username">Email or administrator username</label><input class="form-control form-control-cg mb-3" id="username" name="username" autocomplete="username" required>
+<label class="cg-label" for="password">Password</label><input class="form-control form-control-cg mb-3" id="password" name="password" type="password" autocomplete="current-password" required>
+<button class="btn btn-cg-primary w-100">Sign In</button></form>
+<form method="post" enctype="multipart/form-data" id="signupForm" {% if not signup %}hidden{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="signup">
+<p class="small text-muted">Submit an application for administrator review. No service access until approval. Local testing: use fictional documents, not actual identity records.</p>
+<label class="cg-label" for="role">Account type</label><select class="form-select form-select-cg mb-3" id="role" name="role">{% for value,label in roles %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+{% for key,label in document_labels.items %}{% endfor %}
+<label class="cg-label" for="full_name">Full name or organization name</label><input class="form-control form-control-cg mb-3" id="full_name" name="full_name" required maxlength="200">
+<label class="cg-label" for="email">Email</label><input class="form-control form-control-cg mb-3" id="email" name="email" type="email" required maxlength="150">
+<label class="cg-label" for="phone">Phone</label><input class="form-control form-control-cg mb-3" id="phone" name="phone" required maxlength="32">
+<label class="cg-label" for="address">Address</label><input class="form-control form-control-cg mb-3" id="address" name="address" required maxlength="500">
+<div id="cnicRow"><label class="cg-label" for="cnic">CNIC number</label><input class="form-control form-control-cg mb-3" id="cnic" name="cnic" placeholder="12345-1234567-1" maxlength="15"></div>
+<label class="cg-label" for="newPassword">Password (minimum 10 characters)</label><input class="form-control form-control-cg mb-3" id="newPassword" name="password" type="password" autocomplete="new-password" minlength="10" required>
+<label class="cg-label" for="confirmPassword">Confirm password</label><input class="form-control form-control-cg mb-3" id="confirmPassword" name="confirm_password" type="password" autocomplete="new-password" required>
+<h3 class="h6 mt-4">Supporting documents (PDF, JPG or PNG; 5 MB each)</h3>
+{% for key,label in document_labels.items %}<div class="mb-3 doc-row" data-kind="{{ key }}"><label class="cg-label" for="doc_{{ key }}">{{ label }}</label><input class="form-control form-control-cg" type="file" id="doc_{{ key }}" name="{{ key }}" accept="{% if key == 'photo' %}image/jpeg,image/png{% else %}application/pdf,image/jpeg,image/png{% endif %}"></div>{% endfor %}
+<button class="btn btn-cg-primary w-100">Submit for Review</button>
+<p class="small text-muted mt-3">System and Membership Administrators cannot self-register. Contact the system owner for staff access.</p>
+</form>
+<script>
+const l=document.getElementById('loginForm'),s=document.getElementById('signupForm');
+document.getElementById('loginTab').onclick=()=>{l.hidden=false;s.hidden=true;};
+document.getElementById('signupTab').onclick=()=>{l.hidden=true;s.hidden=false;};
+const required={beneficiary:['identity','utility_bills','photo'],restaurant:['identity','registration'],sponsor:['identity'],ngo:['identity','registration'],pharmacy:['identity','license'],lab:['identity','license']};
+function update(){const role=document.getElementById('role').value,req=required[role];document.querySelectorAll('.doc-row').forEach(row=>{const k=row.dataset.kind,input=row.querySelector('input'),show=req.includes(k)||(role==='beneficiary'&&k==='income_proof');row.hidden=!show;input.disabled=!show;input.required=req.includes(k);if(!show)input.value='';});document.getElementById('cnicRow').hidden=role!=='beneficiary';document.getElementById('cnic').required=role==='beneficiary';document.getElementById('cnic').disabled=role!=='beneficiary';}
+document.getElementById('role').onchange=update;update();
+</script>
+{% endif %}
+</div></div>
+{% endblock %}

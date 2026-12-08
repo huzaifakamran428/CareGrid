@@ -13,6 +13,7 @@
     {% endfor %}
   {% endif %}
 
+  {% if mobile_backend_connected %}<div class="cg-card p-3 mb-3"><a class="btn btn-cg-primary" href="{% url 'registration_reviews' %}">Review registration applications</a></div>{% endif %}
   <!-- Clean Admin Sub-Navigation Bar (Matching Exact Emerald/Amber Palette) -->
   <div class="cg-card p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex flex-wrap gap-2" role="tablist">

@@ -2,7 +2,8 @@ import hashlib
 from django.utils import timezone
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
-from .models import Beneficiary, MobileSession
+from .models import MobileSession
+from .roles import mobile_role
 
 def token_hash(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
@@ -25,7 +26,7 @@ class MobileAuthentication(BaseAuthentication):
             token_hash=digest, expires_at__gt=timezone.now()).first()
         if not session or not session.user.is_active or session.user.is_staff or session.user.is_superuser:
             raise AuthenticationFailed("Session expired or unavailable.")
-        if not Beneficiary.objects.filter(user=session.user, account_status="active").exists():
+        if not mobile_role(session.user):
             session.delete()
             raise AuthenticationFailed("Account access restricted.")
         return session.user, session

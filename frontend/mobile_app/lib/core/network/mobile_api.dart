@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -64,6 +65,39 @@ class MobileApi {
       catch (_) { throw const MobileApiException('Unable to connect to CareGrid. Check your connection.'); }
   }
 
+  Future<String> signup(Map<String,String> fields, Map<String,PlatformFile> files) async {
+    try {
+      final req = http.MultipartRequest('POST', _uri('auth/signup/'));
+      req.followRedirects = false;
+      req.headers['Accept'] = 'application/json';
+      req.fields.addAll(fields);
+      for (final entry in files.entries) {
+        final bytes = entry.value.bytes;
+        if (bytes == null || bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+          throw const MobileApiException('Each document must be between 1 byte and 5 MB.');
+        }
+        req.files.add(http.MultipartFile.fromBytes(entry.key, bytes, filename: entry.value.name));
+      }
+      final response = await (() async {
+        final streamed = await _client.send(req);
+        return http.Response.fromStream(streamed);
+      })().timeout(const Duration(seconds: 90));
+      if (response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        if (data is Map<String,dynamic> && data['reference'] is String) return data['reference'] as String;
+      }
+      if (response.statusCode == 400) {
+        final errors = jsonDecode(response.body);
+        if (errors is Map<String,dynamic>) {
+          throw MobileApiException(errors.entries.map((e) => '${e.key}: ${e.value}').join('\n'), 400);
+        }
+      }
+      throw MobileApiException(response.statusCode == 429 ? 'Too many submissions. Try again later.' :
+        'Application could not be submitted. Check your connection or contact support.', response.statusCode);
+    } on MobileApiException { rethrow; }
+    catch (_) { throw const MobileApiException('Unable to upload documents. Check your connection.'); }
+  }
+
   Future<String> login(String email, String password) async {
     final data = await request('auth/login/', data: {'email': email.trim(), 'password': password}, auth: false);
     final challenge = data['challenge_id'];
@@ -73,7 +107,7 @@ class MobileApi {
 
   Future<void> verify(String challenge, String code, {required bool remember}) async {
     final data = await request('auth/verify/', data: {'challenge_id': challenge, 'code': code}, auth: false);
-    if (data['role'] != 'beneficiary' || data['token'] is! String || (data['token'] as String).isEmpty) {
+    if (!const ['beneficiary','restaurant','sponsor'].contains(data['role']) || data['token'] is! String || (data['token'] as String).isEmpty) {
       throw const MobileApiException('Unauthorized mobile role.');
     }
     _token = data['token'] as String;

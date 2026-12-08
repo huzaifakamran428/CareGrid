@@ -1,0 +1,146 @@
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import '../../../../core/network/mobile_api.dart';
+import '../../../../app/theme/brand_tokens.dart';
+
+typedef SubmitRegistration = Future<String> Function(Map<String,String>, Map<String,PlatformFile>);
+
+class LiveSignupForm extends StatefulWidget {
+  const LiveSignupForm({super.key, required this.submit, required this.onSignIn});
+  final SubmitRegistration submit;
+  final VoidCallback onSignIn;
+  @override
+  State<LiveSignupForm> createState() => _LiveSignupFormState();
+}
+
+class _LiveSignupFormState extends State<LiveSignupForm> {
+  final _form = GlobalKey<FormState>();
+  final _fields = {for (final k in ['full_name','email','phone','address','cnic','password','confirm']) k:TextEditingController()};
+  final _documents = <String,PlatformFile>{};
+  String _role = 'beneficiary';
+  String? _reference, _error;
+  bool _busy = false, _hide = true;
+  static const _roles = {'beneficiary':'Beneficiary','restaurant':'Restaurant','sponsor':'Sponsor'};
+  static const _required = {'beneficiary':['identity','utility_bills','photo'],'restaurant':['identity','registration'],'sponsor':['identity']};
+  static const _labels = {'identity':'CNIC front and back (one file)','utility_bills':'Last 3 months utility bills (one file)',
+    'photo':'Applicant photograph (JPEG/PNG)','income_proof':'Salary slip / income proof (optional)','registration':'Business registration certificate'};
+
+  @override
+  void dispose() {
+    for (final controller in _fields.values) { controller.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> _pick(String kind) async {
+    if (_busy) return;
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom,
+        allowedExtensions: kind == 'photo' ? ['jpg','jpeg','png'] : ['pdf','jpg','jpeg','png'],
+        allowMultiple:false, withData:true);
+      if (!mounted || picked == null) return;
+      final file = picked.files.single;
+      if (file.size == 0 || file.size > 5*1024*1024 || file.bytes == null) {
+        setState(() => _error = 'Choose a readable document no larger than 5 MB.');
+        return;
+      }
+      setState(() { _documents[kind] = file; _error = null; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'File selection failed. Try again.');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_busy || !(_form.currentState?.validate() ?? false)) return;
+    if (_required[_role]!.any((k) => !_documents.containsKey(k))) {
+      setState(() => _error = 'Attach every required document before submitting.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      final payload = {for (final entry in _fields.entries)
+        if (entry.key != 'confirm' && (entry.key != 'cnic' || _role == 'beneficiary'))
+          entry.key: entry.key == 'password' ? entry.value.text : entry.value.text.trim(),
+        'role':_role};
+      final ref = await widget.submit(payload, Map.of(_documents));
+      if (!mounted) return;
+      for (final c in _fields.values) { c.clear(); }
+      setState(() { _reference = ref; _documents.clear(); });
+    } on MobileApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Unable to submit application.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _field(String key, String label, {TextInputType? keyboard, int max = 200}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller:_fields[key], enabled:!_busy, keyboardType:keyboard,
+      obscureText:(key == 'password' || key == 'confirm') && _hide, maxLength:max,
+      decoration:InputDecoration(labelText:label,counterText:'',
+        suffixIcon:key == 'password' ? IconButton(icon:Icon(_hide ? Icons.visibility_off : Icons.visibility),
+          onPressed:() => setState(() => _hide = !_hide)) : null),
+      validator:(v) {
+        final value=v ?? '';
+        if (value.trim().isEmpty) return 'Required';
+        if (key=='email' && !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())) return 'Enter a valid email';
+        if (key=='cnic' && !RegExp(r'^\d{5}-\d{7}-\d$').hasMatch(value.trim())) return 'Use 12345-1234567-1';
+        if (key=='password' && value.length<10) return 'Minimum 10 characters';
+        if (key=='confirm' && value!=_fields['password']!.text) return 'Passwords do not match';
+        if (key=='full_name' && value.trim().length<3) return 'Enter a name';
+        if (key=='phone' && value.trim().length<7) return 'Enter a valid phone';
+        return null;
+      },
+    ));
+
+  @override
+  Widget build(BuildContext context) {
+    if (_reference != null) {
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Icon(Icons.check_circle_outline,size:54,color:CareGridPalette.primary),
+        const Text('Application submitted',style:TextStyle(fontSize:21,fontWeight:FontWeight.bold)),
+        const Text('Status: Pending administrator review'),
+        const SizedBox(height:12),
+        const Text('Application reference'),
+        SelectableText(_reference!),
+        const SizedBox(height:12),
+        const Text('Your account can access mobile services after approval. Sign in on the web gateway with your email and password to check the review status.'),
+        const SizedBox(height:12),
+        FilledButton(onPressed:widget.onSignIn,child:const Text('Back to Sign In')),
+      ]);
+    }
+    final required = _required[_role]!;
+    return Form(key:_form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      DropdownButtonFormField<String>(initialValue:_role,decoration:const InputDecoration(labelText:'Account type'),
+        items:_roles.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
+        onChanged:_busy ? null : (role) { if(role!=null) setState(() { _role=role; _documents.clear(); _error=null; }); }),
+      const SizedBox(height:12),
+      const Text('Submit your application for review. Use fictional identity documents during local testing.'),
+      const SizedBox(height:12),
+      _field('full_name',_role=='restaurant' ? 'Restaurant name' : 'Full legal name'),
+      _field('email','Email address',keyboard:TextInputType.emailAddress,max:150),
+      _field('phone','Phone number',keyboard:TextInputType.phone,max:32),
+      _field('address','Address',max:500),
+      if(_role=='beneficiary') _field('cnic','CNIC number',max:15),
+      _field('password','Create password',max:128),
+      _field('confirm','Confirm password',max:128),
+      const Text('Supporting documents',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+      const Text('PDF, JPG or PNG; maximum 5 MB per file.'),
+      const SizedBox(height:8),
+      for(final kind in [...required,if(_role=='beneficiary') 'income_proof'])
+        Card(child:ListTile(
+          title:Text(_labels[kind]!),
+          subtitle:Text(_documents[kind]?.name ?? (required.contains(kind) ? 'Required — no file selected' : 'Optional — no file selected')),
+          trailing:IconButton(tooltip:'Choose '+_labels[kind]!,onPressed:_busy?null:()=>_pick(kind),icon:const Icon(Icons.upload_file)),
+          onTap:_busy?null:()=>_pick(kind),
+        )),
+      if(_error!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(_error!,style:const TextStyle(color:CareGridPalette.danger))),
+      const SizedBox(height:12),
+      FilledButton(onPressed:_busy?null:_submit,child:Text(_busy?'Submitting...':'Submit for Admin Review')),
+      if(_busy) const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
+      const Text('NGO, pharmacy, lab and staff accounts use the unified web gateway.'),
+    ]));
+  }
+}

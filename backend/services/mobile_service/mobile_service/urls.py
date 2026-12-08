@@ -4,10 +4,14 @@ from django.urls import include, path
 
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
-    from mobile_api import portal
+    from mobile_api import portal, registration_portal
     urlpatterns += [
         path("", portal.home, name="home"),
-        path("login/", portal.sign_in, name="web_login"),
+        path("login/", registration_portal.gateway, name="web_login"),
+        path("account/", registration_portal.account, name="registration_account"),
+        path("applications/", registration_portal.reviews, name="registration_reviews"),
+        path("applications/<uuid:pk>/decision/", registration_portal.review, name="registration_review"),
+        path("applications/documents/<int:pk>/", registration_portal.document, name="registration_document"),
         path("logout/", portal.sign_out, name="web_logout"),
         path("admin/", portal.home),
         path("admin-portal/", include(portal.admin_patterns)),
