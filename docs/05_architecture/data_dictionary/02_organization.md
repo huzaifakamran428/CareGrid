@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_core_db
+
 ## ngos — NGO
 
 Represents a registered welfare organization.
@@ -80,7 +82,7 @@ Records organization and provider approval requests.
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | request_id | Internal (review) |
-| `requesting_ngo_reference_id` | UUID | FK → ngos | Yes | — | requesting_ngo | Internal (review) |
+| `requesting_ngo_id` | UUID | FK → ngos | Yes | — | requesting_ngo | Internal (review) |
 | `applicant_type` | VARCHAR(40) | — | No | — | applicant_type | Internal (review) |
 | `status` | VARCHAR(40) | — | No | — | status | Internal (review) |
 | `submitted_at` | TIMESTAMPTZ | — | No | — | submitted_at | Internal (review) |

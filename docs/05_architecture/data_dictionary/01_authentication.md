@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_auth_db
+
 ## users — User
 
 Represents an authenticated system user.
@@ -88,7 +90,7 @@ Maintains authentication sessions.
 | `user_id` | UUID | FK → users | No | — | user_reference | Internal (review) |
 | `token_hash` | VARCHAR(255) | — | No | — | token_hash | Restricted |
 | `created_at` | TIMESTAMPTZ | — | No | — | created_at | Internal (review) |
-| `expires_at` | TIMESTAMPTZ | — | Yes | — | expires_at | Internal (review) |
+| `expires_at` | TIMESTAMPTZ | — | No | — | expires_at | Internal (review) |
 | `revoked_at` | TIMESTAMPTZ | — | Yes | — | revoked_at | Internal (review) |
 
 Candidate uniqueness: token_hash.
@@ -104,7 +106,7 @@ Supports secure email verification.
 | `id` | UUID | PK | No | Application UUID | challenge_id | Internal (review) |
 | `user_id` | UUID | FK → users | No | — | user_reference | Internal (review) |
 | `code_hash` | VARCHAR(255) | — | No | — | code_hash | Restricted |
-| `expires_at` | TIMESTAMPTZ | — | Yes | — | expires_at | Internal (review) |
+| `expires_at` | TIMESTAMPTZ | — | No | — | expires_at | Internal (review) |
 | `attempts` | INTEGER | — | No | 0 | attempts | Internal (review) |
 | `consumed` | BOOLEAN | — | No | false | consumed | Internal (review) |
 

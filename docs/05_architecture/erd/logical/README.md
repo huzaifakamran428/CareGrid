@@ -2,7 +2,7 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
-75 proposed tables (including four candidate extensions), plus three existing mobile migration models documented separately. 113 typed relationship references.
+75 proposed tables (including four candidate extensions), plus three existing mobile migration models documented separately. 114 typed relationship references.
 
 ![Logical ERD](caregrid_logical_erd.png)
 

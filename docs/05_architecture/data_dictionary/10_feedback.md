@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_feedback_db
+
 ## complaints — Complaint
 
 Records beneficiary complaints.

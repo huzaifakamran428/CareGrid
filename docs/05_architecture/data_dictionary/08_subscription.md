@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_core_db
+
 ## subscription_plans — SubscriptionPlan
 
 Defines trial and annual licensing plans.
@@ -28,7 +30,7 @@ Records NGO subscription periods.
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | subscription_id | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | No | — | ngo_reference | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | No | — | ngo_reference | Internal (review) |
 | `plan_id` | UUID | FK → subscription_plans | No | — | plan_reference | Internal (review) |
 | `start_date` | DATE | — | No | — | start_date | Internal (review) |
 | `expiry_date` | DATE | — | No | — | expiry_date | Internal (review) |
@@ -82,10 +84,10 @@ Proposed trial usage ledger
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | id | Internal (review) |
 | `trial_id` | UUID | FK → trials | No | — | trial_id | Internal (review) |
-| `beneficiary_reference_id` | UUID | EXT → beneficiaries | No | — | beneficiary_reference_id | Internal (review) |
+| `beneficiary_id` | UUID | FK → beneficiaries | No | — | beneficiary_id | Internal (review) |
 | `registered_at` | TIMESTAMPTZ | — | No | — | registered_at | Internal (review) |
 
-Candidate uniqueness: trial_id, beneficiary_reference_id.
+Candidate uniqueness: trial_id, beneficiary_id.
 
 Constraints: Local FK validity and required fields; domain checks pending.
 

@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_mobile_db
+
 ## Existing migration contract (preserve unchanged)
 
 Actual Django table names depend on app metadata; expected defaults mobile_api_beneficiary, mobile_api_emailchallenge, mobile_api_mobilesession. AUTH_USER_MODEL PK type must be inspected; local FK, not external UUID by assumption.

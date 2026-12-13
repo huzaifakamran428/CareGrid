@@ -4,6 +4,8 @@
 
 ## auth_service.users
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | user_id | Internal (review) |
@@ -21,6 +23,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.roles
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | role_id | Internal (review) |
@@ -33,6 +37,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.permissions
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | permission_id | Internal (review) |
@@ -44,6 +50,8 @@ Candidate uniqueness: code.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.user_roles
+
+Database: caregrid_auth_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -58,6 +66,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.role_permissions
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | assignment_id | Internal (review) |
@@ -70,13 +80,15 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.login_sessions
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | session_id | Internal (review) |
 | `user_id` | UUID | FK → users | No | — | user_reference | Internal (review) |
 | `token_hash` | VARCHAR(255) | — | No | — | token_hash | Restricted |
 | `created_at` | TIMESTAMPTZ | — | No | — | created_at | Internal (review) |
-| `expires_at` | TIMESTAMPTZ | — | Yes | — | expires_at | Internal (review) |
+| `expires_at` | TIMESTAMPTZ | — | No | — | expires_at | Internal (review) |
 | `revoked_at` | TIMESTAMPTZ | — | Yes | — | revoked_at | Internal (review) |
 
 Candidate uniqueness: token_hash.
@@ -85,12 +97,14 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.email_challenges
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | challenge_id | Internal (review) |
 | `user_id` | UUID | FK → users | No | — | user_reference | Internal (review) |
 | `code_hash` | VARCHAR(255) | — | No | — | code_hash | Restricted |
-| `expires_at` | TIMESTAMPTZ | — | Yes | — | expires_at | Internal (review) |
+| `expires_at` | TIMESTAMPTZ | — | No | — | expires_at | Internal (review) |
 | `attempts` | INTEGER | — | No | 0 | attempts | Internal (review) |
 | `consumed` | BOOLEAN | — | No | false | consumed | Internal (review) |
 
@@ -99,6 +113,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.kyc_profiles
+
+Database: caregrid_auth_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -113,6 +129,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## auth_service.kyc_documents
 
+Database: caregrid_auth_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | document_id | Internal (review) |
@@ -126,6 +144,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.ngos
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -144,6 +164,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.ngo_profiles
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | profile_id | Internal (review) |
@@ -159,6 +181,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.ngo_memberships
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | membership_id | Internal (review) |
@@ -173,6 +197,8 @@ Candidate uniqueness: ngo_id, user_reference_id.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.organization_documents
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -190,10 +216,12 @@ Constraints: Exactly one of NGO, ServiceProvider references is populated (XOR)..
 
 ## organization_service.registration_requests
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | request_id | Internal (review) |
-| `requesting_ngo_reference_id` | UUID | FK → ngos | Yes | — | requesting_ngo | Internal (review) |
+| `requesting_ngo_id` | UUID | FK → ngos | Yes | — | requesting_ngo | Internal (review) |
 | `applicant_type` | VARCHAR(40) | — | No | — | applicant_type | Internal (review) |
 | `status` | VARCHAR(40) | — | No | — | status | Internal (review) |
 | `submitted_at` | TIMESTAMPTZ | — | No | — | submitted_at | Internal (review) |
@@ -210,11 +238,13 @@ Constraints: Exactly one of NGO, ServiceProvider, Sponsor references is populate
 
 ## beneficiary_service.beneficiaries
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | beneficiary_id | Internal (review) |
 | `user_reference_id` | UUID | EXT → users | Yes | — | user_reference | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | Yes | — | ngo_reference | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | Yes | — | ngo_reference | Internal (review) |
 | `full_name` | TEXT | — | No | — | full_name | Confidential |
 | `cnic` | VARCHAR(13) | — | Yes | — | CNIC | Restricted |
 | `date_of_birth` | DATE | — | Yes | — | date_of_birth | Internal (review) |
@@ -230,6 +260,8 @@ Candidate uniqueness: user_reference_id.
 Constraints: Partial unique canonical CNIC where cnic_verified_at IS NOT NULL; require CNIC when verified.; CNIC format: 13 ASCII digits; approved NGO-managed records require NGO reference..
 
 ## beneficiary_service.beneficiary_applications
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -252,6 +284,8 @@ Constraints: Rejected status requires rejection_reason; reviewed decisions requi
 
 ## beneficiary_service.application_documents
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | document_id | Internal (review) |
@@ -266,6 +300,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## beneficiary_service.digital_ids
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -283,6 +319,8 @@ Constraints: Partial unique beneficiary_id where card_status = active; expired c
 
 ## beneficiary_service.prescriptions
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | prescription_id | Internal (review) |
@@ -297,6 +335,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.service_providers
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -315,6 +355,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.restaurants
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | restaurant_id | Internal (review) |
@@ -328,6 +370,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.pharmacies
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | pharmacy_id | Internal (review) |
@@ -340,6 +384,8 @@ Candidate uniqueness: provider_id.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.laboratories
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -355,6 +401,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.ngo_provider_associations
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | association_id | Internal (review) |
@@ -368,6 +416,8 @@ Candidate uniqueness: ngo_id, provider_id.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.sponsors
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -385,6 +435,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## organization_service.sponsor_accounts
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | account_id | Internal (review) |
@@ -401,6 +453,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## food_service.food_listings
 
+Database: caregrid_food_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | listing_id | Internal (review) |
@@ -410,7 +464,7 @@ Constraints: Local FK validity and required fields; domain checks pending.
 | `quantity` | NUMERIC(14,3) | — | No | — | quantity | Internal (review) |
 | `unit` | TEXT | — | No | — | unit | Internal (review) |
 | `preparation_time` | TIMESTAMPTZ | — | No | — | preparation_time | Internal (review) |
-| `collection_deadline` | TEXT | — | No | — | collection_deadline | Internal (review) |
+| `collection_deadline` | TIMESTAMPTZ | — | No | — | collection_deadline | Internal (review) |
 | `status` | VARCHAR(40) | — | No | — | status | Internal (review) |
 | `created_at` | TIMESTAMPTZ | — | No | — | created_at | Internal (review) |
 | `pickup_location_id` | UUID | FK → pickup_locations | Yes | — | Proposed refinement | Internal (review) |
@@ -421,6 +475,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: quantity >= 0.
 
 ## food_service.listing_statuses
+
+Database: caregrid_food_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -436,6 +492,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## food_service.pickup_locations
 
+Database: caregrid_food_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | location_id | Internal (review) |
@@ -450,6 +508,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## food_service.collection_requests
+
+Database: caregrid_food_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -468,6 +528,8 @@ Constraints: requested_quantity >= 0.
 
 ## food_service.pickups
 
+Database: caregrid_food_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | pickup_id | Internal (review) |
@@ -481,6 +543,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: collected_quantity >= 0.
 
 ## food_service.distribution_records
+
+Database: caregrid_food_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -497,6 +561,8 @@ Constraints: distributed_quantity >= 0.
 
 ## food_service.distribution_targets
 
+Database: caregrid_food_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | target_id | Internal (review) |
@@ -510,6 +576,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: allocated_quantity >= 0.
 
 ## pharmacy_service.medicine_transactions
+
+Database: caregrid_pharmacy_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -531,6 +599,8 @@ Constraints: payable_amount = total_amount - subsidy_amount; subsidy_amount <= t
 
 ## pharmacy_service.transaction_items
 
+Database: caregrid_pharmacy_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | item_id | Internal (review) |
@@ -546,6 +616,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: quantity >= 0; unit_price >= 0.
 
 ## pharmacy_service.medicine_bills
+
+Database: caregrid_pharmacy_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -564,6 +636,8 @@ Constraints: amount >= 0.
 
 ## pharmacy_service.subsidy_calculations
 
+Database: caregrid_pharmacy_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | calculation_id | Internal (review) |
@@ -580,6 +654,8 @@ Constraints: eligible_amount >= 0; subsidy_amount >= 0.
 
 ## lab_service.lab_tests
 
+Database: caregrid_lab_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | test_id | Internal (review) |
@@ -593,6 +669,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## lab_service.test_prices
+
+Database: caregrid_lab_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -610,6 +688,8 @@ Constraints: End/expiry must follow start/effective date; nullable end means ope
 
 ## lab_service.appointment_slots
 
+Database: caregrid_lab_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | slot_id | Internal (review) |
@@ -623,6 +703,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: End/expiry must follow start/effective date; nullable end means open-ended where applicable..
 
 ## lab_service.lab_bookings
+
+Database: caregrid_lab_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -640,6 +722,8 @@ Constraints: Partial unique slot_id for active bookings; define active states be
 
 ## lab_service.medical_reports
 
+Database: caregrid_lab_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | report_id | Internal (review) |
@@ -653,6 +737,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## lab_service.lab_bills
+
+Database: caregrid_lab_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -673,6 +759,8 @@ Constraints: remaining_amount = total_amount - subsidy_amount; subsidy_amount <=
 
 ## finance_service.donations
 
+Database: caregrid_finance_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | donation_id | Internal (review) |
@@ -691,6 +779,8 @@ Constraints: amount >= 0.
 
 ## finance_service.welfare_categories
 
+Database: caregrid_finance_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | category_id | Internal (review) |
@@ -703,6 +793,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## finance_service.payments
+
+Database: caregrid_finance_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -722,6 +814,8 @@ Constraints: Exactly one donation or subscription reference is populated.; amoun
 
 ## finance_service.receipts
 
+Database: caregrid_finance_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | receipt_id | Internal (review) |
@@ -734,6 +828,8 @@ Candidate uniqueness: receipt_number; payment_id.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## finance_service.subsidy_rules
+
+Database: caregrid_finance_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -752,6 +848,8 @@ Constraints: End/expiry must follow start/effective date; nullable end means ope
 
 ## finance_service.fund_allocations
 
+Database: caregrid_finance_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | allocation_id | Internal (review) |
@@ -767,6 +865,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: allocated_amount >= 0.
 
 ## finance_service.settlements
+
+Database: caregrid_finance_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -786,6 +886,8 @@ Constraints: Exactly one of MedicineBill, LabBill references is populated (XOR).
 
 ## subscription_service.subscription_plans
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | plan_id | Internal (review) |
@@ -803,10 +905,12 @@ Constraints: price >= 0.
 
 ## subscription_service.ngo_subscriptions
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | subscription_id | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | No | — | ngo_reference | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | No | — | ngo_reference | Internal (review) |
 | `plan_id` | UUID | FK → subscription_plans | No | — | plan_reference | Internal (review) |
 | `start_date` | DATE | — | No | — | start_date | Internal (review) |
 | `expiry_date` | DATE | — | No | — | expiry_date | Internal (review) |
@@ -819,6 +923,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: End/expiry must follow start/effective date; nullable end means open-ended where applicable.; purchased_price >= 0.
 
 ## subscription_service.trials
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -833,6 +939,8 @@ Candidate uniqueness: subscription_id.
 Constraints: End/expiry must follow start/effective date; nullable end means open-ended where applicable..
 
 ## subscription_service.subscription_histories
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -850,11 +958,13 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## notification_service.notifications
 
+Database: caregrid_notification_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | notification_id | Internal (review) |
 | `recipient_reference_id` | UUID | EXT → users | No | — | recipient_reference | Internal (review) |
-| `template_reference` | TEXT | — | No | — | template_reference | Internal (review) |
+| `template_id` | UUID | FK → notification_templates | Yes | — | template_reference | Internal (review) |
 | `title` | TEXT | — | No | — | title | Internal (review) |
 | `message` | TEXT | — | No | — | message | Internal (review) |
 | `event_reference` | TEXT | — | No | — | event_reference | Internal (review) |
@@ -868,6 +978,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## notification_service.notification_templates
 
+Database: caregrid_notification_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | template_id | Internal (review) |
@@ -880,6 +992,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## notification_service.device_tokens
+
+Database: caregrid_notification_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -895,6 +1009,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## feedback_service.complaints
+
+Database: caregrid_feedback_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -912,6 +1028,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## feedback_service.complaint_responses
 
+Database: caregrid_feedback_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | response_id | Internal (review) |
@@ -925,6 +1043,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## feedback_service.feedbacks
+
+Database: caregrid_feedback_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -941,6 +1061,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## feedback_service.ratings
 
+Database: caregrid_feedback_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | rating_id | Internal (review) |
@@ -953,6 +1075,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## admin_service.activity_logs
+
+Database: caregrid_admin_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -970,6 +1094,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## admin_service.audit_logs
+
+Database: caregrid_admin_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -990,6 +1116,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## admin_service.transaction_logs
 
+Database: caregrid_admin_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | log_id | Internal (review) |
@@ -1007,6 +1135,8 @@ Constraints: Exactly one of Payment, Settlement references is populated (XOR).; 
 
 ## admin_service.reports
 
+Database: caregrid_admin_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | report_id | Internal (review) |
@@ -1022,6 +1152,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## ai_service.food_demand_predictions
+
+Database: pending AI persistence
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -1041,6 +1173,8 @@ Constraints: End/expiry must follow start/effective date; nullable end means ope
 
 ## ai_service.ocr_results
 
+Database: pending AI persistence
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | result_id | Internal (review) |
@@ -1056,6 +1190,8 @@ Constraints: confidence >= 0 and <= 100.
 
 ## ai_service.chat_sessions
 
+Database: pending AI persistence
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | session_id | Internal (review) |
@@ -1070,6 +1206,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## ai_service.chat_messages
 
+Database: pending AI persistence
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | message_id | Internal (review) |
@@ -1083,6 +1221,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## ai_service.knowledge_documents
+
+Database: pending AI persistence
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -1099,6 +1239,8 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## ai_service.chat_source_references
 
+Database: pending AI persistence
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | reference_id | Internal (review) |
@@ -1112,11 +1254,13 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## beneficiary_service.beneficiary_ngo_histories
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | id | Internal (review) |
 | `beneficiary_id` | UUID | FK → beneficiaries | No | — | beneficiary_id | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | No | — | ngo_reference_id | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | No | — | ngo_id | Internal (review) |
 | `user_reference_id` | UUID | EXT → users | No | — | user_reference_id | Internal (review) |
 | `start_at` | TIMESTAMPTZ | — | No | — | start_at | Internal (review) |
 | `end_at` | TIMESTAMPTZ | — | Yes | — | end_at | Internal (review) |
@@ -1127,6 +1271,8 @@ Candidate uniqueness: PK only; review business keys.
 Constraints: Non-overlapping ownership periods per beneficiary; one open period; current owner synchronized transactionally..
 
 ## organization_service.provider_memberships
+
+Database: caregrid_core_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
@@ -1142,18 +1288,22 @@ Constraints: Local FK validity and required fields; domain checks pending.
 
 ## subscription_service.trial_registrations
 
+Database: caregrid_core_db
+
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | id | Internal (review) |
 | `trial_id` | UUID | FK → trials | No | — | trial_id | Internal (review) |
-| `beneficiary_reference_id` | UUID | EXT → beneficiaries | No | — | beneficiary_reference_id | Internal (review) |
+| `beneficiary_id` | UUID | FK → beneficiaries | No | — | beneficiary_id | Internal (review) |
 | `registered_at` | TIMESTAMPTZ | — | No | — | registered_at | Internal (review) |
 
-Candidate uniqueness: trial_id, beneficiary_reference_id.
+Candidate uniqueness: trial_id, beneficiary_id.
 
 Constraints: Local FK validity and required fields; domain checks pending.
 
 ## finance_service.volunteer_contributions
+
+Database: caregrid_finance_db
 
 | Column | PostgreSQL type | Key | Nullable | Default | Source / purpose | Sensitivity |
 |---|---|---|---|---|---|---|

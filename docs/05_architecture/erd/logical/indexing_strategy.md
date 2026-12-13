@@ -17,13 +17,13 @@ PK/unique indexes implicit; avoid duplicates. Proposed reference indexes below; 
 - ngo_memberships(user_reference_id) — EXT lookup
 - organization_documents(ngo_id) — FK lookup
 - organization_documents(service_provider_id) — FK lookup
-- registration_requests(requesting_ngo_reference_id) — FK lookup
+- registration_requests(requesting_ngo_id) — FK lookup
 - registration_requests(reviewed_by_reference_id) — EXT lookup
 - registration_requests(applicant_ngo_id) — FK lookup
 - registration_requests(service_provider_id) — FK lookup
 - registration_requests(sponsor_id) — FK lookup
 - beneficiaries(user_reference_id) — EXT lookup
-- beneficiaries(ngo_reference_id) — EXT lookup
+- beneficiaries(ngo_id) — FK lookup
 - beneficiary_applications(beneficiary_id) — FK lookup
 - beneficiary_applications(reviewed_by_reference_id) — EXT lookup
 - application_documents(application_id) — FK lookup
@@ -81,12 +81,13 @@ PK/unique indexes implicit; avoid duplicates. Proposed reference indexes below; 
 - settlements(provider_reference_id) — EXT lookup
 - settlements(medicine_bill_reference_id) — EXT lookup
 - settlements(lab_bill_reference_id) — EXT lookup
-- ngo_subscriptions(ngo_reference_id) — EXT lookup
+- ngo_subscriptions(ngo_id) — FK lookup
 - ngo_subscriptions(plan_id) — FK lookup
 - trials(subscription_id) — FK lookup
 - subscription_histories(subscription_id) — FK lookup
 - subscription_histories(changed_by_reference_id) — EXT lookup
 - notifications(recipient_reference_id) — EXT lookup
+- notifications(template_id) — FK lookup
 - device_tokens(user_reference_id) — EXT lookup
 - complaints(beneficiary_reference_id) — EXT lookup
 - complaint_responses(complaint_id) — FK lookup
@@ -108,14 +109,14 @@ PK/unique indexes implicit; avoid duplicates. Proposed reference indexes below; 
 - chat_source_references(message_id) — FK lookup
 - chat_source_references(document_id) — FK lookup
 - beneficiary_ngo_histories(beneficiary_id) — FK lookup
-- beneficiary_ngo_histories(ngo_reference_id) — EXT lookup
+- beneficiary_ngo_histories(ngo_id) — FK lookup
 - beneficiary_ngo_histories(user_reference_id) — EXT lookup
 - provider_memberships(service_provider_id) — FK lookup
 - provider_memberships(user_reference_id) — EXT lookup
 - trial_registrations(trial_id) — FK lookup
-- trial_registrations(beneficiary_reference_id) — EXT lookup
+- trial_registrations(beneficiary_id) — FK lookup
 - volunteer_contributions(user_reference_id) — EXT lookup
 - volunteer_contributions(ngo_reference_id) — EXT lookup
 - volunteer_contributions(welfare_category_id) — FK lookup
 
-Composite candidates: beneficiaries(ngo_reference_id, full_name), beneficiaries(ngo_reference_id, cnic), digital_ids(unique_code) unique, ngo_subscriptions(ngo_reference_id, expiry_date), audit_logs(ngo_reference_id, timestamp), food_listings(status, collection_deadline), lab_bookings(slot_id, status). Name search may need pg_trgm after benchmarking; sensitive CNIC search design requires security review.
+Composite candidates: beneficiaries(ngo_id, full_name), beneficiaries(ngo_id, cnic), digital_ids(unique_code) unique, ngo_subscriptions(ngo_id, expiry_date), audit_logs(ngo_reference_id, timestamp), food_listings(status, collection_deadline), lab_bookings(slot_id, status). Name search may need pg_trgm after benchmarking; sensitive CNIC search design requires security review.

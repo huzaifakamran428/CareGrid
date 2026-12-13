@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_food_db
+
 ## food_listings — FoodListing
 
 Represents available surplus food.
@@ -15,7 +17,7 @@ Represents available surplus food.
 | `quantity` | NUMERIC(14,3) | — | No | — | quantity | Internal (review) |
 | `unit` | TEXT | — | No | — | unit | Internal (review) |
 | `preparation_time` | TIMESTAMPTZ | — | No | — | preparation_time | Internal (review) |
-| `collection_deadline` | TEXT | — | No | — | collection_deadline | Internal (review) |
+| `collection_deadline` | TIMESTAMPTZ | — | No | — | collection_deadline | Internal (review) |
 | `status` | VARCHAR(40) | — | No | — | status | Internal (review) |
 | `created_at` | TIMESTAMPTZ | — | No | — | created_at | Internal (review) |
 | `pickup_location_id` | UUID | FK → pickup_locations | Yes | — | Proposed refinement | Internal (review) |

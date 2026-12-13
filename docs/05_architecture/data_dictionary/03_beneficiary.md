@@ -2,6 +2,8 @@
 
 **Status:** Proposed logical design; not approved DDL. Source: S2-01 ZIP entity inventory, relationships and business rules; product backlog Pasted markdown(1).md. New choices are working assumptions.
 
+Database: caregrid_core_db
+
 ## beneficiaries — Beneficiary
 
 Maintains beneficiary identity and welfare information.
@@ -10,7 +12,7 @@ Maintains beneficiary identity and welfare information.
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | beneficiary_id | Internal (review) |
 | `user_reference_id` | UUID | EXT → users | Yes | — | user_reference | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | Yes | — | ngo_reference | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | Yes | — | ngo_reference | Internal (review) |
 | `full_name` | TEXT | — | No | — | full_name | Confidential |
 | `cnic` | VARCHAR(13) | — | Yes | — | CNIC | Restricted |
 | `date_of_birth` | DATE | — | Yes | — | date_of_birth | Internal (review) |
@@ -108,7 +110,7 @@ Proposed ownership history
 |---|---|---|---|---|---|---|
 | `id` | UUID | PK | No | Application UUID | id | Internal (review) |
 | `beneficiary_id` | UUID | FK → beneficiaries | No | — | beneficiary_id | Internal (review) |
-| `ngo_reference_id` | UUID | EXT → ngos | No | — | ngo_reference_id | Internal (review) |
+| `ngo_id` | UUID | FK → ngos | No | — | ngo_id | Internal (review) |
 | `user_reference_id` | UUID | EXT → users | No | — | user_reference_id | Internal (review) |
 | `start_at` | TIMESTAMPTZ | — | No | — | start_at | Internal (review) |
 | `end_at` | TIMESTAMPTZ | — | Yes | — | end_at | Internal (review) |
