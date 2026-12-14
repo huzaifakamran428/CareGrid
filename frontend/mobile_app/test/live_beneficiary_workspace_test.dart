@@ -34,7 +34,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('Beneficiary sign in'), findsOneWidget);
+    expect(find.text('Sign In to CareGrid'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -13,7 +13,7 @@ class Command(BaseCommand):
         parser.add_argument("--digital-id", required=True)
 
     def handle(self, *args, **opts):
-        if not settings.DEBUG:
+        if not settings.DEBUG or settings.CAREGRID_SHARED_CORE:
             raise CommandError("Local test mode only.")
         email = opts["email"].strip().lower()
         digital_id = opts["digital_id"].strip()

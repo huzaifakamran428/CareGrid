@@ -1,0 +1,161 @@
+import secrets
+from datetime import timedelta
+from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth.hashers import make_password, check_password
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
+from django.db import transaction
+from django.http import HttpResponse, HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST, require_http_methods
+from rest_framework.exceptions import ValidationError as APIValidationError
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS
+from .portal import is_system_admin, mark_workspace
+
+def context():
+    return {"roles":Application.ROLES,"document_labels":LABELS}
+
+def membership_admin(user):
+    return user.is_authenticated and user.is_active and user.is_staff and not user.is_superuser and user.groups.filter(name="CareGrid Membership Admin").exists()
+
+def destination(user):
+    if is_system_admin(user):
+        return "user_management"
+    if membership_admin(user) or Application.objects.filter(user=user).exists():
+        return "registration_account"
+    return None
+
+@never_cache
+@require_http_methods(["GET","POST"])
+def gateway(request):
+    if request.user.is_authenticated:
+        target=destination(request.user)
+        if target:
+            return redirect(target)
+    ctx=context()
+    if request.method=="GET":
+        return render(request,"registration/gateway.html",ctx)
+    action=request.POST.get("action","login")
+    key="cg-registration-web:"+request.META.get("REMOTE_ADDR","unknown")
+    attempts=cache.get(key,0)
+    if attempts>=12:
+        messages.error(request,"Too many attempts. Try again in one minute.")
+        return render(request,"registration/gateway.html",ctx,status=429)
+    cache.set(key,attempts+1,60)
+    if action=="signup":
+        ctx["signup"]=True
+        if request.POST.get("password") != request.POST.get("confirm_password"):
+            messages.error(request,"Passwords do not match.")
+        else:
+            try:
+                app=submit_application(request.POST,request.FILES)
+                ctx["reference"]=str(app.pk)
+                ctx["signup"]=False
+                messages.success(request,"Application received. Sign in to track its review status.")
+            except APIValidationError as exc:
+                ctx["errors"]=exc.detail
+        return render(request,"registration/gateway.html",ctx)
+    if action=="verify":
+        raw=request.session.get("cg_registration_challenge")
+        code=request.POST.get("code","")
+        if raw and len(code)==6 and code.isascii() and code.isdigit():
+            with transaction.atomic():
+                challenge=EmailChallenge.objects.select_for_update().filter(pk=raw).first()
+                if challenge and not challenge.consumed and challenge.expires_at>timezone.now() and challenge.attempts<5:
+                    challenge.attempts+=1
+                    valid=check_password(code,challenge.code_hash)
+                    challenge.consumed=valid or challenge.attempts>=5
+                    challenge.save(update_fields=["attempts","consumed"])
+                    if valid and challenge.user.is_active and destination(challenge.user) and not is_system_admin(challenge.user):
+                        login(request,challenge.user,backend="django.contrib.auth.backends.ModelBackend")
+                        request.session.pop("cg_registration_challenge",None)
+                        request.session.set_expiry(43200)
+                        return redirect(destination(challenge.user))
+        ctx["verify"]=True
+        messages.error(request,"Invalid or expired code. Return to sign in to request another.")
+        return render(request,"registration/gateway.html",ctx,status=401)
+    identifier=request.POST.get("username","").strip()[:150]
+    password=request.POST.get("password","")[:256]
+    if "@" in identifier:
+        identifier=identifier.lower()
+        matches=list(get_user_model().objects.filter(email__iexact=identifier)[:2])
+        if len(matches)==1:
+            identifier=matches[0].get_username()
+    user=authenticate(request,username=identifier,password=password)
+    if user is None or not destination(user):
+        messages.error(request,"Invalid credentials or account unavailable.")
+        return render(request,"registration/gateway.html",ctx,status=401)
+    if is_system_admin(user):
+        # Preserve the established local superuser sign-in workflow.
+        login(request,user)
+        mark_workspace(request)
+        return redirect("user_management")
+    now=timezone.now()
+    code=f"{secrets.randbelow(1000000):06d}"
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=user.pk)
+        if EmailChallenge.objects.filter(user=user,created_at__gt=now-timedelta(seconds=60)).exists():
+            messages.error(request,"Please wait one minute before requesting another code.")
+            return render(request,"registration/gateway.html",ctx,status=429)
+        EmailChallenge.objects.filter(user=user,consumed=False).update(consumed=True)
+        challenge=EmailChallenge.objects.create(user=user,code_hash=make_password(code),expires_at=now+timedelta(minutes=5))
+    try:
+        send_mail("CareGrid sign-in code",f"Your CareGrid sign-in code is {code}. It expires in 5 minutes. Do not share it.",None,[user.email],fail_silently=False)
+    except Exception:
+        EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
+        messages.error(request,"Email delivery unavailable. Try again later.")
+        return render(request,"registration/gateway.html",ctx,status=503)
+    request.session["cg_registration_challenge"]=str(challenge.pk)
+    ctx["verify"]=True
+    return render(request,"registration/gateway.html",ctx)
+
+@never_cache
+def account(request):
+    if not request.user.is_authenticated:
+        return redirect("web_login")
+    if is_system_admin(request.user):
+        return redirect("user_management")
+    membership=membership_admin(request.user)
+    app=Application.objects.filter(user=request.user).first()
+    if not request.user.is_active or not (membership or app):
+        return HttpResponseForbidden()
+    return render(request,"registration/account.html",{"application":app,"membership":membership})
+
+@never_cache
+def reviews(request):
+    if not is_system_admin(request.user):
+        return HttpResponseForbidden("System administrator access required.")
+    # Never load the document binary payloads into the review list.
+    apps=Application.objects.select_related("user","reviewed_by").prefetch_related(
+        __import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at")[:100]
+    return render(request,"registration/reviews.html",{"applications":apps,"mobile_backend_connected":True})
+
+@never_cache
+@require_POST
+def review(request,pk):
+    if not is_system_admin(request.user):
+        return HttpResponseForbidden()
+    get_object_or_404(Application,pk=pk)
+    try:
+        decide(pk,request.user,request.POST.get("decision",""),request.POST.get("reason",""),
+               request.POST.get("ngo_name",""),request.POST.get("ngo_reference",""))
+        messages.success(request,"Application decision saved.")
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    return redirect("registration_reviews")
+
+@never_cache
+def document(request,pk):
+    if not is_system_admin(request.user):
+        return HttpResponseForbidden()
+    doc=get_object_or_404(Document,pk=pk)
+    response=HttpResponse(bytes(doc.content),content_type="application/octet-stream")
+    response["Content-Disposition"]='attachment; filename="'+doc.filename+'"'
+    response["X-Content-Type-Options"]="nosniff"
+    response["Content-Security-Policy"]="sandbox; default-src 'none'"
+    return response

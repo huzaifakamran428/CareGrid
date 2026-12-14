@@ -59,11 +59,11 @@ class _CareGridAppState extends State<CareGridApp> {
       title: 'CareGrid',
       debugShowCheckedModeBanner: false,
       theme: CareGridTheme.light,
-      home: !widget.startAuthenticated && !_demoMode
+      home: _currentUser != null
+          ? _buildPortalForUser(_currentUser!)
+          : !widget.startAuthenticated && !_demoMode
           ? const LiveBeneficiaryWorkspace()
-          : _currentUser == null
-          ? UnifiedAuthScreen(onAuthenticated: (user) => setState(() => _currentUser = user))
-          : _buildPortalForUser(_currentUser!),
+          : UnifiedAuthScreen(onAuthenticated: (user) => setState(() => _currentUser = user)),
     );
   }
 }
