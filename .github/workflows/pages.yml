@@ -1,10 +1,17 @@
 name: Deploy CareGrid to GitHub Pages
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/web/**'
+      - 'frontend/mobile_app/**'
+      - '.github/workflows/pages.yml'
   push:
     branches: [main]
     paths:
       - 'frontend/web/**'
+      - 'frontend/mobile_app/**'
       - '.github/workflows/pages.yml'
 permissions:
   contents: read
@@ -24,9 +31,28 @@ jobs:
       - run: python -m pip install -r frontend/web/django_portal/requirements.txt
       - name: Export public static demo
         run: python frontend/web/export_pages.py _site "/${GITHUB_REPOSITORY#*/}/"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - name: Build public mobile demo
+        working-directory: frontend/mobile_app
+        run: |
+          flutter pub get
+          flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/mobile/" --dart-define=CAREGRID_DEMO=true
+      - name: Copy mobile demo
+        run: |
+          mkdir -p _site/mobile
+          cp -R frontend/mobile_app/build/web/. _site/mobile/
       - name: Verify output
         run: |
           for page in index admin membership ngo pharmacy lab; do test -s "_site/$page.html" || exit 1; done
+          test -s _site/mobile/index.html
+          test -s _site/mobile/main.dart.js
+          grep -q "/${GITHUB_REPOSITORY#*/}/mobile/" _site/mobile/index.html
+          grep -q 'href="mobile/"' _site/index.html
           node --check _site/static/js/workspace.js
           node --check _site/static/js/pages-login.js
           node --check _site/static/js/pages-signout.js
@@ -39,9 +65,11 @@ jobs:
             exit 1
           fi
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: _site
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:
