@@ -109,6 +109,12 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
     if 'id="cg-pages-login"' not in html or 'id="loginPassInput"' not in html or "Explore CareGrid" in html:
         raise RuntimeError("Static login form was not exported.")
     html = html.replace("static/js/pages-login.js", "static/js/pages-login.js?v=4")
+    # The deployment workflow builds the separate Flutter browser demo.
+    mobile_link = ('<aside class="text-center p-3" aria-label="Mobile application demo">'
+                   '<a class="btn btn-outline-success" href="mobile/">Open mobile app demo</a>'
+                   '<p class="small text-muted mt-2 mb-0">Beneficiary, restaurant and sponsor previews. Use fictional information only.</p>'
+                   '</aside>')
+    html = html.replace("</body>", mobile_link + "</body>", 1)
     write_page("index.html", html)
 
     shutil.copytree(DJANGO / "static", OUT / "static")
