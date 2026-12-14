@@ -1,4 +1,5 @@
 from getpass import getpass
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
@@ -12,6 +13,8 @@ class Command(BaseCommand):
     def add_arguments(self,parser):
         parser.add_argument("email")
     def handle(self,*args,**options):
+        if not settings.DEBUG or settings.CAREGRID_SHARED_CORE:
+            raise CommandError("Legacy SQLite demo only; central staff accounts require the auth service.")
         email=options["email"].strip().lower()
         try:
             validate_email(email)

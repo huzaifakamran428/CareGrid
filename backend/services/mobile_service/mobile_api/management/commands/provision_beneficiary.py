@@ -1,4 +1,5 @@
 from getpass import getpass
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -17,6 +18,8 @@ class Command(BaseCommand):
         parser.add_argument("--ngo-name", required=True)
 
     def handle(self, *args, **options):
+        if not settings.DEBUG or settings.CAREGRID_SHARED_CORE:
+            raise CommandError("Legacy SQLite demo only; use provision_core_login for shared mode.")
         email = options["email"].strip().lower()
         try:
             validate_email(email)

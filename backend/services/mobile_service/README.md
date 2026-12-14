@@ -23,6 +23,16 @@ python manage.py link_core_beneficiary LOCAL_USER_ID CORE_AUTH_UUID --verified-o
 
 This development-only command is one-to-one and revokes old sessions when first linked. It never writes to core. Unlinked accounts are denied; legacy projections are not fallback data. Configure SMTP or use CAREGRID_CONSOLE_EMAIL=1 only for fictional local tests.
 
+## Connectivity check and synthetic login
+
+```sh
+python manage.py check_core_connection
+python manage.py check_core_connection --identity CORE_AUTH_UUID
+python manage.py provision_core_login mobile-test@example.test CORE_AUTH_UUID --verified-ownership
+```
+
+Use a fictional existing core identity and console email only. The check verifies the actual database names, read-only connection and SELECT-only table privileges and executes the core schema query without displaying personal records. The provision command creates only a local test login and UUID link; no core rows are created. Existing verified local logins can use the link command above. Legacy beneficiary admin and provisioning commands are disabled in shared mode.
+
 ## QA
 
 Test linked account OTP, authoritative profile/card status, card block/expiry, account blocking, session revocation, database outage, isolation and logout. Run these tests against a disposable database, never against real beneficiary records.
