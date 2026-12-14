@@ -1,0 +1,20 @@
+name: AI service scaffold syntax
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check Python source syntax
+        run: python -m compileall -q backend/ai_services
+      - name: Report scope
+        run: echo 'Syntax validation only; AI model behavior and service integration are not certified.'
