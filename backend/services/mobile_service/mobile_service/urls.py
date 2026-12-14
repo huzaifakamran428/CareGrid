@@ -1,4 +1,26 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
-urlpatterns = [path("admin/", admin.site.urls), path("api/mobile/v1/", include("mobile_api.urls"))]
+urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
+if settings.CAREGRID_INTEGRATED_ADMIN:
+    from mobile_api import portal, registration_portal
+    urlpatterns += [
+        path("", portal.home, name="home"),
+        path("login/", registration_portal.gateway, name="web_login"),
+        path("account/", registration_portal.account, name="registration_account"),
+        path("applications/", registration_portal.reviews, name="registration_reviews"),
+        path("applications/<uuid:pk>/decision/", registration_portal.review, name="registration_review"),
+        path("applications/documents/<int:pk>/", registration_portal.document, name="registration_document"),
+        path("logout/", portal.sign_out, name="web_logout"),
+        path("admin/", portal.home),
+        path("admin-portal/", include(portal.admin_patterns)),
+    ]
+    from modules.auth_module import preview_views
+    urlpatterns += [
+        path("features/", preview_views.library, name="preview_library"),
+        path("features/<path:file_path>/", preview_views.show, name="preview_show"),
+        path("preview-files/<path:file_path>", preview_views.file, name="preview_file"),
+    ]
+else:
+    urlpatterns += [path("admin/", admin.site.urls)]

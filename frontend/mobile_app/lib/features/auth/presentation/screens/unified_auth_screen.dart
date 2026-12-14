@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/entities/portal_user.dart';
+import 'live_signup_form.dart';
 
 class UnifiedAuthScreen extends StatefulWidget {
   final ValueChanged<PortalUser> onAuthenticated;
-  const UnifiedAuthScreen({super.key, required this.onAuthenticated});
+  final Future<void> Function(String email, String password, bool remember)? onLiveSignIn;
+  final SubmitRegistration? onLiveSignup;
+  final bool busy;
+  final String? error;
+  final bool allowDemoPreview;
+  const UnifiedAuthScreen({super.key, required this.onAuthenticated,
+    this.onLiveSignIn, this.onLiveSignup, this.busy = false, this.error, this.allowDemoPreview = false});
 
   @override
   State<UnifiedAuthScreen> createState() => _UnifiedAuthScreenState();
@@ -17,7 +25,11 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   int _signupStep = 0; // 0: Account, 1: Welfare Form, 2: Eligibility Documents
   bool _obscure = true;
   bool _obscureConfirm = true;
-  bool _keepSignedIn = true;
+  bool _keepSignedIn = false;
+  bool _preview = false;
+  CareGridPortalRole _signupRole = CareGridPortalRole.beneficiary;
+  bool get _live => widget.onLiveSignIn != null && !_preview;
+  bool get _canPreview => widget.allowDemoPreview && kDebugMode;
 
   final _loginFormKey = GlobalKey<FormState>();
   final _signupFormKey = GlobalKey<FormState>();
@@ -79,8 +91,14 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     super.dispose();
   }
 
-  void _handleSignIn() {
-    if (!(_loginFormKey.currentState?.validate() ?? false)) return;
+  Future<void> _handleSignIn() async {
+    if (widget.busy || !(_loginFormKey.currentState?.validate() ?? false)) return;
+    if (_live) {
+      final password = _passCtrl.text;
+      _passCtrl.clear();
+      await widget.onLiveSignIn!(_emailCtrl.text, password, _keepSignedIn);
+      return;
+    }
     final user = _repo.signIn(_emailCtrl.text, _passCtrl.text);
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -98,6 +116,14 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     if (!(_signupFormKey.currentState?.validate() ?? false)) return;
     if (_repo.emailExists(_signupEmailCtrl.text)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This email is already registered.')));
+      return;
+    }
+    if (_signupRole != CareGridPortalRole.beneficiary) {
+      final user = _repo.registerDemoPartner(
+        name: _nameCtrl.text, email: _signupEmailCtrl.text,
+        password: _signupPassCtrl.text, role: _signupRole,
+      );
+      widget.onAuthenticated(user);
       return;
     }
     final user = _repo.registerBeneficiary(
@@ -141,7 +167,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     final headerTitle = !_isSignup
         ? 'Sign In to CareGrid'
         : switch (_signupStep) {
-            0 => 'Create Beneficiary Account',
+            0 => 'Create CareGrid Account',
             1 => 'Welfare Assistance Form',
             _ => 'Upload Eligibility Documents',
           };
@@ -149,7 +175,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     final headerSubtitle = !_isSignup
         ? 'Beneficiaries, restaurants and sponsors only'
         : switch (_signupStep) {
-            0 => 'Sign up with personal details to apply for welfare services',
+            0 => _live ? 'Complete your application and upload documents' : 'Demo registration — fictional information only',
             1 => 'Step 1 of 2: Household, Income & Assistance Details',
             _ => 'Linked to Application Ref: CG-APP-2026-8841',
           };
@@ -224,7 +250,25 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               ),
               const SizedBox(height: 14),
 
-              // Sign Up / Sign In Switcher
+              if (_canPreview)
+                 Padding(
+                   padding: const EdgeInsets.only(bottom: 12),
+                   child: OutlinedButton.icon(
+                     onPressed: widget.busy ? null : () => setState(() {
+                       _preview = !_preview;
+                       _isSignup = false;
+                       _signupStep = 0;
+                       _passCtrl.clear();
+                       _emailCtrl.clear();
+                     }),
+                     icon: Icon(_preview ? Icons.lock_outline : Icons.science_outlined),
+                     label: Text(_preview ? 'Return to secure sign in' : 'Explore demo accounts'),
+                   ),
+                 ),
+               if (!_live)
+                 const Padding(padding: EdgeInsets.only(bottom: 10),
+                   child: Text('Demo preview — fictional records only. No backend authentication or real registration.')),
+               // Sign Up / Sign In Switcher
               Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
@@ -295,7 +339,10 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                   child: !_isSignup
                       ? _buildLoginForm()
                       : switch (_signupStep) {
-                          0 => _buildSignupStep1(),
+                          0 => _live
+                            ? (widget.onLiveSignup == null ? const Text('Registration is unavailable.') :
+                              LiveSignupForm(submit:widget.onLiveSignup!,onSignIn:()=>setState(()=>_isSignup=false)))
+                            : _buildSignupStep1(),
                           1 => _buildSignupStep2(),
                           _ => _buildSignupStep3(),
                         },
@@ -309,13 +356,29 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     );
   }
 
+  Widget _roleSelector() => DropdownButtonFormField<CareGridPortalRole>(
+    initialValue: _signupRole,
+    decoration: const InputDecoration(labelText: 'Account type', prefixIcon: Icon(Icons.people_outline)),
+    items: const [
+      DropdownMenuItem(value: CareGridPortalRole.beneficiary, child: Text('Beneficiary')),
+      DropdownMenuItem(value: CareGridPortalRole.restaurant, child: Text('Restaurant')),
+      DropdownMenuItem(value: CareGridPortalRole.sponsor, child: Text('Sponsor')),
+    ],
+    onChanged: (role) {
+      if (role != null) setState(() => _signupRole = role);
+    },
+  );
+
   Widget _buildSignupStep1() {
     return Form(
       key: _signupFormKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Full Legal Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          _roleSelector(),
+          const SizedBox(height: 12),
+          Text(_signupRole == CareGridPortalRole.restaurant ? 'Restaurant Name *' : 'Full Legal Name *',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _nameCtrl,
@@ -334,6 +397,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           ),
           const SizedBox(height: 12),
 
+          if (_signupRole == CareGridPortalRole.beneficiary) ...[
           const Text('CNIC / National Identity Number *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
@@ -356,6 +420,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           ),
           const SizedBox(height: 12),
 
+          ],
           const Text('Mobile Contact Number *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
@@ -435,12 +500,12 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '✓ System Data Validation Passed',
+                  'Demo form validation',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: CareGridPalette.primary),
                 ),
                 SizedBox(height: 2),
                 Text(
-                  'CNIC uniqueness, mobile format & password verified.',
+                  'Only local input formatting is checked. No identity verification or server registration.',
                   style: TextStyle(fontSize: 11, color: CareGridPalette.secondaryText),
                 ),
               ],
@@ -455,7 +520,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               padding: const EdgeInsets.symmetric(vertical: 15),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Create Account & Continue →', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+            child: Text(_signupRole == CareGridPortalRole.beneficiary ? 'Create Demo Account & Continue →' : 'Create Demo Account', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 12),
           Center(
@@ -760,7 +825,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
           ),
           const SizedBox(height: 8),
-          ExpansionTile(
+          if (!_live) ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: const Text('Demo accounts'),
             subtitle: const Text('3 mobile roles - tap to fill login fields'),
@@ -782,14 +847,17 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: CareGridPalette.primary,
-            title: const Text(
-              'Demo session (not saved across restarts)',
-              style: TextStyle(fontSize: 13, color: CareGridPalette.secondaryText),
-            ),
+            title: Text(_live ? 'Keep me signed in securely' : 'Demo session (not saved across restarts)', style: const TextStyle(fontSize: 13, color: CareGridPalette.secondaryText)),
           ),
           const SizedBox(height: 12),
+          if (_live) ...[
+            const Text('Use your approved CareGrid account. Pending applications can be tracked through the unified web gateway. NGO, pharmacy, lab and staff use the web portal.'),
+            if (widget.error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(widget.error!, style: const TextStyle(color: CareGridPalette.danger))),
+            if (widget.busy) const Center(child: CircularProgressIndicator()),
+          ],
           FilledButton(
-            onPressed: _handleSignIn,
+            onPressed: widget.busy ? null : _handleSignIn,
             style: FilledButton.styleFrom(
               backgroundColor: CareGridPalette.primary,
               padding: const EdgeInsets.symmetric(vertical: 16),

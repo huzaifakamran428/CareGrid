@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}CareGrid — Registration Review{% endblock %}
+{% block content %}<div class="container py-4"><div class="cg-card p-4 mb-3"><h1 class="h3">Registration Applications</h1><a href="{% url 'user_management' %}" class="btn btn-cg-outline">Back to Account &amp; Role Control</a></div>
+{% for message in messages %}<div class="alert alert-info">{{ message }}</div>{% endfor %}
+{% for app in applications %}<article class="cg-card p-4 mb-3"><h2 class="h5">{{ app.full_name }} — {{ app.get_role_display }}</h2><p><strong>{{ app.get_status_display }}</strong> · {{ app.created_at }}</p><p>Reference: {{ app.pk }}<br>Email: {{ app.user.email }}<br>Phone: {{ app.phone }}<br>Address: {{ app.address }}{% if app.cnic %}<br>CNIC: {{ app.cnic }}{% endif %}</p>
+<h3 class="h6">Submitted documents</h3><p class="small text-muted">Files are unscanned. Download only in an isolated test environment.</p>
+<ul>{% for doc in app.documents.all %}<li><a href="{% url 'registration_document' doc.pk %}">{{ doc.filename }}</a></li>{% endfor %}</ul>
+{% if app.status == 'pending' %}<form method="post" action="{% url 'registration_review' app.pk %}">{% csrf_token %}
+{% if app.role == 'beneficiary' %}<p class="small">Approval requires assigning an NGO. Digital ID issuance remains separate.</p><label class="cg-label">Assigned NGO name</label><input class="form-control form-control-cg mb-2" name="ngo_name" maxlength="200"><label class="cg-label">Assigned NGO reference</label><input class="form-control form-control-cg mb-2" name="ngo_reference" maxlength="80">{% endif %}
+<label class="cg-label">Decision reason (required for rejection)</label><textarea class="form-control form-control-cg mb-3" name="reason" maxlength="500"></textarea>
+<button class="btn btn-cg-primary me-2" name="decision" value="approve">Approve</button><button class="btn btn-outline-danger" name="decision" value="reject">Reject</button></form>
+{% else %}<p>Reviewed by {{ app.reviewed_by }} on {{ app.reviewed_at }}. {{ app.decision_reason }}</p>{% endif %}</article>
+{% empty %}<p>No applications submitted yet.</p>{% endfor %}</div>{% endblock %}

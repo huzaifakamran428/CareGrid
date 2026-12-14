@@ -10,7 +10,11 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .authentication import token_hash
-from .models import Beneficiary, EmailChallenge, MobileSession
+from .models import Beneficiary, EmailChallenge, MobileSession, RegistrationApplication
+from .roles import mobile_role
+from django.conf import settings
+from . import core
+from rest_framework.exceptions import PermissionDenied
 
 class LoginInput(serializers.Serializer):
     email = serializers.EmailField(max_length=150)
@@ -21,8 +25,7 @@ class VerifyInput(serializers.Serializer):
     code = serializers.RegexField(r"^[0-9]{6}$")
 
 def allowed(user):
-    return user and user.is_active and not user.is_staff and not user.is_superuser and Beneficiary.objects.filter(
-        user=user, account_status="active").exists()
+    return mobile_role(user) is not None
 
 def invalid_login():
     return Response({"detail": "Invalid credentials or account access restricted."}, status=401)
@@ -76,13 +79,14 @@ class Verify(APIView):
             if valid or challenge.attempts >= 5:
                 challenge.consumed = True
             challenge.save(update_fields=["attempts", "consumed"])
-            if not valid or not allowed(challenge.user):
+            role = mobile_role(challenge.user) if valid else None
+            if not valid or not role:
                 return Response({"detail": "Invalid or expired code."}, status=401)
             token = secrets.token_urlsafe(32)
             MobileSession.objects.filter(user=challenge.user, expires_at__lte=now).delete()
             MobileSession.objects.create(user=challenge.user, token_hash=token_hash(token),
                                          expires_at=now+timedelta(hours=12))
-        return Response({"token": token, "expires_in": 43200, "role": "beneficiary"})
+        return Response({"token": token, "expires_in": 43200, "role": role})
 
 class Logout(APIView):
     def post(self, request):
@@ -90,10 +94,19 @@ class Logout(APIView):
         return Response(status=204)
 
 def current_profile(request):
+    if mobile_role(request.user) != "beneficiary":
+        raise PermissionDenied("Beneficiary role required.")
     return Beneficiary.objects.get(user=request.user)
 
 class Profile(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            return Response(core.profile_payload(core.require_snapshot(request.user), request.user.email))
+        role = mobile_role(request.user)
+        if role in ("restaurant","sponsor"):
+            app = RegistrationApplication.objects.get(user=request.user)
+            return Response({"role":role,"full_name":app.full_name,"email":request.user.email,
+                "phone":app.phone,"address":app.address,"account_status":"active","application_status":app.status})
         p = current_profile(request)
         return Response({"full_name": p.full_name, "email": request.user.email,
                          "cnic": p.cnic, "phone": p.phone, "address": p.address,
@@ -103,12 +116,20 @@ class Profile(APIView):
 
 class AccountStatus(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            core.require_snapshot(request.user)
+            return Response({"role": "beneficiary", "account_status": "active", "updated_at": None})
+        role = mobile_role(request.user)
+        if role in ("restaurant","sponsor"):
+            return Response({"role":role,"account_status":"active"})
         p = current_profile(request)
         return Response({"account_status": p.account_status, "role": "beneficiary",
                          "updated_at": p.updated_at.isoformat()})
 
 class DigitalID(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            return Response(core.card_payload(core.require_snapshot(request.user)))
         p = current_profile(request)
         card_status = p.card_status
         if not p.digital_id or not p.issued_at:
