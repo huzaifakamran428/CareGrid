@@ -4,6 +4,10 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.getenv("CAREGRID_LOCAL_DEV") == "1"
+if DEBUG:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR.parents[1] / ".env", override=False)
+CAREGRID_SHARED_CORE = not (DEBUG and os.getenv("CAREGRID_SQLITE") == "1")
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY")
@@ -28,16 +32,27 @@ TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates",
                   "django.template.context_processors.request",
                   "django.contrib.auth.context_processors.auth",
                   "django.contrib.messages.context_processors.messages"]}}]
-if DEBUG and os.getenv("CAREGRID_SQLITE") == "1":
+if not CAREGRID_SHARED_CORE:
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3",
                              "NAME": BASE_DIR / "mobile.sqlite3"}}
 else:
-    DATABASES = {"default": {"ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("POSTGRES_DB", "caregrid_mobile"),
-        "USER": os.getenv("POSTGRES_USER", "caregrid"),
-        "PASSWORD": os.environ["POSTGRES_PASSWORD"],
-        "HOST": os.getenv("POSTGRES_HOST", "localhost"),
-        "PORT": os.getenv("POSTGRES_PORT", "5432")}}
+    def db_required(key):
+        value = os.getenv(key)
+        if not value or value.startswith("replace-with-"):
+            raise ImproperlyConfigured(f"Missing or placeholder setting: {key}")
+        return value
+
+    def pg(name, user, password):
+        return {"ENGINE": "django.db.backends.postgresql", "NAME": name,
+                "USER": user, "PASSWORD": password, "HOST": db_required("DB_HOST"),
+                "PORT": db_required("DB_PORT"), "CONN_MAX_AGE": 0}
+
+    DATABASES = {"default": pg(db_required("DB_MOBILE_NAME"), db_required("DB_USER"), db_required("DB_PASSWORD")),
+                 "core": pg(db_required("DB_CORE_NAME"), db_required("DB_CORE_READ_USER"), db_required("DB_CORE_READ_PASSWORD"))}
+    if DATABASES["default"]["NAME"] == DATABASES["core"]["NAME"]:
+        raise ImproperlyConfigured("Mobile and core databases must be distinct.")
+    DATABASES["core"]["OPTIONS"] = {"options": "-c default_transaction_read_only=on -c statement_timeout=5000"}
+    DATABASE_ROUTERS = ["mobile_api.core.CoreReadOnlyRouter"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = "UTC"
@@ -76,7 +91,7 @@ REST_FRAMEWORK = {
 # Local integration uses the existing CareGrid System Admin UI with the same
 # database and actual Django administrator credentials as the mobile APIs.
 # Never serve the demonstration portal in a production deployment.
-CAREGRID_INTEGRATED_ADMIN = DEBUG and os.getenv("CAREGRID_INTEGRATED_ADMIN", "1") == "1"
+CAREGRID_INTEGRATED_ADMIN = not CAREGRID_SHARED_CORE and DEBUG and os.getenv("CAREGRID_INTEGRATED_ADMIN", "1") == "1"
 if CAREGRID_INTEGRATED_ADMIN:
     import sys
     PORTAL_ROOT = BASE_DIR.parents[2] / "frontend" / "web" / "django_portal"

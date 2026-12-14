@@ -1,3 +1,45 @@
+# CareGrid Sprint 2 mobile — shared-core integration
+
+PostgreSQL mode now reads S2-03 core beneficiary, NGO and Digital ID records. Flutter API paths and UI are preserved. This is a development integration, not production certification. Central auth/registration API URL configurations are empty on the inspected database branch, so local OTP and an operator-verified UUID bridge are temporary. Shared mode deliberately disables legacy public signup, local approval and partner login until authoritative APIs exist.
+
+## Setup
+
+The database team owns core migrations. Do not run mobile migrations against the core database. Set CAREGRID_LOCAL_DEV=1 for development only; backend/.env is then loaded. Unset CAREGRID_SQLITE. Use the team's DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_MOBILE_NAME, DB_CORE_NAME, DJANGO_SECRET_KEY and DJANGO_ALLOWED_HOSTS. Add DB_CORE_READ_USER and DB_CORE_READ_PASSWORD for a dedicated role granted CONNECT, USAGE on public and SELECT on public.beneficiaries, public.ngos and public.digital_ids only. Ask the database owner to provision these grants; no writes or DDL. The connection also requests read-only transactions and a five-second statement timeout.
+
+```sh
+pip install -r requirements.txt
+export CAREGRID_LOCAL_DEV=1
+unset CAREGRID_SQLITE
+python manage.py migrate --database=default
+python manage.py makemigrations --check --dry-run
+python manage.py runserver 127.0.0.1:8000
+```
+
+For fictional test accounts only: create a non-staff Django user with a password via a secure interactive prompt. An operator must independently verify account ownership and match the central beneficiaries.user_reference_id UUID (never infer identity from email or CNIC). Link the local user PK to that UUID:
+
+```sh
+python manage.py link_core_beneficiary LOCAL_USER_ID CORE_AUTH_UUID --verified-ownership
+```
+
+This development-only command is one-to-one and revokes old sessions when first linked. It never writes to core. Unlinked accounts are denied; legacy projections are not fallback data. Configure SMTP or use CAREGRID_CONSOLE_EMAIL=1 only for fictional local tests.
+
+## QA
+
+Test linked account OTP, authoritative profile/card status, card block/expiry, account blocking, session revocation, database outage, isolation and logout. Run these tests against a disposable database, never against real beneficiary records.
+
+```sh
+CAREGRID_LOCAL_DEV=1 CAREGRID_SQLITE=1 CAREGRID_CONSOLE_EMAIL=1 python manage.py test mobile_api -v 2
+# Flutter
+flutter analyze
+flutter test
+```
+
+The shared-core API tests mock the core database boundary; run separate PostgreSQL and device integration tests before marking complete. Live card status refreshes every 15 seconds while the app is foregrounded. Central authentication, registration, partner accounts, secure photograph access and production security review remain pending. No real personal information should be submitted in this development build.
+
+## Legacy SQLite demo (historical)
+
+The following original instructions apply ONLY with CAREGRID_LOCAL_DEV=1 and CAREGRID_SQLITE=1, using fictional data. Prior PostgreSQL configuration below is superseded by the shared-core setup above.
+
 # CareGrid Sprint 2 mobile integration (SP2-07–09)
 
 This is a **temporary standalone Django REST integration service**, not the final shared authentication/NGO database. On the branch used for this change the shared auth and beneficiary Python files were empty; this service avoids editing SP2-01–06 and SP2-10–12. Only use fictional beneficiary data until the team has integrated and reviewed the shared source of truth.

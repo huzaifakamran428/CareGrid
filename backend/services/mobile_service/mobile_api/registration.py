@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary
+from .roles import mobile_role
 
 REQUIRED = {
     "beneficiary": ("identity", "utility_bills", "photo"),
@@ -54,6 +55,8 @@ def read_document(kind, uploaded):
     return {"kind":kind,"filename":kind+ext,"content_type":mime,"content":data}
 
 def submit_application(data, uploads):
+    if settings.CAREGRID_SHARED_CORE:
+        raise serializers.ValidationError({"detail": "Central registration is not available yet."})
     form = SignupInput(data=data)
     form.is_valid(raise_exception=True)
     values = dict(form.validated_data)
@@ -89,14 +92,9 @@ def submit_application(data, uploads):
         raise serializers.ValidationError({"email":"Account unavailable. Sign in or contact support."})
     return app
 
-def mobile_role(user):
-    if not user or not user.is_active or user.is_staff or user.is_superuser:
-        return None
-    if Beneficiary.objects.filter(user=user,account_status="active").exists():
-        return "beneficiary"
-    return Application.objects.filter(user=user,status="approved",role__in=["restaurant","sponsor"]).values_list("role",flat=True).first()
-
 def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
+    if settings.CAREGRID_SHARED_CORE:
+        raise ValidationError("Central approval must be performed by the authoritative service.")
     if not reviewer.is_active or not reviewer.is_superuser or not reviewer.is_staff:
         raise PermissionError("System administrator required.")
     if action not in ("approve","reject") or (action=="reject" and not reason.strip()):

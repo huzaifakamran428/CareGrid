@@ -11,7 +11,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .authentication import token_hash
 from .models import Beneficiary, EmailChallenge, MobileSession, RegistrationApplication
-from .registration import mobile_role
+from .roles import mobile_role
+from django.conf import settings
+from . import core
 from rest_framework.exceptions import PermissionDenied
 
 class LoginInput(serializers.Serializer):
@@ -77,13 +79,14 @@ class Verify(APIView):
             if valid or challenge.attempts >= 5:
                 challenge.consumed = True
             challenge.save(update_fields=["attempts", "consumed"])
-            if not valid or not allowed(challenge.user):
+            role = mobile_role(challenge.user) if valid else None
+            if not valid or not role:
                 return Response({"detail": "Invalid or expired code."}, status=401)
             token = secrets.token_urlsafe(32)
             MobileSession.objects.filter(user=challenge.user, expires_at__lte=now).delete()
             MobileSession.objects.create(user=challenge.user, token_hash=token_hash(token),
                                          expires_at=now+timedelta(hours=12))
-        return Response({"token": token, "expires_in": 43200, "role": mobile_role(challenge.user)})
+        return Response({"token": token, "expires_in": 43200, "role": role})
 
 class Logout(APIView):
     def post(self, request):
@@ -97,6 +100,8 @@ def current_profile(request):
 
 class Profile(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            return Response(core.profile_payload(core.require_snapshot(request.user), request.user.email))
         role = mobile_role(request.user)
         if role in ("restaurant","sponsor"):
             app = RegistrationApplication.objects.get(user=request.user)
@@ -111,6 +116,9 @@ class Profile(APIView):
 
 class AccountStatus(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            core.require_snapshot(request.user)
+            return Response({"role": "beneficiary", "account_status": "active", "updated_at": None})
         role = mobile_role(request.user)
         if role in ("restaurant","sponsor"):
             return Response({"role":role,"account_status":"active"})
@@ -120,6 +128,8 @@ class AccountStatus(APIView):
 
 class DigitalID(APIView):
     def get(self, request):
+        if settings.CAREGRID_SHARED_CORE:
+            return Response(core.card_payload(core.require_snapshot(request.user)))
         p = current_profile(request)
         card_status = p.card_status
         if not p.digital_id or not p.issued_at:

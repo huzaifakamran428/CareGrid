@@ -70,3 +70,9 @@ class RegistrationDocument(models.Model):
     content = models.BinaryField(editable=False)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "kind"], name="unique_registration_document_kind")]
+
+class CoreIdentityLink(models.Model):
+    """Verified external identity UUID; never matched by name, email or CNIC."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    identity_uuid = models.UUIDField(unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
