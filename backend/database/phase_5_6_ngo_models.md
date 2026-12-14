@@ -1,0 +1,5 @@
+# Phase 5.6 NGO models
+
+Based on S2-02 hybrid organization dictionary. Seven models, including ServiceProvider and Sponsor dependencies ahead of phase 5.8. ServiceProvider is placed in organization_ngos to avoid adding an app. Existing provider specialization and document files remain untouched. Future phases must reuse these models and preserve package imports.
+
+Working choices: status vocabularies and defaults, PROTECT deletion, exact registration number uniqueness, application UUID defaults, automatic creation timestamps, indexes. No updated_at added where absent in dictionary. Registration applicant type is ngo/service_provider/sponsor; provider subtype is stored on ServiceProvider. Review and document owner checks are row-local. External user UUIDs are not database foreign keys. Document storage encryption and authorization, status synchronization, whitespace validation, identity normalization and role validation require later implementation. No migration generated or applied. Run Django checks and dry-run migrations locally. Do not migrate until remaining models and authentication decisions are ready.
