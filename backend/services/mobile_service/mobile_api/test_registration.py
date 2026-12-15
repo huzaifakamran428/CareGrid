@@ -140,3 +140,43 @@ class RegistrationTests(APITestCase):
         self.assertContains(response,'value="ngo" selected')
         self.assertNotContains(response,data["password"])
         self.assertFalse(Application.objects.exists())
+
+    def test_web_ajax_ngo_signup_success_and_duplicate(self):
+        data=self.payload("ngo")
+        data.update(action="signup",confirm_password=data["password"])
+        response=self.client.post(reverse("web_login"),data,format="multipart",HTTP_X_CAREGRID_SIGNUP="1",HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        app=Application.objects.get(pk=response.json()["reference"])
+        self.assertEqual(app.role,"ngo")
+        self.assertEqual(app.status,"pending")
+        self.assertEqual(app.documents.count(),2)
+        data=self.payload("ngo")
+        data.update(action="signup",confirm_password=data["password"])
+        response=self.client.post(reverse("web_login"),data,format="multipart",HTTP_X_CAREGRID_SIGNUP="1")
+        self.assertEqual(response.status_code,400)
+        self.assertIn("email: Account unavailable. Sign in or contact support.",response.json()["errors"])
+        self.assertEqual(Application.objects.count(),1)
+
+    def test_web_ajax_signup_mismatch_and_wrong_file(self):
+        data=self.payload("ngo")
+        data.update(action="signup",confirm_password="different")
+        response=self.client.post(reverse("web_login"),data,format="multipart",HTTP_X_CAREGRID_SIGNUP="1")
+        self.assertEqual(response.status_code,400)
+        self.assertEqual(response.json()["errors"],["Passwords do not match."])
+        data=self.payload("ngo")
+        data.update(action="signup",confirm_password=data["password"],identity=SimpleUploadedFile("bad.pdf",b"not a PDF"))
+        response=self.client.post(reverse("web_login"),data,format="multipart",HTTP_X_CAREGRID_SIGNUP="1")
+        self.assertEqual(response.status_code,400)
+        self.assertIn("identity: Only PDF, JPEG and PNG files are accepted.",response.json()["errors"])
+        self.assertFalse(Application.objects.exists())
+
+    def test_web_ajax_signed_in_and_password_controls(self):
+        response=self.client.get(reverse("web_login"))
+        for target in ("password","newPassword","confirmPassword"):
+            self.assertContains(response,'data-password-target="'+target+'"')
+        self.assertContains(response,'id="signupSubmit"')
+        self.assertContains(response,"s.getAttribute('action')")
+        self.client.force_login(self.admin)
+        response=self.client.post(reverse("web_login"),{"action":"signup"},HTTP_X_CAREGRID_SIGNUP="1")
+        self.assertEqual(response.status_code,409)
+        self.assertFalse(Application.objects.exists())

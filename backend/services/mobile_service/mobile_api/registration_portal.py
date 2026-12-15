@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -41,7 +41,10 @@ def destination(user):
 @never_cache
 @require_http_methods(["GET","POST"])
 def gateway(request):
+    ajax_signup = request.method == "POST" and request.headers.get("X-CareGrid-Signup") == "1"
     if request.user.is_authenticated:
+        if ajax_signup:
+            return JsonResponse({"errors":["You are already signed in. Sign out in another tab before creating a new account."]}, status=409)
         target=destination(request.user)
         if target:
             return redirect(target)
@@ -49,9 +52,13 @@ def gateway(request):
     if request.method=="GET":
         return render(request,"registration/gateway.html",ctx)
     action=request.POST.get("action","login")
-    key="cg-registration-web:"+request.META.get("REMOTE_ADDR","unknown")
+    if ajax_signup and action != "signup":
+        return JsonResponse({"errors":["Invalid signup request."]}, status=400)
+    key="cg-registration-web:"+("signup:" if action=="signup" else "signin:")+request.META.get("REMOTE_ADDR","unknown")
     attempts=cache.get(key,0)
     if attempts>=12:
+        if ajax_signup:
+            return JsonResponse({"errors":["Too many attempts. Try again in one minute."]}, status=429)
         messages.error(request,"Too many attempts. Try again in one minute.")
         return render(request,"registration/gateway.html",ctx,status=429)
     cache.set(key,attempts+1,60)
@@ -65,9 +72,13 @@ def gateway(request):
                 app=submit_application(request.POST,request.FILES)
                 ctx["reference"]=str(app.pk)
                 ctx["signup"]=False
+                if ajax_signup:
+                    return JsonResponse({"reference":str(app.pk),"message":"Application received. Sign in to track its review status."}, status=201)
                 messages.success(request,"Application received. Sign in to track its review status.")
             except APIValidationError as exc:
                 ctx["errors"]=signup_errors(exc.detail)
+        if ajax_signup:
+            return JsonResponse({"errors":ctx.get("errors",["Unable to validate the application."])}, status=400)
         return render(request,"registration/gateway.html",ctx)
     if action=="verify":
         raw=request.session.get("cg_registration_challenge")
