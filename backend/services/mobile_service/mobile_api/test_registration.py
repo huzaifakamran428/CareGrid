@@ -625,3 +625,55 @@ class RegistrationTests(APITestCase):
         self.assertEqual(self.client.get(photo_url).status_code,403)
         self.client.logout()
         self.assertEqual(self.client.get(photo_url).status_code,403)
+
+    def test_beneficiary_corrections_and_issuer_prefix(self):
+        from io import BytesIO
+        from PIL import Image
+        from .registration import ngo_card_prefix
+        from .models import BeneficiaryCorrection, BeneficiaryPhoto
+        self.assertEqual(ngo_card_prefix("Al Khidmat"),"AK")
+        self.assertEqual(ngo_card_prefix("Al-Khidmat Care"),"AK")
+        self.assertEqual(ngo_card_prefix("Alkhidmat Foundation Pakistan"),"AK")
+        self.assertEqual(ngo_card_prefix("Edhi Foundation"),"ED")
+        app=self.apply()
+        self.selected.full_name="Al Khidmat"
+        self.selected.save(update_fields=["full_name"])
+        self.client.force_login(self.ngo_admin)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
+        beneficiary=Beneficiary.objects.get(user=app.user)
+        self.client.post(reverse("live_ngo_beneficiary_action",args=[beneficiary.pk]),{"action":"issue_card"})
+        beneficiary.refresh_from_db()
+        card=beneficiary.digital_id
+        self.assertTrue(card.startswith("AK-"))
+        url=reverse("live_ngo_beneficiary_edit",args=[beneficiary.pk])
+        data={"full_name":"Corrected Applicant","cnic":"5432112345671","address":"Corrected address","reason":"Verified test correction"}
+        self.client.force_login(self.selected.user)
+        self.assertContains(self.client.get(reverse("registration_account"),{"section":"beneficiaries"}),"Edit Details")
+        stream=BytesIO()
+        Image.new("RGB",(40,60),"blue").save(stream,format="PNG")
+        response=self.client.post(url,{**data,"photo":SimpleUploadedFile("photo.png",stream.getvalue())},format="multipart")
+        self.assertEqual(response.status_code,302)
+        beneficiary.refresh_from_db()
+        self.assertEqual(beneficiary.full_name,data["full_name"])
+        self.assertEqual(beneficiary.cnic,"54321-1234567-1")
+        self.assertEqual(beneficiary.address,data["address"])
+        self.assertEqual(beneficiary.digital_id,card)
+        self.assertTrue(BeneficiaryPhoto.objects.filter(beneficiary=beneficiary).exists())
+        self.assertEqual(BeneficiaryCorrection.objects.get(beneficiary=beneficiary).reason,data["reason"])
+        app.refresh_from_db()
+        self.assertNotEqual(app.full_name,beneficiary.full_name)
+        self.client.force_login(self.ngo_admin)
+        self.assertContains(self.client.get(reverse("registration_account"),{"section":"digital-ids"}),data["full_name"])
+        self.client.post(url,{**data,"cnic":"123"},format="multipart")
+        beneficiary.refresh_from_db()
+        self.assertEqual(beneficiary.cnic,"54321-1234567-1")
+        other,foreign=self.tenant("CorrectionForeign")
+        self.client.force_login(foreign)
+        self.assertEqual(self.client.post(url,data,format="multipart").status_code,404)
+        self.client.force_login(self.ngo_admin)
+        self.client.post(url,{**data,"full_name":"Admin correction"},format="multipart")
+        beneficiary.refresh_from_db()
+        self.assertEqual(beneficiary.full_name,"Admin correction")
+        self.selected.membership_plan="trial"
+        self.selected.save(update_fields=["membership_plan"])
+        self.assertEqual(self.client.post(url,data,format="multipart").status_code,403)

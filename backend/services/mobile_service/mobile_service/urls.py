@@ -13,6 +13,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("ngo/beneficiaries/register/", registration_portal.ngo_register_beneficiary, name="live_ngo_register_beneficiary"),
         path("ngo/beneficiaries/<int:pk>/action/", registration_portal.ngo_beneficiary_action, name="live_ngo_beneficiary_action"),
         path("ngo/beneficiaries/<int:pk>/photo/", registration_portal.ngo_beneficiary_photo, name="live_ngo_beneficiary_photo"),
+        path("ngo/beneficiaries/<int:pk>/edit/", registration_portal.ngo_beneficiary_edit, name="live_ngo_beneficiary_edit"),
         path("membership/<uuid:pk>/administrator/", registration_portal.create_ngo_admin, name="live_create_ngo_admin"),
         path("membership/<uuid:pk>/administrator/manage/", registration_portal.manage_ngo_admin, name="live_manage_ngo_admin"),
         path("ngo/workspace/action/", registration_portal.ngo_workspace_action, name="live_ngo_workspace_action"),

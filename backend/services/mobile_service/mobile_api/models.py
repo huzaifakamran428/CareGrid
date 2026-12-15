@@ -144,6 +144,15 @@ class BeneficiaryPhoto(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class BeneficiaryCorrection(models.Model):
+    """Record reason and changed field names without duplicating sensitive identity values."""
+    beneficiary=models.ForeignKey(Beneficiary,on_delete=models.CASCADE,related_name="corrections")
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.SET_NULL,null=True)
+    reason=models.CharField(max_length=300)
+    changed_fields=models.CharField(max_length=100)
+    created_at=models.DateTimeField(auto_now_add=True)
+
+
 class CoreIdentityLink(models.Model):
     """Verified external identity UUID; never matched by name, email or CNIC."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

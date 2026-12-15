@@ -260,6 +260,21 @@ def register_ngo_beneficiary(ngo_id, user, data, uploads):
         NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_registered",beneficiary_reference=str(app.pk))
         return app
 
+def ngo_card_prefix(name):
+    """Readable two-letter issuer prefix; UUID suffix supplies global uniqueness."""
+    import re
+    import unicodedata
+    words = re.findall(r"[A-Z]+", unicodedata.normalize("NFKD",name).encode("ascii","ignore").decode("ascii").upper())
+    # Treat common organization descriptors as suffixes, not initials.
+    words = [word for word in words if word not in {"FOUNDATION","WELFARE","TRUST","SOCIETY","ORGANIZATION","NGO","PAKISTAN","CHARITY"}]
+    if not words:
+        return "NG"
+    if words[0].startswith("ALKHIDMAT"):
+        return "AK"
+    if len(words)>1:
+        return words[0][0]+words[1][0]
+    return (words[0]+"G")[:2]
+
 def manage_ngo_beneficiary(ngo_id,user,pk,action,access_version):
     if settings.CAREGRID_SHARED_CORE:
         raise PermissionError("Local registration only.")
@@ -278,7 +293,7 @@ def manage_ngo_beneficiary(ngo_id,user,pk,action,access_version):
         elif action=="reactivate_account" and p.account_status=="blocked":
             p.account_status="active"
         elif action=="issue_card" and not p.digital_id and p.account_status=="active":
-            p.digital_id="CG-"+uuid.uuid4().hex.upper()
+            p.digital_id=ngo_card_prefix(ngo.full_name)+"-"+uuid.uuid4().hex.upper()
             p.card_status="active"
             p.issued_at=today
             p.expires_at=add_months(today,12)

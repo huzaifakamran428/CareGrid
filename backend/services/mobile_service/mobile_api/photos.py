@@ -50,13 +50,16 @@ def current_photo(beneficiary,ngo):
         return normalize_photo(bytes(original))
     return None
 
-def replace_photo(ngo_id,user,version,beneficiary_id,uploaded):
+def normalized_upload(uploaded):
     if not uploaded or uploaded.size<=0 or uploaded.size>MAX_BYTES:
         raise ValidationError("Choose a JPEG or PNG photograph no larger than 5 MB.")
     data=uploaded.read(MAX_BYTES+1)
     if len(data)!=uploaded.size:
         raise ValidationError("Invalid photograph size.")
-    normalized=normalize_photo(data)
+    return normalize_photo(data)
+
+def replace_photo(ngo_id,user,version,beneficiary_id,uploaded):
+    normalized=normalized_upload(uploaded)
     with transaction.atomic():
         ngo=RegistrationApplication.objects.select_for_update().get(pk=ngo_id,role="ngo")
         if not authorized(ngo,user,version):

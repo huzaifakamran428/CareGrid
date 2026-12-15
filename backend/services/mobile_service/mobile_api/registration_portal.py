@@ -455,3 +455,34 @@ def ngo_beneficiary_photo(request,pk):
     response["Cross-Origin-Resource-Policy"]="same-origin"
     response["Content-Disposition"]='inline; filename="beneficiary-photo.jpg"'
     return response
+
+@never_cache
+@require_POST
+def ngo_beneficiary_edit(request,pk):
+    from django.http import Http404
+    from django.urls import reverse
+    from .photos import authorized
+    from .beneficiary_edit import BeneficiaryEditForm, update_beneficiary
+    ngo=ngo_for_user(request.user)
+    version=request.session.get("cg_membership_version",0)
+    if not ngo or not authorized(ngo,request.user,version):
+        return HttpResponseForbidden("Active annual NGO membership required.")
+    get_object_or_404(Beneficiary,pk=pk,ngo_reference=str(ngo.pk))
+    section="digital-ids" if request.POST.get("return_section")=="digital-ids" else "beneficiaries"
+    form=BeneficiaryEditForm(request.POST,request.FILES)
+    if set(request.FILES)-{"photo"} or len(request.FILES.getlist("photo"))>1:
+        messages.error(request,"Choose at most one photograph.")
+    elif not form.is_valid():
+        for field,errors in form.errors.items():
+            messages.error(request,field+": "+" ".join(errors))
+    else:
+        try:
+            update_beneficiary(ngo.pk,request.user,version,pk,form.cleaned_data)
+            messages.success(request,"Beneficiary details saved. The existing Digital ID and original application documents are unchanged.")
+        except PermissionError:
+            return HttpResponseForbidden()
+        except Beneficiary.DoesNotExist:
+            raise Http404()
+        except ValidationError as exc:
+            messages.error(request," ".join(exc.messages))
+    return redirect(reverse("registration_account")+"?section="+section)

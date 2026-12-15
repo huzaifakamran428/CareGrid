@@ -20,6 +20,7 @@
   <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Beneficiary</th><th>Digital ID</th><th>Card status</th><th>Expires</th><th>Operations</th></tr></thead><tbody>
   {% for person in beneficiaries %}<tr><td><strong>{{ person.full_name }}</strong></td><td class="cg-id-code">{{ person.digital_id|default:"Not issued" }}</td><td><span class="badge {% if person.display_card_status == 'Active' %}badge-active{% else %}badge-suspended{% endif %}">{{ person.display_card_status }}</span></td><td>{{ person.expires_at|date:"d M Y"|default:"—" }}</td><td><div class="d-flex flex-wrap gap-1">
   {% if person.digital_id and person.issued_at %}<button type="button" class="btn btn-cg-outline btn-sm" data-card-dialog="cg-id-{{ person.pk }}"><i class="bi bi-eye me-1"></i>View</button>{% endif %}
+  <button type="button" class="btn btn-cg-outline btn-sm" data-beneficiary-edit="cg-edit-{{ person.pk }}"><i class="bi bi-pencil-square me-1"></i>Edit Details</button>
   <button type="button" class="btn btn-cg-outline btn-sm" data-card-dialog="cg-photo-{{ person.pk }}"><i class="bi bi-camera me-1"></i>Change Photograph</button>
   {% if is_ngo_admin %}<form method="post" action="{% url 'live_ngo_beneficiary_action' person.pk %}" class="d-flex flex-wrap gap-1">{% csrf_token %}<input type="hidden" name="return_section" value="digital-ids">
   {% if not person.digital_id and person.account_status == 'active' %}<button name="action" value="issue_card" class="btn btn-cg-primary btn-sm">Issue Digital ID</button>{% elif person.display_card_status == 'Active' %}<button name="action" value="block_card" class="btn btn-outline-danger btn-sm">Block</button>{% elif person.display_card_status == 'Blocked' and person.account_status == 'active' %}<button name="action" value="reactivate_card" class="btn btn-cg-outline btn-sm">Unblock</button>{% endif %}</form>{% endif %}
@@ -48,3 +49,5 @@
 <button type="submit" class="btn btn-cg-primary">Save Photograph</button></form></dialog>
 {% endfor %}
 <script>document.querySelectorAll('[data-card-dialog]').forEach(button=>button.addEventListener('click',()=>{const dialog=document.getElementById(button.dataset.cardDialog);if(!dialog)return;const photo=dialog.querySelector('[data-photo-src]');if(photo&&!photo.src){photo.addEventListener('load',()=>photo.hidden=false,{once:true});photo.addEventListener('error',()=>photo.hidden=true,{once:true});photo.src=photo.dataset.photoSrc;}dialog.showModal();}));</script>
+
+{% include 'ngo/beneficiary_edit_dialogs.html' %}
