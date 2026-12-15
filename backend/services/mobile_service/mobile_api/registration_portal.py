@@ -35,6 +35,8 @@ def destination(user):
     if membership_admin(user):
         return "registration_reviews"
     app = ngo_for_user(user) or Application.objects.filter(user=user).first()
+    if app and app.role=="beneficiary" and Beneficiary.objects.filter(user=user,account_status="blocked").exists():
+        return None
     if app and not (app.role == "ngo" and app.status == "approved" and not app.membership_active):
         return "registration_account"
     return None
@@ -153,6 +155,10 @@ def account(request):
         return HttpResponseForbidden()
     if membership:
         return redirect("registration_reviews")
+    if app.role == "beneficiary" and Beneficiary.objects.filter(user=request.user,account_status="blocked").exists():
+        logout(request)
+        messages.error(request,"Beneficiary account access is blocked.")
+        return redirect("web_login")
     if app.role == "ngo" and (request.session.get("cg_membership_version",0) != app.membership_access_version or (app.status == "approved" and not app.membership_active)):
         logout(request)
         messages.error(request,"NGO membership is unavailable or your session was revoked. Contact Membership Admin.")

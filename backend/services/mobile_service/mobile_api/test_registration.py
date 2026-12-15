@@ -680,3 +680,19 @@ class RegistrationTests(APITestCase):
         self.selected.membership_plan="trial"
         self.selected.save(update_fields=["membership_plan"])
         self.assertEqual(self.client.post(url,data,format="multipart").status_code,403)
+
+    def test_independent_browser_sessions(self):
+        from django.test import Client
+        a,admin_a=self.tenant("SessionA")
+        b,admin_b=self.tenant("SessionB")
+        first,second=Client(),Client()
+        first.force_login(admin_a)
+        second.force_login(admin_b)
+        url=reverse("registration_account")
+        self.assertContains(first.get(url),a.full_name)
+        self.assertNotContains(first.get(url),b.full_name)
+        self.assertContains(second.get(url),b.full_name)
+        self.assertNotEqual(first.cookies[settings.SESSION_COOKIE_NAME].value,second.cookies[settings.SESSION_COOKIE_NAME].value)
+        first.post(reverse("web_logout"))
+        self.assertRedirects(first.get(url),reverse("web_login"))
+        self.assertContains(second.get(url),b.full_name)

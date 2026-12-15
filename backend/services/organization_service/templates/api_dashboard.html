@@ -1,0 +1,96 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CareGrid | API Developer Portal</title>
+
+    <link rel="icon" href="{% static 'caregrid/logo.jpg' %}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+    <link rel="stylesheet" href="{% static 'caregrid/dashboard.css' %}">
+</head>
+<body>
+
+<aside class="sidebar">
+    <div class="brand">
+        <img src="{% static 'caregrid/logo.jpg' %}" alt="CareGrid">
+        <h3>API Developer Portal</h3>
+        <span>REST API</span>
+    </div>
+
+    <p class="nav-label">WORKSPACE</p>
+
+    <nav id="navigation">
+        <button data-group="" class="active">Overview</button>
+        <button data-group="Authentication">Authentication</button>
+        <button data-group="NGO Management">NGO Management</button>
+        <button data-group="Beneficiaries">Beneficiaries</button>
+        <button data-group="Digital ID">Digital ID</button>
+        <button data-group="Licensing">Licensing</button>
+        <button data-group="Documents">Documents</button>
+        <button data-group="Participants">Participants</button>
+        <button data-group="Database">Database Management</button>
+        <button data-group="Audit">Audit & Activity</button>
+    </nav>
+
+    <div class="sidebar-footer">
+        <a href="/api/swagger/">Original Swagger</a>
+        <a href="/api/schema/">OpenAPI Schema</a>
+        <p>CareGrid Developer Workspace</p>
+    </div>
+</aside>
+
+<main class="workspace">
+    <header class="topbar">
+        <strong>Developer Workspace</strong>
+        <span id="session-status">Not authenticated</span>
+    </header>
+
+    <section class="hero">
+        <small>CAREGRID API PLATFORM</small>
+        <h1>API Management Dashboard</h1>
+        <p>Explore, authenticate and test CareGrid REST APIs.</p>
+    </section>
+
+    <section class="login-card">
+        <h2>Secure API Access</h2>
+        <p>Login to automatically authorize your API requests.</p>
+
+        <form id="login-form">
+            <input id="username" placeholder="Username"
+                   autocomplete="username" required>
+
+            <input id="password" type="password"
+                   placeholder="Password"
+                   autocomplete="current-password" required>
+
+            <button type="submit">Login & Authorize</button>
+            <button type="button" id="logout-btn">Logout</button>
+        </form>
+
+        <p id="login-message" role="status"></p>
+    </section>
+
+    <section class="login-card" id="database-panel" hidden>
+        <h2>Database Management</h2>
+        <p>Live PostgreSQL overview · System Admin only · Read-only</p>
+        <button type="button" id="database-refresh">Refresh database</button>
+        <p id="database-message" role="status"></p>
+        <div id="database-results"></div>
+        <p>Mobile, Food, Pharmacy, Lab, Finance, Feedback and Notifications are handbook modules; their live schemas are not verified here.</p>
+    </section>
+    <section class="api-panel">
+        <h2>API Explorer</h2>
+        <p>Browse endpoints and execute API requests.</p>
+        <div id="swagger-ui"></div>
+    </section>
+
+    <footer>CareGrid · REST API Developer Portal</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script src="{% static 'caregrid/dashboard.js' %}"></script>
+
+</body>
+</html>

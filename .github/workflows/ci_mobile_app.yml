@@ -34,6 +34,8 @@ jobs:
       DB_PASSWORD: ci-only-owner-password
       DB_MOBILE_NAME: caregrid_mobile_ci
       DB_CORE_NAME: caregrid_core_ci
+      DB_AUTH_NAME: caregrid_auth_ci
+      DB_ADMIN_NAME: caregrid_admin_ci
       DB_CORE_READ_USER: caregrid_ci_reader
       DB_CORE_READ_PASSWORD: ci-only-reader-password
     steps:
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r backend/requirements-database.txt -r backend/services/mobile_service/requirements.txt
+      - run: python -m pip install -r backend/requirements-database.txt -r backend/services/mobile_service/requirements.txt -r backend/services/auth_service/requirements.txt
       - name: Unit and mocked-boundary tests
         working-directory: backend/services/mobile_service
         env:
@@ -58,15 +60,22 @@ jobs:
           with psycopg.connect(dbname='postgres', host=os.environ['DB_HOST'], port=os.environ['DB_PORT'], user=os.environ['DB_USER'], password=os.environ['DB_PASSWORD'], autocommit=True) as conn:
               conn.execute("CREATE DATABASE caregrid_core_ci")
               conn.execute("CREATE DATABASE caregrid_mobile_ci")
+              conn.execute("CREATE DATABASE caregrid_auth_ci")
+              conn.execute("CREATE DATABASE caregrid_admin_ci")
               conn.execute("CREATE ROLE caregrid_ci_reader LOGIN PASSWORD 'ci-only-reader-password' NOSUPERUSER NOCREATEDB NOCREATEROLE")
               conn.execute("GRANT CONNECT ON DATABASE caregrid_core_ci TO caregrid_ci_reader")
           PY
       - name: Apply the database team's actual core migrations
-        run: python backend/services/organization_service/manage.py migrate --noinput
+        run: |
+          python backend/services/organization_service/manage.py migrate --database=identity --noinput
+          python backend/services/organization_service/manage.py migrate --database=audit --noinput
+          python backend/services/organization_service/manage.py migrate --database=default --noinput
       - name: Verify authoritative core model and workflow alignment
         run: |
           python backend/services/organization_service/manage.py makemigrations --check --dry-run
           python backend/services/organization_service/manage.py shell -c "exec(open('backend/database/tests/core_alignment_ci.py').read())"
+      - name: Test new organization API and tenant isolation
+        run: python backend/services/organization_service/manage.py test services.organization_service.apps.ngos.tests.test_sprint2 -v 2
       - name: Grant read-only access to the mobile core adapter
         run: |
           python - <<'PY'
@@ -80,6 +89,14 @@ jobs:
         run: |
           python manage.py migrate --database=default --noinput
           python manage.py check_core_connection
+      - name: Verify PostgreSQL-backed portal
+        working-directory: backend/services/mobile_service
+        env:
+          CAREGRID_PORTAL_POSTGRES: '1'
+          CAREGRID_INTEGRATED_ADMIN: '1'
+        run: |
+          python manage.py check
+          python manage.py test mobile_api.test_registration.RegistrationTests.test_independent_browser_sessions -v 2
       - name: Exercise OTP, live core profile and card, isolation and session revocation
         working-directory: backend/services/mobile_service
         run: python manage.py shell -c "exec(open('../../database/tests/mobile_shared_core_ci.py').read())"

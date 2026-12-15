@@ -1,0 +1,29 @@
+ .../data_dictionary/01_authentication.md           |  145 [32m++[m
+ .../data_dictionary/02_organization.md             |  230 [32m+++[m
+ .../data_dictionary/03_beneficiary.md              |  120 [32m++[m
+ docs/05_architecture/data_dictionary/04_food.md    |  128 [32m++[m
+ .../05_architecture/data_dictionary/05_pharmacy.md |   81 [32m+[m
+ .../data_dictionary/06_laboratory.md               |  109 [32m+[m
+ docs/05_architecture/data_dictionary/07_finance.md |  149 [32m++[m
+ .../data_dictionary/08_subscription.md             |   91 [32m+[m
+ .../data_dictionary/09_notification.md             |   56 [32m+[m
+ .../05_architecture/data_dictionary/10_feedback.md |   70 [32m+[m
+ .../data_dictionary/11_administration.md           |   81 [32m+[m
+ docs/05_architecture/data_dictionary/12_mobile.md  |   39 [32m+[m
+ .../data_dictionary/13_ai_services.md              |  105 [32m+[m
+ docs/05_architecture/data_dictionary/README.md     |   19 [32m+[m
+ docs/05_architecture/erd/logical/README.md         |   22 [32m+[m
+ .../erd/logical/caregrid_logical_erd.dot           |  219 [32m++[m
+ .../erd/logical/caregrid_logical_erd.png           |  Bin [31m0[m -> [32m2394611[m bytes
+ .../erd/logical/caregrid_logical_erd.svg           | 2119 [32m++++++++++++++++++++[m
+ docs/05_architecture/erd/logical/data_types.md     |   21 [32m+[m
+ .../erd/logical/database_service_mapping.md        |   21 [32m+[m
+ .../erd/logical/indexing_strategy.md               |  121 [32m++[m
+ .../erd/logical/integrity_constraints.md           |  253 [32m+++[m
+ .../erd/logical/naming_conventions.md              |    5 [32m+[m
+ docs/05_architecture/erd/logical/normalization.md  |   85 [32m+[m
+ .../erd/logical/primary_foreign_keys.md            |  121 [32m++[m
+ .../erd/logical/relational_schema.md               | 1206 [32m+++++++++++[m
+ .../erd/logical/requirements_traceability.md       |   92 [32m+[m
+ .../erd/logical/schema_design_decisions.md         |    7 [32m+[m
+ 28 files changed, 5715 insertions(+)
