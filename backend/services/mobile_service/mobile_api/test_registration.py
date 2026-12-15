@@ -336,3 +336,24 @@ class RegistrationTests(APITestCase):
         self.assertFalse(app.membership_active)
         self.assertEqual(app.membership_days_left,0)
         self.assertEqual(MembershipExpiryChange.objects.count(),3)
+
+    def test_ngo_workspace_sections_and_live_registry(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=5)
+        ngo.save()
+        self.client.force_login(ngo.user)
+        url=reverse("registration_account")
+        response=self.client.get(url)
+        self.assertContains(response,"NGO Welfare &amp; Subsidy Pool Console")
+        self.assertContains(response,"live-ngo-nav")
+        self.assertContains(response,"5 beneficiary registrations")
+        self.assertNotContains(response,'id="ben-name"')
+        self.assertContains(self.client.get(url,{"section":"register"}),'id="ben-name"')
+        self.assertContains(self.client.get(url,{"section":"beneficiaries"}),"Your beneficiaries")
+        self.assertContains(self.client.get(url,{"section":"license"}),"Membership details")
+        self.assertNotContains(self.client.get(url,{"section":"ai"}),'id="ben-name"')
+        self.assertEqual(self.client.get(reverse("preview_library")).status_code,403)

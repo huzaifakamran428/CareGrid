@@ -163,7 +163,18 @@ def account(request):
 
 def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     records=Beneficiary.objects.filter(ngo_reference=str(app.pk)).select_related("user").order_by("full_name")
-    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":records,"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0)},status=status)
+    section=request.GET.get("section","overview")
+    if errors:
+        section="register"
+    if section not in ("overview","register","beneficiaries","license"):
+        section="overview"
+    query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
+    if query:
+        from django.db.models import Q
+        shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(digital_id__icontains=query))
+    else:
+        shown=records
+    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":shown if section=="beneficiaries" else records[:5],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
 
 @never_cache
 @require_POST
