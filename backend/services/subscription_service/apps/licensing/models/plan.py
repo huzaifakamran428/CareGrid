@@ -17,6 +17,6 @@ class SubscriptionPlan(models.Model):
         db_table = 'subscription_plans'
         constraints = [
             models.CheckConstraint(condition=Q(price__gte=0,duration__gt=0,beneficiary_limit__gt=0), name='ck_plan_values'),
-            models.CheckConstraint(condition=Q(plan_type='trial',duration=5,price=0,beneficiary_limit=5)|Q(plan_type='annual',duration=12), name='ck_plan_type'),
+            models.CheckConstraint(condition=Q(plan_type='trial',duration=30,price=0,beneficiary_limit=5)|Q(plan_type='annual',duration=12), name='ck_plan_type'),
             models.CheckConstraint(condition=Q(status__in=['active','disabled']), name='ck_plan_status'),
         ]

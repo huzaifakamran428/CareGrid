@@ -32,8 +32,9 @@ class Sprint2Tests(TestCase):
         from services.subscription_service.apps.licensing.models import NGOSubscription
         pk=self.onboard("session-ngo")
         sub=NGOSubscription.objects.get(ngo_id=pk)
-        self.assertEqual(sub.expiry_date-sub.start_date,timedelta(days=5))
-        self.assertEqual(sub.plan.duration,5)
+        from services.organization_service.apps.ngos.domain import plus_months
+        self.assertEqual(sub.expiry_date,plus_months(sub.start_date,1))
+        self.assertEqual(sub.plan.duration,30)
         a,b=APIClient(),APIClient()
         for client in (a,b):
             r=client.post("/api/login/",{"username":"session-ngo","password":"Test-only-password-123"},format="json")
@@ -42,3 +43,8 @@ class Sprint2Tests(TestCase):
         self.assertEqual(a.post("/api/logout/").status_code,204)
         self.assertEqual(a.get("/api/dashboard/").status_code,401)
         self.assertEqual(b.get("/api/dashboard/").status_code,200)
+        from unittest.mock import patch
+        with patch("services.organization_service.apps.ngos.api.sprint2.timezone.localdate",return_value=sub.start_date+timedelta(days=5)):
+            self.assertEqual(b.get("/api/beneficiaries/").status_code,200)
+            self.assertEqual(b.post("/api/beneficiaries/",{"full_name":"Locked","address":"Test"},format="json").status_code,403)
+            self.assertEqual(b.get("/api/profile/").status_code,403)

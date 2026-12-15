@@ -74,7 +74,7 @@ def review_ngo(actor, request_id, *, approve, trial_plan_id=None, reason=""):
     if request.status!="pending" or ngo.status!="pending":
         raise ValidationError("Only pending NGO applications can be reviewed.")
     if approve:
-        plan=model("subscription_licensing.SubscriptionPlan").objects.get(pk=trial_plan_id,plan_type="trial",duration=5,beneficiary_limit=5,status="active")
+        plan=model("subscription_licensing.SubscriptionPlan").objects.get(pk=trial_plan_id,plan_type="trial",duration=30,beneficiary_limit=5,status="active")
         if model("subscription_licensing.NGOSubscription").objects.filter(ngo=ngo,plan__plan_type="trial").exists():
             raise ValidationError("A lifetime trial has already been used.")
         required={"identity","registration"}
@@ -82,7 +82,7 @@ def review_ngo(actor, request_id, *, approve, trial_plan_id=None, reason=""):
         if not required<=verified:
             raise ValidationError("Verify the required organization documents before approval.")
         today=timezone.localdate()
-        sub=create("subscription_licensing.NGOSubscription",ngo=ngo,plan=plan,start_date=today,expiry_date=today+timedelta(days=5),subscription_status="active",purchased_price=plan.price,currency=plan.currency)
+        sub=create("subscription_licensing.NGOSubscription",ngo=ngo,plan=plan,start_date=today,expiry_date=plus_months(today,1),subscription_status="active",purchased_price=plan.price,currency=plan.currency)
         create("subscription_licensing.Trial",subscription=sub,trial_start_date=today,trial_end_date=sub.expiry_date,beneficiary_limit=5)
         history(sub,actor,"trial_started","pending")
         ngo.status="active"
@@ -132,8 +132,8 @@ def locked_tenant(actor, ngo_id, *, admin_only=False):
     sub=model("subscription_licensing.NGOSubscription").objects.select_for_update().filter(ngo=ngo,subscription_status="active",start_date__lte=today,expiry_date__gt=today).first()
     if not sub:
         raise PermissionDenied("Active license required.")
-    if admin_only and sub.plan.plan_type!="annual":
-        raise PermissionDenied("Annual administrator access required.")
+    if sub.plan.plan_type=="trial" and today>=sub.start_date+timedelta(days=5):
+        raise PermissionDenied("Trial full access ended; renew to make changes.")
     return ngo,sub
 
 @transaction.atomic
@@ -168,7 +168,7 @@ def register_beneficiary(actor, ngo_id, *, full_name, cnic, address, employment_
 
 @transaction.atomic
 def review_beneficiary(actor, ngo_id, application_id, *, approve, reason="", verified_document_ids=()):
-    # Review eligibility is permitted in trial; advanced card issuance is annual-only.
+    # Review eligibility is permitted in trial; full access ends after five days.
     ngo,sub=locked_tenant(actor,ngo_id)
     application=model("beneficiary_beneficiaries.BeneficiaryApplication").objects.select_for_update().get(pk=application_id,beneficiary__ngo=ngo,application_status="pending")
     ben=model("beneficiary_beneficiaries.Beneficiary").objects.select_for_update().get(pk=application.beneficiary_id,ngo=ngo)
@@ -250,8 +250,8 @@ def edit_license_expiry(actor, ngo_id, subscription_id, *, expires_on, reason):
         raise ValidationError("Expiry must be different and after the start date.")
     if sub.plan.plan_type=="trial":
         trial=model("subscription_licensing.Trial").objects.select_for_update().get(subscription=sub)
-        if expires_on<=trial.trial_start_date or expires_on>min(trial.trial_start_date,sub.start_date)+timedelta(days=5):
-            raise ValidationError("Trial cannot exceed five days.")
+        if expires_on<=trial.trial_start_date or expires_on>plus_months(min(trial.trial_start_date,sub.start_date),1):
+            raise ValidationError("Trial cannot exceed one calendar month.")
         trial.trial_end_date=expires_on
         trial.full_clean()
         trial.save(update_fields=["trial_end_date"])

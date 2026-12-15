@@ -5,7 +5,7 @@
   <div class="cg-card p-4 mb-4" style="background:linear-gradient(125deg,#075A50,#087C69);color:white">
     <div class="small text-uppercase fw-bold">Licensing administrator · Demo</div>
     <h1 class="h3 fw-bold mt-2">NGO memberships &amp; credentials</h1>
-    <p class="mb-0">Register NGOs, issue credentials, manage five-day trials and renew yearly licenses.</p>
+    <p class="mb-0">Register NGOs, issue credentials, manage one-month trials and renew yearly licenses.</p>
   </div>
   {% for message in messages %}<div class="alert alert-info">{{ message }}</div>{% endfor %}
   <div class="row g-4">
@@ -27,7 +27,7 @@
     </div></section>
     <section class="col-12" id="cg-license-registry"><div class="cg-card p-4">
       <h2 class="h5 fw-bold"><i class="bi bi-shield-check me-2" aria-hidden="true" style="color:var(--cg-primary)"></i>License registry</h2>
-      <p class="small text-muted">Five days free; annual access adds 12 calendar months. Expired accounts cannot sign in. Renewals preserve unused time. No real payment is processed. Suspend/block/reactivate are browser-only demonstrations; renewal remains the existing demo action.</p>
+      <p class="small text-muted">One calendar month free (five days of full access); annual access adds 12 calendar months. Expired accounts cannot sign in. Renewals preserve unused time. No real payment is processed. Suspend/block/reactivate are browser-only demonstrations; renewal remains the existing demo action.</p>
       <div class="table-responsive"><table class="table align-middle"><thead><tr><th>NGO / login</th><th>Status</th><th>Expires</th><th>Documents</th><th>Action</th></tr></thead><tbody>
       {% for item in memberships %}
         <tr data-cg-membership="{{ item.email }}" data-cg-original-status="{{ item.status }}"><td><strong>{{ item.name }}</strong><br><small>{{ item.email }}</small></td><td><span class="badge {% if item.active %}badge-active{% else %}badge-suspended{% endif %} cg-membership-status">{{ item.status }}</span></td><td>{{ item.expires_on|date:"d M Y" }}</td><td>{% for document in item.documents.all %}<a class="d-block small text-break" href="{% url 'membership_document' document.pk %}">{{ document.category }}: {{ document.filename }}</a>{% empty %}<span class="small text-muted">None</span>{% endfor %}</td><td>

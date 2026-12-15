@@ -136,7 +136,8 @@ class RegistrationTests(APITestCase):
         app.refresh_from_db()
         self.assertEqual(app.status,"approved")
         self.assertEqual(app.membership_started_on,timezone.localdate())
-        self.assertEqual(app.membership_expires_on,timezone.localdate()+__import__("datetime").timedelta(days=5))
+        from .registration import add_months
+        self.assertEqual(app.membership_expires_on,add_months(timezone.localdate(),1))
         self.assertTrue(app.membership_active)
         self.assertEqual(app.reviewed_by,member)
 
@@ -332,16 +333,16 @@ class RegistrationTests(APITestCase):
         url=reverse("live_membership_action",args=[app.pk])
         def edit(day,reason="Correction"):
             return self.client.post(url,{"action":"edit_expiry","expires_on":day,"reason":reason})
-        self.assertEqual(edit((start+timedelta(days=6)).isoformat()).status_code,302)
+        self.assertEqual(edit((start+timedelta(days=32)).isoformat()).status_code,302)
         app.refresh_from_db()
-        self.assertEqual(app.membership_expires_on,start+timedelta(days=5))
+        self.assertEqual(app.membership_expires_on,__import__('mobile_api.registration',fromlist=['add_months']).add_months(start,1))
         self.assertFalse(MembershipExpiryChange.objects.exists())
         edit((start+timedelta(days=2)).isoformat())
         app.refresh_from_db()
         self.assertEqual(app.membership_expires_on,start+timedelta(days=2))
         event=MembershipExpiryChange.objects.get()
         self.assertEqual(event.changed_by,member)
-        self.assertEqual(event.old_expiry,start+timedelta(days=5))
+        self.assertEqual(event.old_expiry,__import__('mobile_api.registration',fromlist=['add_months']).add_months(start,1))
         self.assertEqual(event.new_expiry,start+timedelta(days=2))
         self.assertEqual(event.reason,"Correction")
         edit("not-a-date")
@@ -440,7 +441,8 @@ class RegistrationTests(APITestCase):
         self.assertTrue(NgoActivity.objects.filter(ngo=ngo,action="block_account").exists())
         self.assertEqual(self.client.post(reverse("live_membership_action",args=[ngo.pk]),{"action":"renew"}).status_code,403)
         ngo.membership_plan="trial"
-        ngo.save(update_fields=["membership_plan"])
+        ngo.membership_started_on=timezone.localdate()-timedelta(days=5)
+        ngo.save(update_fields=["membership_plan","membership_started_on"])
         self.assertEqual(self.client.get(reverse("registration_account"),{"section":"operations"}).status_code,403)
         self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[own.pk]),{"action":"reactivate_account"}).status_code,403)
 
@@ -502,7 +504,8 @@ class RegistrationTests(APITestCase):
         own.refresh_from_db()
         self.assertEqual(own.state,"completed")
         ngo.membership_plan="trial"
-        ngo.save(update_fields=["membership_plan"])
+        ngo.membership_started_on=timezone.localdate()-timedelta(days=5)
+        ngo.save(update_fields=["membership_plan","membership_started_on"])
         self.assertEqual(self.client.post(url,{"kind":"providers","action":"archive","record_id":own.pk}).status_code,403)
         self.assertEqual(self.client.get(reverse("registration_account"),{"section":"assistant"}).status_code,403)
 
@@ -568,12 +571,13 @@ class RegistrationTests(APITestCase):
         self.assertContains(self.client.get(url,{"section":"digital-ids"}),"Issue Digital ID")
         self.assertContains(self.client.get(url,{"section":"license"}),"Membership details")
         ngo.membership_plan="trial"
-        ngo.save(update_fields=["membership_plan"])
+        ngo.membership_started_on=timezone.localdate()-timedelta(days=5)
+        ngo.save(update_fields=["membership_plan","membership_started_on"])
         for account in (ngo.user,admin_user):
             self.client.force_login(account)
             self.assertEqual(self.client.get(url,{"section":"providers"}).status_code,403)
             self.assertEqual(self.client.get(url,{"section":"assistant"}).status_code,403)
-            self.assertContains(self.client.get(url,{"section":"license"}),"5 beneficiary registrations")
+            self.assertContains(self.client.get(url,{"section":"license"}),"Full access has ended.")
 
     def test_tenant_photo_view_and_replacement(self):
         from io import BytesIO
@@ -623,8 +627,11 @@ class RegistrationTests(APITestCase):
         self.client.post(photo_url,{"photo":SimpleUploadedFile("admin.png",picture("green"))},format="multipart")
         saved.refresh_from_db()
         self.assertEqual(saved.updated_by,self.ngo_admin)
+        from datetime import timedelta
+        from django.utils import timezone
         self.selected.membership_plan="trial"
-        self.selected.save(update_fields=["membership_plan"])
+        self.selected.membership_started_on=timezone.localdate()-timedelta(days=5)
+        self.selected.save(update_fields=["membership_plan","membership_started_on"])
         self.assertEqual(self.client.get(photo_url).status_code,403)
         self.client.logout()
         self.assertEqual(self.client.get(photo_url).status_code,403)
@@ -677,8 +684,11 @@ class RegistrationTests(APITestCase):
         self.client.post(url,{**data,"full_name":"Admin correction"},format="multipart")
         beneficiary.refresh_from_db()
         self.assertEqual(beneficiary.full_name,"Admin correction")
+        from datetime import timedelta
+        from django.utils import timezone
         self.selected.membership_plan="trial"
-        self.selected.save(update_fields=["membership_plan"])
+        self.selected.membership_started_on=timezone.localdate()-timedelta(days=5)
+        self.selected.save(update_fields=["membership_plan","membership_started_on"])
         self.assertEqual(self.client.post(url,data,format="multipart").status_code,403)
 
     def test_independent_browser_sessions(self):
@@ -696,3 +706,29 @@ class RegistrationTests(APITestCase):
         first.post(reverse("web_logout"))
         self.assertRedirects(first.get(url),reverse("web_login"))
         self.assertContains(second.get(url),b.full_name)
+
+    def test_month_trial_access_boundary(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .registration import add_months
+        ngo,admin=self.tenant("TrialBoundary")
+        today=timezone.localdate()
+        ngo.membership_plan="trial"
+        ngo.membership_started_on=today-timedelta(days=4)
+        ngo.membership_expires_on=add_months(ngo.membership_started_on,1)
+        ngo.save()
+        self.client.force_login(admin)
+        url=reverse("registration_account")
+        locked=("register","applications","operations","digital-ids","providers","sponsors","food","notifications","funds","reports","assistant")
+        for section in locked:
+            self.assertEqual(self.client.get(url,{"section":section}).status_code,200,section)
+        ngo.membership_started_on=today-timedelta(days=5)
+        ngo.save(update_fields=["membership_started_on"])
+        for section in locked:
+            self.assertEqual(self.client.get(url,{"section":section}).status_code,403,section)
+        for section in ("overview","beneficiaries","license"):
+            self.assertEqual(self.client.get(url,{"section":section}).status_code,200,section)
+        self.assertEqual(self.client.post(reverse("live_ngo_register_beneficiary"),{}).status_code,403)
+        self.assertEqual(self.client.post(reverse("live_ngo_workspace_action"),{"kind":"providers","action":"create","title":"Locked"}).status_code,403)
+        self.assertNotContains(self.client.get(url),"Ask CareGrid")
+        self.assertNotContains(self.client.get(url,{"section":"beneficiaries"}),"Edit Details")

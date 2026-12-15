@@ -42,12 +42,11 @@ class SignupInput(serializers.Serializer):
 
 def eligible_ngos(role=None):
     from django.db.models import Q
-    qs = Application.objects.filter(role="ngo", status="approved", membership_restriction="active", membership_expires_on__gt=timezone.localdate())
-    if role == "beneficiary":
-        qs = qs.filter(Q(membership_plan="annual") | Q(membership_plan="trial", beneficiary_slots_used__lt=5))
-    elif role and role != "ngo":
-        qs = qs.filter(membership_plan="annual")
-    return qs.order_by("full_name", "pk")
+    today=timezone.localdate()
+    qs=Application.objects.filter(role="ngo",status="approved",membership_restriction="active",membership_expires_on__gt=today).filter(Q(membership_plan="annual")|Q(membership_plan="trial",membership_started_on__gt=today-timedelta(days=5),membership_started_on__lte=today))
+    if role=="beneficiary":
+        qs=qs.filter(Q(membership_plan="annual")|Q(beneficiary_slots_used__lt=5))
+    return qs.order_by("full_name","pk")
 
 class SignupNgos(APIView):
     authentication_classes = []
@@ -209,9 +208,8 @@ def can_review(user, app):
     if not app.requested_ngo_id:
         return False
     ngo = ngo_for_user(user)
-    return bool(ngo and ngo.pk == app.requested_ngo_id and ngo.membership_active
-        and NgoAdministrator.objects.filter(ngo=ngo,user=user).exists()
-        and (app.role == "beneficiary" or ngo.membership_plan == "annual"))
+    return bool(ngo and ngo.pk == app.requested_ngo_id and ngo.full_access
+        and NgoAdministrator.objects.filter(ngo=ngo,user=user).exists())
 
 def add_months(day, months):
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
@@ -223,7 +221,7 @@ def attach_beneficiary(app, ngo_reference):
         ngo = Application.objects.select_for_update().get(pk=ngo_reference, role="ngo", status="approved")
     except (Application.DoesNotExist, ValidationError, ValueError):
         raise ValidationError("Select an approved NGO from the registry.")
-    if not ngo.membership_active:
+    if not ngo.full_access:
         raise ValidationError("The selected NGO membership is inactive.")
     eligible = Application.objects.filter(pk=ngo.pk, status="approved", membership_restriction="active", membership_expires_on__gt=timezone.localdate())
     if ngo.membership_plan == "trial":
@@ -242,7 +240,7 @@ def register_ngo_beneficiary(ngo_id, user, data, uploads):
         ngo = Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
         if not user.is_active or user.is_staff or user.is_superuser or not (ngo.user_id==user.pk or NgoAdministrator.objects.filter(ngo=ngo,user=user).exists()):
             raise PermissionError("NGO access required.")
-        if not ngo.membership_active:
+        if not ngo.full_access:
             raise ValidationError("Your NGO membership is inactive.")
         if ngo.membership_plan == "trial" and ngo.beneficiary_slots_used >= 5:
             raise ValidationError("Trial limit reached (5 beneficiaries). Activate an annual license to continue.")
@@ -280,8 +278,8 @@ def manage_ngo_beneficiary(ngo_id,user,pk,action,access_version):
         raise PermissionError("Local registration only.")
     with transaction.atomic():
         ngo=Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
-        if not ngo.membership_active or ngo.membership_access_version!=access_version or ngo.membership_plan!="annual" or not user.is_active or user.is_staff or user.is_superuser or not NgoAdministrator.objects.filter(ngo=ngo,user=user).exists():
-            raise PermissionError("Active annual NGO administrator required.")
+        if not ngo.full_access or ngo.membership_access_version!=access_version or not user.is_active or user.is_staff or user.is_superuser or not NgoAdministrator.objects.filter(ngo=ngo,user=user).exists():
+            raise PermissionError("Full-access NGO administrator required.")
         p=Beneficiary.objects.select_for_update().filter(pk=pk,ngo_reference=str(ngo.pk)).first()
         if not p:
             raise Beneficiary.DoesNotExist()
@@ -321,7 +319,7 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
             raise ValidationError("Invalid applicant account.")
         if app.role != "ngo":
             ngo = Application.objects.select_for_update().get(pk=app.requested_ngo_id)
-            if not ngo.membership_active or (app.role != "beneficiary" and ngo.membership_plan != "annual"):
+            if not ngo.full_access:
                 raise PermissionError("Active eligible NGO membership required.")
             if ngo_reference and ngo_reference != str(ngo.pk):
                 raise ValidationError("The applicant's selected NGO cannot be changed during review.")
@@ -335,7 +333,7 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         fields = ["status","reviewed_by","reviewed_at","decision_reason"]
         if action == "approve" and app.role == "ngo":
             app.membership_started_on = timezone.localdate()
-            app.membership_expires_on = app.membership_started_on + timedelta(days=5)
+            app.membership_expires_on = add_months(app.membership_started_on,1)
             fields += ["membership_started_on", "membership_expires_on"]
         app.save(update_fields=fields)
     return app
@@ -372,7 +370,7 @@ def change_membership(app_id, reviewer, action, expires_on="", reason=""):
             if app.membership_started_on and new_date < app.membership_started_on:
                 raise ValidationError("Expiry cannot precede the membership start date.")
             if app.membership_plan == "trial" and (not app.trial_expiry_cap or new_date > app.trial_expiry_cap):
-                raise ValidationError("A free trial cannot exceed five days from its original start date.")
+                raise ValidationError("A free trial cannot exceed one calendar month from its original start date.")
             old_date = app.membership_expires_on
             if old_date == new_date:
                 raise ValidationError("Select a different expiry date.")
