@@ -68,6 +68,7 @@ if db == 'caregrid_core_test_db':
     reject('missing rejection reason', lambda: change(app, rejection_reason=None), 'ck_bapp_reason')
     reject('document without owner', lambda: change(doc, ngo_id=None, service_provider_id=None))
     reject('invalid subscription dates', lambda: change(sub, expiry_date=sub.start_date), 'ck_sub_dates')
+    reject('old 30-day trial plan', lambda: change(sub.plan, duration=30), 'ck_plan_type')
     reject('invalid trial limit', lambda: change(trial, beneficiary_limit=6), 'ck_trial_limit')
     for label, fields in [('organization_ngos.NGOMembership', ['ngo_id','user_reference_id','designation','status']), ('organization_ngos.NGOProviderAssociation',['ngo_id','provider_id','association_status']), ('subscription_licensing.TrialRegistration',['trial_id','beneficiary_id'])]:
         obj=row(label)

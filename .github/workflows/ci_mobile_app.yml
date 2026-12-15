@@ -63,6 +63,10 @@ jobs:
           PY
       - name: Apply the database team's actual core migrations
         run: python backend/services/organization_service/manage.py migrate --noinput
+      - name: Verify authoritative core model and workflow alignment
+        run: |
+          python backend/services/organization_service/manage.py makemigrations --check --dry-run
+          python backend/services/organization_service/manage.py shell -c "exec(open('backend/database/tests/core_alignment_ci.py').read())"
       - name: Grant read-only access to the mobile core adapter
         run: |
           python - <<'PY'
