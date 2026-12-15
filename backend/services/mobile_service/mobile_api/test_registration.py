@@ -27,8 +27,21 @@ class RegistrationTests(APITestCase):
         elif role in ("pharmacy","lab"):
             data["license"]=SimpleUploadedFile("license.pdf",b"%PDF-1.4 synthetic license")
         return data
+    def tenant(self, label="Selected"):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import NgoAdministrator
+        owner=get_user_model().objects.create_user(label+"-owner@example.test")
+        admin=get_user_model().objects.create_user(label+"-admin@example.test")
+        ngo=Application.objects.create(user=owner,role="ngo",full_name=label+" NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5),membership_plan="annual")
+        NgoAdministrator.objects.create(ngo=ngo,user=admin)
+        return ngo,admin
     def apply(self,role="beneficiary"):
-        response=self.client.post(self.root+"auth/signup/",self.payload(role),format="multipart")
+        data=self.payload(role)
+        if role!="ngo":
+            self.selected,self.ngo_admin=self.tenant()
+            data["ngo_reference"]=str(self.selected.pk)
+        response=self.client.post(self.root+"auth/signup/",data,format="multipart")
         self.assertEqual(response.status_code,201,response.data)
         app=Application.objects.get(pk=response.data["reference"])
         self.assertEqual(app.status,"pending")
@@ -42,13 +55,15 @@ class RegistrationTests(APITestCase):
         self.assertFalse(Beneficiary.objects.filter(user=app.user).exists())
         credentials={"email":app.user.email,"password":"A-unique-local-passphrase-49!"}
         self.assertEqual(self.client.post(self.root+"auth/login/",credentials).status_code,401)
-        self.client.force_login(self.admin)
-        self.assertContains(self.client.get(reverse("registration_reviews")),str(app.pk))
-        from datetime import timedelta
-        from django.utils import timezone
-        ngo_user=get_user_model().objects.create_user("ngo-for-test@example.test")
-        ngo=Application.objects.create(user=ngo_user,role="ngo",full_name="Test NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5))
-        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_reference":str(ngo.pk)})
+        self.client.force_login(self.ngo_admin)
+        self.assertContains(self.client.get(reverse("registration_account"),{"section":"applications"}),str(app.pk))
+        other,foreign_admin=self.tenant("Foreign")
+        self.client.force_login(foreign_admin)
+        self.assertNotContains(self.client.get(reverse("registration_account"),{"section":"applications"}),str(app.pk))
+        self.assertEqual(self.client.get(reverse("registration_document",args=[app.documents.first().pk])).status_code,403)
+        self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
+        self.client.force_login(self.ngo_admin)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
         app.refresh_from_db()
         self.assertEqual(app.status,"approved")
         self.assertEqual(Beneficiary.objects.get(user=app.user).account_status,"active")
@@ -64,7 +79,7 @@ class RegistrationTests(APITestCase):
         self.client.force_login(app.user)
         self.assertEqual(self.client.get(url).status_code,403)
         self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
-        self.client.force_login(self.admin)
+        self.client.force_login(self.ngo_admin)
         self.assertEqual(self.client.get(url)["Content-Disposition"],'attachment; filename="'+doc.filename+'"')
         self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"reject","reason":"Documents incomplete"})
         app.refresh_from_db()
@@ -80,7 +95,7 @@ class RegistrationTests(APITestCase):
     def test_approved_partner_has_no_beneficiary_permissions(self):
         import re
         app=self.apply("restaurant")
-        self.client.force_login(self.admin)
+        self.client.force_login(self.ngo_admin)
         self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
         self.client.logout()
         response=self.client.post(self.root+"auth/login/",{"email":app.user.email,"password":"A-unique-local-passphrase-49!"})
@@ -111,7 +126,7 @@ class RegistrationTests(APITestCase):
         app=self.apply("ngo")
         doc=app.documents.first()
         self.client.force_login(self.admin)
-        self.assertNotContains(self.client.get(reverse("registration_reviews")),str(app.pk))
+        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
         self.assertEqual(self.client.get(reverse("registration_document",args=[doc.pk])).status_code,403)
         self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
         self.client.force_login(member)
@@ -275,17 +290,32 @@ class RegistrationTests(APITestCase):
         ngo.save(update_fields=["membership_expires_on"])
         self.assertEqual(self.client.post(url,{}).status_code,403)
 
-    def test_system_admin_assignment_also_enforces_trial_quota(self):
-        from datetime import timedelta
-        from django.utils import timezone
-        ngo_user=get_user_model().objects.create_user("capacity-ngo@example.test")
-        ngo=Application.objects.create(user=ngo_user,role="ngo",full_name="Full NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5),beneficiary_slots_used=5)
+    def test_ngo_admin_approval_enforces_trial_quota(self):
         app=self.apply()
-        self.client.force_login(self.admin)
-        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_reference":str(ngo.pk)})
+        ngo=self.selected
+        ngo.membership_plan="trial"
+        ngo.beneficiary_slots_used=5
+        ngo.save(update_fields=["membership_plan","beneficiary_slots_used"])
+        self.client.force_login(self.ngo_admin)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
         app.refresh_from_db()
         self.assertEqual(app.status,"pending")
         self.assertFalse(Beneficiary.objects.filter(user=app.user).exists())
+
+    def test_signup_requires_ngo_and_normalizes_cnic(self):
+        data=self.payload()
+        self.assertEqual(self.client.post(self.root+"auth/signup/",data,format="multipart").status_code,400)
+        ngo,admin=self.tenant()
+        data=self.payload()
+        data.update(ngo_reference=str(ngo.pk),cnic="1234512345671")
+        response=self.client.post(self.root+"auth/signup/",data,format="multipart")
+        self.assertEqual(response.status_code,201,response.data)
+        app=Application.objects.get(pk=response.data["reference"])
+        self.assertEqual(app.requested_ngo,ngo)
+        self.assertEqual(app.cnic,"12345-1234567-1")
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
+        self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
 
     def test_manual_expiry_validated_and_audited(self):
         from datetime import timedelta
@@ -390,7 +420,7 @@ class RegistrationTests(APITestCase):
         code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
         self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
         self.assertEqual(self.client.get(reverse("user_management")).status_code,403)
-        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
+        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,302)
         own_user=get_user_model().objects.create_user("own-ben@example.test")
         own=Beneficiary.objects.create(user=own_user,full_name="Own beneficiary",ngo_name=ngo.full_name,ngo_reference=str(ngo.pk),account_status="active")
         foreign_user=get_user_model().objects.create_user("foreign-ben@example.test")
