@@ -43,12 +43,26 @@
     </div></section>
     <section class="col-12" id="cg-license-registry"><div class="cg-card p-4">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><h2 class="h5 fw-bold"><i class="bi bi-shield-check me-2"></i>License registry</h2><button type="button" class="btn btn-cg-outline btn-sm" id="allFilter">Show all NGOs</button></div>
-      <p class="small text-muted">Trial memberships last at most five days and allow five beneficiary registrations. Older trial dates are capped at five days; annual memberships are unchanged. Annual renewal adds 12 calendar months from the later of today or current expiry. Reactivating does not extend an expired license. No payment is processed.</p>
+      <p class="small text-muted">Trial memberships last at most five days and allow five beneficiary registrations. Older trial dates are capped at five days; annual memberships are unchanged. Annual renewal adds 12 calendar months from the later of today or current expiry. Reactivating does not extend an expired license. Use Edit expiry to correct the end date; changes require a reason and are recorded. No payment is processed.</p>
       <div class="table-responsive"><table class="table align-middle"><thead><tr><th>NGO / login</th><th>Status</th><th>Trial / license dates</th><th>Documents</th><th>Actions</th></tr></thead><tbody>
       {% for item in memberships %}<tr data-restriction="{{ item.membership_restriction }}"><td><strong>{{ item.full_name }}</strong><br><small>{{ item.user.email }}</small><br><small class="text-break">{{ item.pk }}</small></td><td><span class="badge {% if item.membership_active %}badge-active{% else %}badge-suspended{% endif %}">{{ item.license_status }}</span></td><td>{{ item.membership_started_on|date:"d M Y" }} — {{ item.membership_expires_on|date:"d M Y" }}<br><small>{{ item.membership_days_left }} days remaining</small><br><small>{% if item.membership_plan == "trial" %}{{ item.beneficiary_slots_used }}/5 beneficiaries used{% else %}{{ item.beneficiary_slots_used }} registrations · no trial cap{% endif %}</small></td><td>{% for doc in item.documents.all %}<a class="d-block small" href="{% url 'registration_document' doc.pk %}">{{ doc.filename }}</a>{% empty %}None{% endfor %}</td><td><form method="post" action="{% url 'live_membership_action' item.pk %}" class="d-flex flex-wrap gap-1">{% csrf_token %}
         <button class="btn btn-cg-outline btn-sm" name="action" value="renew">{% if item.membership_plan == 'trial' %}Activate annual{% else %}Renew annual{% endif %}</button>
         {% if item.membership_restriction == 'active' %}<button class="btn btn-outline-danger btn-sm" name="action" value="suspend">Suspend</button><button class="btn btn-outline-danger btn-sm" name="action" value="block">Block</button>{% else %}<button class="btn btn-cg-outline btn-sm" name="action" value="reactivate">Reactivate</button>{% if item.membership_restriction == 'suspended' %}<button class="btn btn-outline-danger btn-sm" name="action" value="block">Block</button>{% endif %}{% endif %}
-      </form></td></tr>{% empty %}<tr><td colspan="5">No approved NGOs yet.</td></tr>{% endfor %}
+      </form>
+      <details class="mt-2"><summary class="btn btn-cg-outline btn-sm">Edit expiry</summary>
+        <form method="post" action="{% url 'live_membership_action' item.pk %}" class="mt-2">{% csrf_token %}
+          <input type="hidden" name="action" value="edit_expiry">
+          <label class="cg-label" for="expiry-{{ item.pk }}">New expiry date</label>
+          <input class="form-control form-control-cg mb-2" type="date" id="expiry-{{ item.pk }}" name="expires_on" value="{{ item.membership_expires_on|date:'Y-m-d' }}" {% if item.membership_started_on %}min="{{ item.membership_started_on|date:'Y-m-d' }}"{% endif %} {% if item.trial_expiry_cap %}max="{{ item.trial_expiry_cap|date:'Y-m-d' }}"{% endif %} required>
+          <label class="cg-label" for="expiry-reason-{{ item.pk }}">Reason for change</label>
+          <textarea class="form-control form-control-cg mb-2" id="expiry-reason-{{ item.pk }}" name="reason" maxlength="500" rows="2" required></textarea>
+          <p class="small text-muted mb-2">Access ends on the chosen date. Restrictions and registration quota stay unchanged.</p>
+          <button class="btn btn-cg-primary btn-sm" type="submit">Save expiry date</button>
+        </form>
+      </details>
+      <details class="mt-2"><summary class="small">Expiry history</summary>
+      {% for change in item.expiry_changes.all %}<div class="small border-top py-2 text-break">{{ change.old_expiry|date:"d M Y"|default:"Not set" }} → {{ change.new_expiry|date:"d M Y" }}<br>{{ change.reason }}<br>{{ change.changed_by|default:"Former administrator" }} · {{ change.changed_at|date:"d M Y H:i" }}</div>{% empty %}<p class="small text-muted">No manual changes.</p>{% endfor %}
+      </details></td></tr>{% empty %}<tr><td colspan="5">No approved NGOs yet.</td></tr>{% endfor %}
       </tbody></table></div>
     </div></section>
   </div>

@@ -69,6 +69,11 @@ class RegistrationApplication(models.Model):
     beneficiary_slots_used = models.PositiveIntegerField(default=0)
 
     @property
+    def trial_expiry_cap(self):
+        from datetime import timedelta
+        return self.membership_started_on + timedelta(days=5) if self.membership_plan == "trial" and self.membership_started_on else None
+
+    @property
     def beneficiary_slots_left(self):
         return max(0, 5 - self.beneficiary_slots_used) if self.membership_plan == "trial" else None
 
@@ -89,6 +94,18 @@ class RegistrationApplication(models.Model):
     def membership_days_left(self):
         from django.utils import timezone
         return max(0, (self.membership_expires_on - timezone.localdate()).days) if self.membership_expires_on else 0
+
+
+class MembershipExpiryChange(models.Model):
+    application = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="expiry_changes")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    old_expiry = models.DateField(null=True)
+    new_expiry = models.DateField()
+    reason = models.CharField(max_length=500)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-pk"]
 
 
 class RegistrationDocument(models.Model):

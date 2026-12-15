@@ -226,8 +226,8 @@ def membership_action(request,pk):
         return HttpResponseForbidden()
     get_object_or_404(Application,pk=pk,role="ngo")
     try:
-        change_membership(pk,request.user,request.POST.get("action",""))
-        messages.success(request,"Membership updated.")
+        change_membership(pk,request.user,request.POST.get("action",""),request.POST.get("expires_on",""),request.POST.get("reason",""))
+        messages.success(request,"License expiry updated." if request.POST.get("action")=="edit_expiry" else "Membership updated.")
     except PermissionError:
         return HttpResponseForbidden()
     except ValidationError as exc:

@@ -1,6 +1,6 @@
 """Shared registration and approval. Local development only until deployment hardening."""
 from calendar import monthrange
-from datetime import timedelta
+from datetime import date, timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -13,7 +13,7 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge, MembershipExpiryChange
 from .roles import mobile_role
 
 REQUIRED = {
@@ -172,7 +172,7 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         app.save(update_fields=fields)
     return app
 
-def change_membership(app_id, reviewer, action):
+def change_membership(app_id, reviewer, action, expires_on="", reason=""):
     if settings.CAREGRID_SHARED_CORE or not membership_admin(reviewer):
         raise PermissionError("Membership administrator required.")
     with transaction.atomic():
@@ -191,6 +191,31 @@ def change_membership(app_id, reviewer, action):
         elif action == "reactivate" and app.membership_restriction != "active":
             app.membership_restriction = "active"
             app.save(update_fields=["membership_restriction"])
+        elif action == "edit_expiry":
+            try:
+                new_date = date.fromisoformat(expires_on)
+                if new_date.isoformat() != expires_on:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise ValidationError("Choose a valid expiry date.")
+            reason = reason.strip()
+            if not reason or len(reason) > 500:
+                raise ValidationError("Enter a reason of 1–500 characters for the expiry change.")
+            if app.membership_started_on and new_date < app.membership_started_on:
+                raise ValidationError("Expiry cannot precede the membership start date.")
+            if app.membership_plan == "trial" and (not app.trial_expiry_cap or new_date > app.trial_expiry_cap):
+                raise ValidationError("A free trial cannot exceed five days from its original start date.")
+            old_date = app.membership_expires_on
+            if old_date == new_date:
+                raise ValidationError("Select a different expiry date.")
+            app.membership_expires_on = new_date
+            fields = ["membership_expires_on"]
+            if new_date <= today:
+                app.membership_access_version += 1
+                fields.append("membership_access_version")
+                EmailChallenge.objects.filter(user=app.user, consumed=False).update(consumed=True)
+            app.save(update_fields=fields)
+            MembershipExpiryChange.objects.create(application=app, changed_by=reviewer, old_expiry=old_date, new_expiry=new_date, reason=reason)
         elif action == "renew":
             app.membership_started_on = app.membership_started_on or today
             app.membership_expires_on = add_months(max(today, app.membership_expires_on or today), 12)
