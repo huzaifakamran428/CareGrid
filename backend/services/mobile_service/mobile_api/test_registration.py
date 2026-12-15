@@ -529,14 +529,33 @@ class RegistrationTests(APITestCase):
         self.client.force_login(ngo.user)
         response=self.client.get(url)
         self.assertTemplateUsed(response,"ngo/owner_dashboard.html")
-        self.assertContains(response,"NGO Owner Workspace")
-        self.assertContains(response,"Organization owner")
+        self.assertContains(response,"NGO Workspace")
+        self.assertNotContains(response,"NGO Owner")
+        self.assertContains(response,"Ask CareGrid")
+        self.assertContains(response,"Organization workspace")
         self.assertNotContains(response,"Manage NGO operations")
         response=self.client.get(url,{"section":"providers"})
         self.assertContains(response,"Owned provider")
         self.assertNotContains(response,"Foreign provider")
         self.assertNotContains(response,"Add record")
         self.assertContains(self.client.get(url,{"section":"digital-ids"}),"Owned beneficiary")
+        ben.digital_id="CG-TEST-CARD"
+        ben.issued_at=timezone.localdate()
+        ben.expires_at=timezone.localdate()+timedelta(days=30)
+        ben.card_status="active"
+        ben.save()
+        response=self.client.get(url,{"section":"digital-ids"})
+        self.assertContains(response,'data-card-dialog="cg-id-'+str(ben.pk)+'"')
+        self.assertContains(response,ngo.full_name)
+        self.assertContains(response,"CG-TEST-CARD")
+        self.assertNotContains(response,'value="block_card"')
+        self.assertContains(response,"Ask CareGrid")
+        self.assertNotContains(self.client.get(url,{"section":"digital-ids","q":"nonmatching"}),"CG-TEST-CARD")
+        ben.digital_id=None
+        ben.card_status="not_issued"
+        ben.issued_at=None
+        ben.expires_at=None
+        ben.save()
         self.assertEqual(self.client.get(url,{"section":"operations"}).status_code,403)
         self.assertEqual(self.client.post(action,{"kind":"providers","action":"archive","record_id":own.pk}).status_code,403)
         self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[ben.pk]),{"action":"issue_card"}).status_code,403)

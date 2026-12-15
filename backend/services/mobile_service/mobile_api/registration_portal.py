@@ -176,12 +176,21 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
         return HttpResponseForbidden("NGO administrator required.")
     if section not in ({"overview","register","beneficiaries","license","applications"}|PREMIUM):
         section="overview"
-    query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
+    query=request.GET.get("q","").strip()[:150] if section in ("beneficiaries","digital-ids") else ""
     if query:
         from django.db.models import Q
         shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(digital_id__icontains=query))
     else:
         shown=records
+    if section=="digital-ids":
+        shown=list(shown)
+        today=timezone.localdate()
+        for person in shown:
+            person.display_card_status=person.get_card_status_display()
+            if not person.digital_id or not person.issued_at:
+                person.display_card_status="Not issued"
+            elif person.card_status=="active" and person.expires_at and person.expires_at<today:
+                person.display_card_status="Expired"
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     module_counts={kind:module_records.filter(kind=kind).count() for kind in MODULES}
     template="ngo/admin_dashboard.html" if is_ngo_admin else "ngo/owner_dashboard.html"
@@ -311,7 +320,7 @@ def ngo_beneficiary_action(request,pk):
     except ValidationError as exc:
         messages.error(request," ".join(exc.messages))
     from django.urls import reverse
-    return redirect(reverse("registration_account")+"?section=operations")
+    return redirect(reverse("registration_account")+"?section="+("digital-ids" if request.POST.get("return_section")=="digital-ids" else "operations"))
 
 @never_cache
 def reviews(request):

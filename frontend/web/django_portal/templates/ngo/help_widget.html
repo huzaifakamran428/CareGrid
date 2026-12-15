@@ -1,0 +1,27 @@
+<style>
+.cg-help-launch{position:fixed;bottom:22px;right:22px;z-index:1050;border:1px solid #c5e2d7;background:linear-gradient(125deg,#075a50,#087c69);color:white;box-shadow:0 8px 24px #075a5030;padding:14px 20px;border-radius:40px;font-weight:750}
+.cg-help-dialog{position:fixed;inset:auto 20px 85px auto;margin:0;border:1px solid #c5e2d7;border-radius:20px;padding:0;width:min(390px,calc(100vw - 40px));max-height:70vh;overflow:auto;box-shadow:0 12px 45px #075a5030;color:#173d37}
+.cg-help-dialog::backdrop{background:#153d3633}.cg-help-head{padding:16px;background:#075a50;color:white;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cg-help-log{padding:16px;max-height:240px;overflow:auto}.cg-help-log p{border-radius:12px;background:#e7f3ed;padding:10px;font-size:.88rem;overflow-wrap:anywhere}
+</style>
+<button type="button" class="cg-help-launch" id="cg-live-help-launch" aria-haspopup="dialog"><span aria-hidden="true" style="color:#e3a33b">✦</span> Ask CareGrid</button>
+<dialog class="cg-help-dialog" id="cg-live-help" aria-labelledby="cg-help-title">
+<header class="cg-help-head"><div><strong id="cg-help-title">CareGrid Assistant</strong><div class="small">Local help · FAQ</div></div><form method="dialog"><button class="btn btn-sm btn-outline-light" aria-label="Close assistant">×</button></form></header>
+<div class="p-3 small text-muted border-bottom">Predefined guidance, not connected AI. Do not enter passwords, identity details or medical information.</div>
+<div class="cg-help-log" id="cg-live-help-log" aria-live="polite"><p>Hi! How can I help you use CareGrid?</p></div>
+<div class="px-3 d-flex flex-wrap gap-1">{% if membership_help %}<button class="btn btn-cg-outline btn-sm" data-help-question="License renewal">License renewal</button><button class="btn btn-cg-outline btn-sm" data-help-question="NGO administrator">NGO administrator</button>{% else %}<button class="btn btn-cg-outline btn-sm" data-help-question="Digital ID">Digital ID</button><button class="btn btn-cg-outline btn-sm" data-help-question="Registration">Registration</button><button class="btn btn-cg-outline btn-sm" data-help-question="License renewal">License renewal</button>{% endif %}</div>
+<form id="cg-live-help-form" class="p-3"><label class="visually-hidden" for="cg-live-help-input">Ask a question</label><div class="input-group"><input id="cg-live-help-input" class="form-control" maxlength="200" autocomplete="off" placeholder="Ask a question…" required><button class="btn btn-cg-primary">Send</button></div></form>
+</dialog>
+<script>
+(()=>{const dialog=document.getElementById('cg-live-help'),log=document.getElementById('cg-live-help-log'),input=document.getElementById('cg-live-help-input');
+const membership={% if membership_help %}true{% else %}false{% endif %},admin={% if is_ngo_admin %}true{% else %}false{% endif %};
+function answer(q){q=q.toLowerCase();if(/password|otp|cnic|secret|\d{5,}/.test(q))return 'Please do not enter confidential information here.';
+if(/license|renew|trial|membership/.test(q))return membership?'Open License registry to activate or renew an annual license. New approved NGOs receive a five-day trial with up to five beneficiaries.':'Open My license to see the current plan and expiry. Contact Membership Admin for renewal.';
+if(membership&&/admin|register|ngo/.test(q))return 'Use Register NGO or review an NGO application, then open its license registry entry to create or manage its assigned administrator.';
+if(/digital|card/.test(q))return admin?'Open Digital ID cards to view, issue or manage cards for your NGO.':'Open Digital ID cards and choose View. Your assigned NGO Admin manages issuance and status.';
+if(/register|application|beneficiary/.test(q))return 'Choose your NGO during online signup. The assigned NGO Admin reviews requests. Walk-in registration is available from Beneficiary registration.';
+if(/sponsor|provider|pharmacy|lab|restaurant/.test(q))return 'Online participants select their NGO before submitting documents. Review and approval are limited to the assigned NGO Admin.';
+return 'I can help with registration, Digital IDs and licenses. For other questions, contact your NGO or Membership Admin.';}
+function ask(q){const p=document.createElement('p');p.textContent=answer(q);log.appendChild(p);if(log.children.length>15)log.firstElementChild.remove();log.scrollTop=log.scrollHeight;}
+document.getElementById('cg-live-help-launch').addEventListener('click',()=>dialog.showModal());document.querySelectorAll('[data-help-question]').forEach(b=>b.addEventListener('click',()=>ask(b.dataset.helpQuestion)));document.getElementById('cg-live-help-form').addEventListener('submit',e=>{e.preventDefault();ask(input.value);input.value='';});})();
+</script>

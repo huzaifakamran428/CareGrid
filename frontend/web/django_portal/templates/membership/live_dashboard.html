@@ -81,4 +81,5 @@ document.getElementById('showPasswords').addEventListener('change',e=>{for(const
 document.getElementById('restrictedFilter').addEventListener('click',()=>document.querySelectorAll('[data-restriction]').forEach(row=>row.hidden=row.dataset.restriction==='active'));
 document.getElementById('allFilter').addEventListener('click',()=>document.querySelectorAll('[data-restriction]').forEach(row=>row.hidden=false));
 </script>
+{% include 'ngo/help_widget.html' with membership_help=True %}
 {% endblock %}
