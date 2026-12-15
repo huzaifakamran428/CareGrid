@@ -42,7 +42,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
     }
   }
   bool _eligible(Map<String,dynamic> ngo) => ngo['plan']=='annual' ||
-    (_role=='beneficiary' && ngo['plan']=='trial' && (ngo['beneficiary_slots_left'] as num? ?? 0)>0);
+    (ngo['plan']=='trial' && (_role!='beneficiary' || (ngo['beneficiary_slots_left'] as num? ?? 0)>0));
 
   String? _reference, _error;
   bool _busy = false, _hide = true;

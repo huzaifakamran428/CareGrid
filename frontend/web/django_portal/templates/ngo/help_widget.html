@@ -16,7 +16,7 @@
 (()=>{const dialog=document.getElementById('cg-live-help'),log=document.getElementById('cg-live-help-log'),input=document.getElementById('cg-live-help-input');
 const membership={% if membership_help %}true{% else %}false{% endif %},admin={% if is_ngo_admin %}true{% else %}false{% endif %};
 function answer(q){q=q.toLowerCase();if(/password|otp|cnic|secret|\d{5,}/.test(q))return 'Please do not enter confidential information here.';
-if(/license|renew|trial|membership/.test(q))return membership?'Open License registry to activate or renew an annual license. New approved NGOs receive a five-day trial with up to five beneficiaries.':'Open My license to see the current plan and expiry. Contact Membership Admin for renewal.';
+if(/license|renew|trial|membership/.test(q))return membership?'Open License registry to activate or renew an annual license. New approved NGOs receive a one-month trial with full access for five days and up to five beneficiaries.':'Open My license to see the current plan and expiry. Contact Membership Admin for renewal.';
 if(membership&&/admin|register|ngo/.test(q))return 'Use Register NGO or review an NGO application, then open its license registry entry to create or manage its assigned administrator.';
 if(/digital|card/.test(q))return admin?'Open Digital ID cards to view, issue or manage cards for your NGO.':'Open Digital ID cards and choose View. Your assigned NGO Admin manages issuance and status.';
 if(/register|application|beneficiary/.test(q))return 'Choose your NGO during online signup. The assigned NGO Admin reviews requests. Walk-in registration is available from Beneficiary registration.';
