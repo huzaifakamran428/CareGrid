@@ -5,6 +5,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+import uuid
 from django.db import transaction, IntegrityError
 from django.db.models import F
 from django.utils import timezone
@@ -13,7 +15,7 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge, MembershipExpiryChange
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge, MembershipExpiryChange, NgoAdministrator, NgoActivity, MobileSession
 from .roles import mobile_role
 
 REQUIRED = {
@@ -97,6 +99,38 @@ def submit_application(data, uploads):
 def membership_admin(user):
     return user.is_authenticated and user.is_active and user.is_staff and not user.is_superuser and user.groups.filter(name="CareGrid Membership Admin").exists()
 
+def ngo_for_user(user):
+    if not user.is_authenticated or not user.is_active or user.is_staff or user.is_superuser:
+        return None
+    link = NgoAdministrator.objects.select_related("ngo").filter(user=user).first()
+    if link:
+        return link.ngo
+    return Application.objects.filter(user=user, role="ngo").first()
+
+def provision_ngo_admin(ngo_id, reviewer, email, password, confirmation):
+    if settings.CAREGRID_SHARED_CORE or not membership_admin(reviewer):
+        raise PermissionError("Membership administrator required.")
+    email = email.strip().lower()
+    validate_email(email)
+    if len(email)>150 or len(password)<10 or len(password)>128 or password != confirmation:
+        raise ValidationError("Enter a valid email and matching passwords of 10–128 characters.")
+    try:
+        with transaction.atomic():
+            ngo = Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
+            if NgoAdministrator.objects.filter(ngo=ngo).exists():
+                raise ValidationError("This NGO already has an administrator.")
+            users=get_user_model().objects
+            if users.filter(email__iexact=email).exists() or users.filter(username__iexact=email).exists():
+                raise ValidationError("Choose a separate, unused administrator email.")
+            candidate=get_user_model()(username=email,email=email)
+            validate_password(password,candidate)
+            user=users.create_user(username=email,email=email,password=password)
+            link=NgoAdministrator.objects.create(ngo=ngo,user=user,created_by=reviewer)
+            NgoActivity.objects.create(ngo=ngo,actor=reviewer,action="admin_created")
+            return link
+    except IntegrityError:
+        raise ValidationError("An administrator or account already exists.")
+
 def can_review(user, role):
     if role == "ngo":
         return membership_admin(user)
@@ -128,7 +162,9 @@ def register_ngo_beneficiary(ngo_id, user, data, uploads):
     if settings.CAREGRID_SHARED_CORE:
         raise PermissionError("Local registration only.")
     with transaction.atomic():
-        ngo = Application.objects.select_for_update().get(pk=ngo_id,user=user,role="ngo",status="approved")
+        ngo = Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
+        if not user.is_active or user.is_staff or user.is_superuser or not (ngo.user_id==user.pk or NgoAdministrator.objects.filter(ngo=ngo,user=user).exists()):
+            raise PermissionError("NGO access required.")
         if not ngo.membership_active:
             raise ValidationError("Your NGO membership is inactive.")
         if ngo.membership_plan == "trial" and ngo.beneficiary_slots_used >= 5:
@@ -143,7 +179,39 @@ def register_ngo_beneficiary(ngo_id, user, data, uploads):
         app.reviewed_by = user
         app.reviewed_at = timezone.now()
         app.save(update_fields=["status","reviewed_by","reviewed_at"])
+        NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_registered",beneficiary_reference=str(app.pk))
         return app
+
+def manage_ngo_beneficiary(ngo_id,user,pk,action,access_version):
+    if settings.CAREGRID_SHARED_CORE:
+        raise PermissionError("Local registration only.")
+    with transaction.atomic():
+        ngo=Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
+        if not ngo.membership_active or ngo.membership_access_version!=access_version or ngo.membership_plan!="annual" or not user.is_active or user.is_staff or user.is_superuser or not NgoAdministrator.objects.filter(ngo=ngo,user=user).exists():
+            raise PermissionError("Active annual NGO administrator required.")
+        p=Beneficiary.objects.select_for_update().filter(pk=pk,ngo_reference=str(ngo.pk)).first()
+        if not p:
+            raise Beneficiary.DoesNotExist()
+        today=timezone.localdate()
+        if action=="block_account" and p.account_status=="active":
+            p.account_status="blocked"
+            MobileSession.objects.filter(user=p.user).delete()
+            EmailChallenge.objects.filter(user=p.user,consumed=False).update(consumed=True)
+        elif action=="reactivate_account" and p.account_status=="blocked":
+            p.account_status="active"
+        elif action=="issue_card" and not p.digital_id and p.account_status=="active":
+            p.digital_id="CG-"+uuid.uuid4().hex.upper()
+            p.card_status="active"
+            p.issued_at=today
+            p.expires_at=add_months(today,12)
+        elif action=="block_card" and p.digital_id and p.card_status=="active":
+            p.card_status="blocked"
+        elif action=="reactivate_card" and p.digital_id and p.card_status=="blocked" and p.expires_at and p.expires_at>=today and p.account_status=="active":
+            p.card_status="active"
+        else:
+            raise ValidationError("This action is unavailable for the current account or card state.")
+        p.save()
+        NgoActivity.objects.create(ngo=ngo,actor=user,action=action,beneficiary_reference=str(p.pk))
 
 def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
     if settings.CAREGRID_SHARED_CORE:
@@ -186,7 +254,7 @@ def change_membership(app_id, reviewer, action, expires_on="", reason=""):
                 raise ValidationError("This restriction is already active.")
             app.membership_restriction = target
             app.membership_access_version += 1
-            EmailChallenge.objects.filter(user=app.user, consumed=False).update(consumed=True)
+            EmailChallenge.objects.filter(user_id__in=[app.user_id]+list(NgoAdministrator.objects.filter(ngo=app).values_list('user_id',flat=True)), consumed=False).update(consumed=True)
             app.save(update_fields=["membership_restriction","membership_access_version"])
         elif action == "reactivate" and app.membership_restriction != "active":
             app.membership_restriction = "active"
@@ -213,7 +281,7 @@ def change_membership(app_id, reviewer, action, expires_on="", reason=""):
             if new_date <= today:
                 app.membership_access_version += 1
                 fields.append("membership_access_version")
-                EmailChallenge.objects.filter(user=app.user, consumed=False).update(consumed=True)
+                EmailChallenge.objects.filter(user_id__in=[app.user_id]+list(NgoAdministrator.objects.filter(ngo=app).values_list('user_id',flat=True)), consumed=False).update(consumed=True)
             app.save(update_fields=fields)
             MembershipExpiryChange.objects.create(application=app, changed_by=reviewer, old_expiry=old_date, new_expiry=new_date, reason=reason)
         elif action == "renew":

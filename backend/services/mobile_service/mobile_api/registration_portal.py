@@ -13,8 +13,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary
 from .portal import is_system_admin, mark_workspace
 
 def context():
@@ -34,7 +34,7 @@ def destination(user):
         return "user_management"
     if membership_admin(user):
         return "registration_reviews"
-    app = Application.objects.filter(user=user).first()
+    app = ngo_for_user(user) or Application.objects.filter(user=user).first()
     if app and not (app.role == "ngo" and app.status == "approved" and not app.membership_active):
         return "registration_account"
     return None
@@ -96,7 +96,7 @@ def gateway(request):
                         login(request,challenge.user,backend="django.contrib.auth.backends.ModelBackend")
                         request.session.pop("cg_registration_challenge",None)
                         request.session.set_expiry(43200)
-                        app = Application.objects.filter(user=challenge.user, role="ngo").first()
+                        app = ngo_for_user(challenge.user)
                         if app:
                             request.session["cg_membership_version"] = app.membership_access_version
                         return redirect(destination(challenge.user))
@@ -111,7 +111,7 @@ def gateway(request):
         if len(matches)==1:
             identifier=matches[0].get_username()
     user=authenticate(request,username=identifier,password=password)
-    if user is not None and not destination(user) and Application.objects.filter(user=user, role="ngo", status="approved").exists():
+    if user is not None and not destination(user) and ngo_for_user(user) is not None:
         messages.error(request,"NGO membership is suspended, blocked or expired. Contact Membership Admin.")
         return render(request,"registration/gateway.html",ctx,status=403)
     if user is None or not destination(user):
@@ -148,7 +148,7 @@ def account(request):
     if is_system_admin(request.user):
         return redirect("user_management")
     membership=membership_admin(request.user)
-    app=Application.objects.filter(user=request.user).first()
+    app=ngo_for_user(request.user) or Application.objects.filter(user=request.user).first()
     if not request.user.is_active or not (membership or app):
         return HttpResponseForbidden()
     if membership:
@@ -166,7 +166,10 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     section=request.GET.get("section","overview")
     if errors:
         section="register"
-    if section not in ("overview","register","beneficiaries","license"):
+    is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
+    if section in ("operations","digital-ids") and (not is_ngo_admin or app.membership_plan!="annual"):
+        return HttpResponseForbidden("Active annual NGO administrator required.")
+    if section not in ("overview","register","beneficiaries","license","operations","digital-ids"):
         section="overview"
     query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
     if query:
@@ -174,26 +177,62 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
         shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(digital_id__icontains=query))
     else:
         shown=records
-    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":shown if section=="beneficiaries" else records[:5],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
+    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
 
 @never_cache
 @require_POST
 def ngo_register_beneficiary(request):
     if not request.user.is_authenticated or request.user.is_staff or request.user.is_superuser:
         return HttpResponseForbidden()
-    app=Application.objects.filter(user=request.user,role="ngo",status="approved").first()
+    app=ngo_for_user(request.user)
     if not app or not app.membership_active or request.session.get("cg_membership_version",0)!=app.membership_access_version:
         return HttpResponseForbidden("Active NGO membership required.")
     values={key:request.POST.get(key,"") for key in ("full_name","email","phone","address","cnic")}
     try:
         beneficiary=register_ngo_beneficiary(app.pk,request.user,request.POST,request.FILES)
         messages.success(request,"Beneficiary registered. Reference: "+str(beneficiary.pk))
+    except PermissionError:
+        return HttpResponseForbidden()
     except APIValidationError as exc:
         return ngo_dashboard(request,app,signup_errors(exc.detail),values,400)
     except ValidationError as exc:
         app.refresh_from_db()
         return ngo_dashboard(request,app,exc.messages,values,400)
     return redirect("registration_account")
+
+@never_cache
+@require_POST
+def create_ngo_admin(request,pk):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    get_object_or_404(Application,pk=pk,role="ngo",status="approved")
+    try:
+        provision_ngo_admin(pk,request.user,request.POST.get("email",""),request.POST.get("password",""),request.POST.get("confirm_password",""))
+        messages.success(request,"NGO administrator created. Sign in with the assigned credentials.")
+    except PermissionError:
+        return HttpResponseForbidden()
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    return redirect("registration_reviews")
+
+@never_cache
+@require_POST
+def ngo_beneficiary_action(request,pk):
+    app=ngo_for_user(request.user)
+    if not app:
+        return HttpResponseForbidden()
+    try:
+        manage_ngo_beneficiary(app.pk,request.user,pk,request.POST.get("action",""),request.session.get("cg_membership_version",0))
+        messages.success(request,"Beneficiary record updated.")
+    except PermissionError:
+        return HttpResponseForbidden()
+    except Beneficiary.DoesNotExist:
+        from django.http import Http404
+        raise Http404()
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    from django.urls import reverse
+    return redirect(reverse("registration_account")+"?section=operations")
 
 @never_cache
 def reviews(request):

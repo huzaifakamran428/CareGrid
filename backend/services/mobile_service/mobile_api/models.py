@@ -96,6 +96,24 @@ class RegistrationApplication(models.Model):
         return max(0, (self.membership_expires_on - timezone.localdate()).days) if self.membership_expires_on else 0
 
 
+class NgoAdministrator(models.Model):
+    ngo = models.OneToOneField(RegistrationApplication, on_delete=models.CASCADE, related_name="ngo_administrator")
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="caregrid_ngo_administrator")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="created_ngo_administrators")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class NgoActivity(models.Model):
+    ngo = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="ngo_activities")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    action = models.CharField(max_length=40)
+    beneficiary_reference = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
 class MembershipExpiryChange(models.Model):
     application = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="expiry_changes")
     changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)

@@ -357,3 +357,59 @@ class RegistrationTests(APITestCase):
         self.assertContains(self.client.get(url,{"section":"license"}),"Membership details")
         self.assertNotContains(self.client.get(url,{"section":"ai"}),'id="ben-name"')
         self.assertEqual(self.client.get(reverse("preview_library")).status_code,403)
+
+    def test_separate_ngo_admin_provisioning_and_tenant_isolation(self):
+        from datetime import timedelta
+        from django.contrib.auth.models import Group
+        from django.utils import timezone
+        from .models import NgoAdministrator, NgoActivity
+        member=get_user_model().objects.create_user("tenant-member@example.test",password="Test-membership-password-49!",is_staff=True)
+        member.groups.add(Group.objects.get_or_create(name="CareGrid Membership Admin")[0])
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=5)
+        ngo.membership_plan="annual"
+        ngo.save()
+        other_user=get_user_model().objects.create_user("other-ngo@example.test")
+        other=Application.objects.create(user=other_user,role="ngo",full_name="Other NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5),membership_plan="annual")
+        create=reverse("live_create_ngo_admin",args=[ngo.pk])
+        data={"email":"tenant-admin@example.test","password":"Tenant-admin-password-49!","confirm_password":"Tenant-admin-password-49!"}
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(create,data).status_code,403)
+        self.client.force_login(member)
+        self.client.post(create,data)
+        link=NgoAdministrator.objects.get(ngo=ngo)
+        self.assertFalse(link.user.is_staff)
+        self.assertFalse(link.user.is_superuser)
+        self.assertTrue(link.user.check_password(data["password"]))
+        self.client.logout()
+        import re
+        response=self.client.post(reverse("web_login"),{"action":"login","username":data["email"],"password":data["password"]})
+        self.assertContains(response,"Verify your email")
+        code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
+        self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
+        self.assertEqual(self.client.get(reverse("user_management")).status_code,403)
+        self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
+        own_user=get_user_model().objects.create_user("own-ben@example.test")
+        own=Beneficiary.objects.create(user=own_user,full_name="Own beneficiary",ngo_name=ngo.full_name,ngo_reference=str(ngo.pk),account_status="active")
+        foreign_user=get_user_model().objects.create_user("foreign-ben@example.test")
+        foreign=Beneficiary.objects.create(user=foreign_user,full_name="Foreign beneficiary",ngo_name=other.full_name,ngo_reference=str(other.pk),account_status="active")
+        response=self.client.get(reverse("registration_account"),{"section":"operations"})
+        self.assertContains(response,"Own beneficiary")
+        self.assertNotContains(response,"Foreign beneficiary")
+        self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[foreign.pk]),{"action":"block_account"}).status_code,404)
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.account_status,"active")
+        self.client.post(reverse("live_ngo_beneficiary_action",args=[own.pk]),{"action":"issue_card"})
+        own.refresh_from_db()
+        self.assertTrue(own.digital_id)
+        self.client.post(reverse("live_ngo_beneficiary_action",args=[own.pk]),{"action":"block_account"})
+        own.refresh_from_db()
+        self.assertEqual(own.account_status,"blocked")
+        self.assertTrue(NgoActivity.objects.filter(ngo=ngo,action="block_account").exists())
+        self.assertEqual(self.client.post(reverse("live_membership_action",args=[ngo.pk]),{"action":"renew"}).status_code,403)
+        ngo.membership_plan="trial"
+        ngo.save(update_fields=["membership_plan"])
+        self.assertEqual(self.client.get(reverse("registration_account"),{"section":"operations"}).status_code,403)
+        self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[own.pk]),{"action":"reactivate_account"}).status_code,403)
