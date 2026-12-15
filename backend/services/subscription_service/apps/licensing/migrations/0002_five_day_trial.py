@@ -12,7 +12,7 @@ def forwards(apps, schema_editor):
     Plan.objects.using(alias).filter(plan_type="trial").update(duration=5)
     for sub in Sub.objects.using(alias).filter(plan__plan_type="trial").iterator():
         trial = Trial.objects.using(alias).filter(subscription_id=sub.pk).first()
-        cap = sub.start_date + timedelta(days=5)
+        cap = min(sub.expiry_date, sub.start_date + timedelta(days=5))
         if trial:
             cap = min(cap, trial.trial_start_date + timedelta(days=5), trial.trial_end_date)
             if cap <= trial.trial_start_date or cap <= sub.start_date:

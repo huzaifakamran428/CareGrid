@@ -6,7 +6,8 @@ body. Cross-service identity creation, document upload and audit delivery are
 separate operations. This module does not write mobile projections.
 """
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
+from calendar import monthrange
 from uuid import UUID, uuid4
 from django.apps import apps
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -205,3 +206,97 @@ def issue_digital_id(actor, ngo_id, beneficiary_id, *, expires_at=None):
     if model("beneficiary_beneficiaries.DigitalID").objects.filter(beneficiary=ben,card_status="active").exists():
         raise ValidationError("An active Digital ID already exists.")
     return create("beneficiary_beneficiaries.DigitalID",beneficiary=ben,unique_code="CG-DID-"+uuid4().hex.upper(),card_status="active",expires_at=expires_at)
+
+
+def plus_months(day, months):
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return day.replace(year=year, month=month+1, day=min(day.day,monthrange(year,month+1)[1]))
+
+@transaction.atomic
+def activate_or_renew_annual(actor, ngo_id, annual_plan_id, *, reason):
+    """Record an authorized annual license grant; not a payment confirmation."""
+    require_role(actor,"membership_admin")
+    if not isinstance(reason,str) or not reason.strip():
+        raise ValidationError("A license change reason is required.")
+    ngo=model("organization_ngos.NGO").objects.select_for_update().get(pk=ngo_id,status="active")
+    plan=model("subscription_licensing.SubscriptionPlan").objects.get(pk=annual_plan_id,plan_type="annual",duration=12,status="active")
+    subs=model("subscription_licensing.NGOSubscription").objects
+    current=subs.select_for_update().filter(ngo=ngo,subscription_status="active").first()
+    today=timezone.localdate()
+    if current and current.plan_id==plan.pk and current.expiry_date>today:
+        previous=current.expiry_date
+        current.expiry_date=plus_months(previous,12)
+        current.full_clean()
+        current.save(update_fields=["expiry_date"])
+        history(current,actor,f"annual_renewed: {previous} -> {current.expiry_date}; {reason.strip()}","active")
+        return current
+    end=plus_months(max(today,current.expiry_date if current else today),12)
+    if current:
+        current.subscription_status="disabled" if current.expiry_date>today else "expired"
+        current.save(update_fields=["subscription_status"])
+        history(current,actor,"annual_replacement: "+reason.strip(),"active")
+    sub=create("subscription_licensing.NGOSubscription",ngo=ngo,plan=plan,start_date=today,expiry_date=end,subscription_status="active",purchased_price=None,currency=plan.currency)
+    history(sub,actor,"annual_granted: "+reason.strip(),"pending")
+    return sub
+
+@transaction.atomic
+def edit_license_expiry(actor, ngo_id, subscription_id, *, expires_on, reason):
+    require_role(actor,"membership_admin")
+    if type(expires_on) is not date or not isinstance(reason,str) or not reason.strip():
+        raise ValidationError("A valid expiry date and reason are required.")
+    ngo=model("organization_ngos.NGO").objects.select_for_update().get(pk=ngo_id)
+    sub=model("subscription_licensing.NGOSubscription").objects.select_for_update().get(pk=subscription_id,ngo=ngo,subscription_status__in=["active","expired"])
+    if expires_on<=sub.start_date or expires_on==sub.expiry_date:
+        raise ValidationError("Expiry must be different and after the start date.")
+    if sub.plan.plan_type=="trial":
+        trial=model("subscription_licensing.Trial").objects.select_for_update().get(subscription=sub)
+        if expires_on<=trial.trial_start_date or expires_on>min(trial.trial_start_date,sub.start_date)+timedelta(days=5):
+            raise ValidationError("Trial cannot exceed five days.")
+        trial.trial_end_date=expires_on
+        trial.full_clean()
+        trial.save(update_fields=["trial_end_date"])
+    previous_date,previous_status=sub.expiry_date,sub.subscription_status
+    sub.expiry_date=expires_on
+    # An expired historical period must not be reactivated by an edit.
+    if sub.subscription_status=="active" and expires_on<=timezone.localdate():
+        sub.subscription_status="expired"
+    sub.full_clean()
+    sub.save(update_fields=["expiry_date","subscription_status"])
+    history(sub,actor,f"expiry_changed: {previous_date} -> {expires_on}; {reason.strip()}",previous_status)
+    return sub
+
+@transaction.atomic
+def submit_provider(actor, ngo_id, *, provider_type, name, contact_person, email, phone, address, subtype, docs):
+    """Request a provider for this NGO, retaining the provider's typed attributes."""
+    ngo,sub=locked_tenant(actor,ngo_id,admin_only=True)
+    specs={
+        "restaurant":("organization_restaurants.Restaurant",{"business_name","food_type"},"registration"),
+        "pharmacy":("organization_pharmacies.Pharmacy",{"business_name","license_number"},"license"),
+        "laboratory":("organization_labs.Laboratory",{"lab_name","license_number","lab_type"},"license"),
+    }
+    if provider_type not in specs:
+        raise ValidationError("Unknown provider type.")
+    label,fields,evidence=specs[provider_type]
+    if not isinstance(subtype,dict) or set(subtype)!=fields or not all(isinstance(v,str) and v.strip() for v in subtype.values()):
+        raise ValidationError("Provider subtype fields are required.")
+    refs=documents(docs,("identity",evidence))
+    provider=create("organization_ngos.ServiceProvider",provider_type=provider_type,name=name,contact_person=contact_person,email=email,phone=phone,address=address)
+    create(label,provider=provider,**subtype)
+    for kind,ref in refs.items():
+        create("organization_ngos.OrganizationDocument",service_provider=provider,document_type=kind,storage_reference=ref)
+    create("organization_ngos.NGOProviderAssociation",ngo=ngo,provider=provider)
+    return create("organization_approvals.RegistrationRequest",requesting_ngo=ngo,applicant_type="service_provider",service_provider=provider)
+
+@transaction.atomic
+def submit_sponsor(actor, ngo_id, *, verified_sponsor_id, full_name, email, phone, sponsor_type, organization_name=None):
+    """Create a pending sponsor account from an already verified auth identity."""
+    ngo,sub=locked_tenant(actor,ngo_id,admin_only=True)
+    if not isinstance(verified_sponsor_id,UUID):
+        raise ValidationError("Verified sponsor identity required.")
+    if sponsor_type=="organization" and not (organization_name and organization_name.strip()):
+        raise ValidationError("Organization name is required.")
+    if model("organization_sponsors.SponsorAccount").objects.filter(ngo=ngo,user_reference_id=verified_sponsor_id).exists():
+        raise ValidationError("Sponsor already has an account at this NGO.")
+    sponsor=create("organization_sponsors.Sponsor",full_name=full_name,email=email,phone=phone,sponsor_type=sponsor_type,organization_name=organization_name)
+    create("organization_sponsors.SponsorAccount",sponsor=sponsor,ngo=ngo,user_reference_id=verified_sponsor_id,account_number="CG-SP-"+uuid4().hex.upper())
+    return create("organization_approvals.RegistrationRequest",requesting_ngo=ngo,applicant_type="sponsor",sponsor=sponsor)

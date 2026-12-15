@@ -44,11 +44,20 @@ with transaction.atomic():
     ids=list(apps.get_model("beneficiary_beneficiaries.ApplicationDocument").objects.filter(application=first).values_list("pk",flat=True))
     domain.review_beneficiary(owner,ngo.pk,first.pk,approve=True,verified_document_ids=ids)
     reject(lambda:domain.issue_digital_id(admin,ngo.pk,first.beneficiary_id),PermissionDenied)
-    # Simulate an approved annual subscription fixture, not a payment.
+    reject(lambda:domain.edit_license_expiry(member,ngo.pk,sub.pk,expires_on=sub.start_date+timedelta(days=6),reason="Invalid"),ValidationError)
     annual=domain.create("subscription_licensing.SubscriptionPlan",plan_name="CI annual",plan_type="annual",duration=12,price=0,beneficiary_limit=100)
-    sub.subscription_status="disabled"
-    sub.save(update_fields=["subscription_status"])
-    domain.create("subscription_licensing.NGOSubscription",ngo=ngo,plan=annual,start_date=timezone.localdate(),expiry_date=timezone.localdate()+timedelta(days=365),subscription_status="active")
+    annual_sub=domain.activate_or_renew_annual(member,ngo.pk,annual.pk,reason="Synthetic approval")
+    old_end=annual_sub.expiry_date
+    annual_sub=domain.activate_or_renew_annual(member,ngo.pk,annual.pk,reason="Synthetic renewal")
+    assert annual_sub.expiry_date==domain.plus_months(old_end,12)
+    annual_sub=domain.edit_license_expiry(member,ngo.pk,annual_sub.pk,expires_on=timezone.localdate()+timedelta(days=30),reason="Synthetic correction")
+    assert annual_sub.expiry_date==timezone.localdate()+timedelta(days=30)
+    provider_request=domain.submit_provider(admin,ngo.pk,provider_type="pharmacy",name="CI Pharmacy",contact_person="CI",email="pharmacy@example.invalid",phone="03000000000",address="Synthetic",subtype={"business_name":"CI Pharmacy","license_number":"CI-123"},docs={"identity":"private/identity","license":"private/license"})
+    assert apps.get_model("organization_pharmacies.Pharmacy").objects.get(provider=provider_request.service_provider).license_number=="CI-123"
+    assert apps.get_model("organization_ngos.NGOProviderAssociation").objects.filter(ngo=ngo,provider=provider_request.service_provider).exists()
+    sponsor_request=domain.submit_sponsor(admin,ngo.pk,verified_sponsor_id=uuid4(),full_name="CI Sponsor",email="sponsor@example.invalid",phone="03000000000",sponsor_type="individual")
+    assert apps.get_model("organization_sponsors.SponsorAccount").objects.filter(ngo=ngo,sponsor=sponsor_request.sponsor).exists()
+    reject(lambda:domain.submit_sponsor(stranger,ngo.pk,verified_sponsor_id=uuid4(),full_name="Other",email="other@example.invalid",phone="03000000000",sponsor_type="individual"),PermissionDenied)
     reject(lambda:domain.issue_digital_id(owner,ngo.pk,first.beneficiary_id),PermissionDenied)
     card=domain.issue_digital_id(admin,ngo.pk,first.beneficiary_id)
     assert card.beneficiary_id==first.beneficiary_id
