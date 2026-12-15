@@ -418,3 +418,40 @@ def select_ngo(request):
             app.save(update_fields=["requested_ngo"])
             messages.success(request,"Application sent to your selected NGO.")
     return redirect("registration_account")
+
+@never_cache
+@require_http_methods(["GET","POST"])
+def ngo_beneficiary_photo(request,pk):
+    from django.http import Http404
+    from django.urls import reverse
+    from .photos import authorized, current_photo, replace_photo
+    ngo=ngo_for_user(request.user)
+    version=request.session.get("cg_membership_version",0)
+    if not ngo or not authorized(ngo,request.user,version):
+        return HttpResponseForbidden("Active annual NGO membership required.")
+    beneficiary=get_object_or_404(Beneficiary,pk=pk,ngo_reference=str(ngo.pk))
+    if request.method=="POST":
+        try:
+            if list(request.FILES.keys())!=["photo"] or len(request.FILES.getlist("photo"))!=1:
+                raise ValidationError("Choose exactly one photograph.")
+            replace_photo(ngo.pk,request.user,version,beneficiary.pk,request.FILES["photo"])
+            messages.success(request,"Beneficiary photograph updated. Digital ID number and card status are unchanged.")
+        except PermissionError:
+            return HttpResponseForbidden()
+        except Beneficiary.DoesNotExist:
+            raise Http404()
+        except ValidationError as exc:
+            messages.error(request," ".join(exc.messages))
+        return redirect(reverse("registration_account")+"?section=digital-ids")
+    try:
+        data=current_photo(beneficiary,ngo)
+    except ValidationError:
+        data=None
+    if not data:
+        raise Http404()
+    response=HttpResponse(data,content_type="image/jpeg")
+    response["X-Content-Type-Options"]="nosniff"
+    response["Content-Security-Policy"]="default-src 'none'; sandbox"
+    response["Cross-Origin-Resource-Policy"]="same-origin"
+    response["Content-Disposition"]='inline; filename="beneficiary-photo.jpg"'
+    return response

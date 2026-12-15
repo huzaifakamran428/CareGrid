@@ -136,6 +136,14 @@ class RegistrationDocument(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "kind"], name="unique_registration_document_kind")]
 
+class BeneficiaryPhoto(models.Model):
+    """Current normalized photograph; original application evidence stays unchanged."""
+    beneficiary = models.OneToOneField(Beneficiary,on_delete=models.CASCADE,related_name="profile_photo")
+    content = models.BinaryField(editable=False)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.SET_NULL,null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class CoreIdentityLink(models.Model):
     """Verified external identity UUID; never matched by name, email or CNIC."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
