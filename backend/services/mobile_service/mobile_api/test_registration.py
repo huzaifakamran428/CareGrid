@@ -117,7 +117,7 @@ class RegistrationTests(APITestCase):
         app.refresh_from_db()
         self.assertEqual(app.status,"approved")
         self.assertEqual(app.membership_started_on,timezone.localdate())
-        self.assertEqual(app.membership_expires_on,add_months(timezone.localdate(),1))
+        self.assertEqual(app.membership_expires_on,timezone.localdate()+__import__("datetime").timedelta(days=5))
         self.assertTrue(app.membership_active)
         self.assertEqual(app.reviewed_by,member)
 
@@ -180,3 +180,51 @@ class RegistrationTests(APITestCase):
         response=self.client.post(reverse("web_login"),{"action":"signup"},HTTP_X_CAREGRID_SIGNUP="1")
         self.assertEqual(response.status_code,409)
         self.assertFalse(Application.objects.exists())
+
+    def test_membership_lifecycle_permissions_and_login(self):
+        from django.contrib.auth.models import Group
+        from django.utils import timezone
+        from .registration import add_months
+        member=get_user_model().objects.create_user("membership@example.test",password="Test-membership-password-49!",is_staff=True)
+        member.groups.add(Group.objects.create(name="CareGrid Membership Admin"))
+        app=self.apply("ngo")
+        self.client.force_login(member)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
+        app.refresh_from_db()
+        expiry=app.membership_expires_on
+        url=reverse("live_membership_action",args=[app.pk])
+        self.assertContains(self.client.get(reverse("registration_reviews")),"License registry")
+        self.client.post(url,{"action":"suspend"})
+        app.refresh_from_db()
+        self.assertEqual(app.membership_restriction,"suspended")
+        self.assertFalse(app.membership_active)
+        self.client.logout()
+        credentials={"action":"login","username":app.user.email,"password":"A-unique-local-passphrase-49!"}
+        self.assertEqual(self.client.post(reverse("web_login"),credentials).status_code,403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(url,{"action":"reactivate"}).status_code,403)
+        self.client.force_login(member)
+        self.client.post(url,{"action":"block"})
+        app.refresh_from_db()
+        self.assertEqual(app.membership_restriction,"blocked")
+        self.client.post(url,{"action":"reactivate"})
+        app.refresh_from_db()
+        self.assertTrue(app.membership_active)
+        self.assertEqual(app.membership_expires_on,expiry)
+        self.client.post(url,{"action":"renew"})
+        app.refresh_from_db()
+        self.assertEqual(app.membership_plan,"annual")
+        self.assertEqual(app.membership_expires_on,add_months(max(timezone.localdate(),expiry),12))
+
+    def test_membership_admin_can_register_directly(self):
+        from django.contrib.auth.models import Group
+        member=get_user_model().objects.create_user("membership@example.test",password="Test-membership-password-49!",is_staff=True)
+        member.groups.add(Group.objects.create(name="CareGrid Membership Admin"))
+        self.client.force_login(member)
+        data=self.payload("ngo")
+        data["confirm_password"]=data["password"]
+        self.assertRedirects(self.client.post(reverse("live_membership_register"),data,format="multipart"),reverse("registration_reviews"))
+        app=Application.objects.get(role="ngo")
+        self.assertTrue(app.membership_active)
+        self.assertEqual(app.reviewed_by,member)
+        self.assertEqual(app.documents.count(),2)

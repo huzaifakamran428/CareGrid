@@ -63,11 +63,27 @@ class RegistrationApplication(models.Model):
 
     membership_started_on = models.DateField(null=True, blank=True)
     membership_expires_on = models.DateField(null=True, blank=True)
+    membership_plan = models.CharField(max_length=12, default="trial", choices=[("trial","Trial"),("annual","Annual")])
+    membership_restriction = models.CharField(max_length=12, default="active", choices=[("active","Active"),("suspended","Suspended"),("blocked","Blocked")])
+    membership_access_version = models.PositiveIntegerField(default=0)
 
     @property
     def membership_active(self):
         from django.utils import timezone
-        return self.role == "ngo" and self.status == "approved" and self.membership_expires_on is not None and timezone.localdate() < self.membership_expires_on
+        return self.role == "ngo" and self.status == "approved" and self.membership_restriction == "active" and self.membership_expires_on is not None and timezone.localdate() < self.membership_expires_on
+
+    @property
+    def license_status(self):
+        if self.status != "approved":
+            return self.get_status_display()
+        if self.membership_restriction != "active":
+            return self.get_membership_restriction_display()
+        return self.get_membership_plan_display() if self.membership_active else "Expired"
+
+    @property
+    def membership_days_left(self):
+        from django.utils import timezone
+        return max(0, (self.membership_expires_on - timezone.localdate()).days) if self.membership_expires_on else 0
 
 
 class RegistrationDocument(models.Model):

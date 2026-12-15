@@ -1,5 +1,6 @@
 """Shared registration and approval. Local development only until deployment hardening."""
 from calendar import monthrange
+from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -11,7 +12,7 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge
 from .roles import mobile_role
 
 REQUIRED = {
@@ -130,9 +131,37 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         fields = ["status","reviewed_by","reviewed_at","decision_reason"]
         if action == "approve" and app.role == "ngo":
             app.membership_started_on = timezone.localdate()
-            app.membership_expires_on = add_months(app.membership_started_on, 1)
+            app.membership_expires_on = app.membership_started_on + timedelta(days=5)
             fields += ["membership_started_on", "membership_expires_on"]
         app.save(update_fields=fields)
+    return app
+
+def change_membership(app_id, reviewer, action):
+    if settings.CAREGRID_SHARED_CORE or not membership_admin(reviewer):
+        raise PermissionError("Membership administrator required.")
+    with transaction.atomic():
+        app = Application.objects.select_for_update().get(pk=app_id, role="ngo")
+        if app.status != "approved":
+            raise ValidationError("Approve this NGO before managing its membership.")
+        today = timezone.localdate()
+        if action in ("suspend", "block"):
+            target = "suspended" if action == "suspend" else "blocked"
+            if app.membership_restriction == target:
+                raise ValidationError("This restriction is already active.")
+            app.membership_restriction = target
+            app.membership_access_version += 1
+            EmailChallenge.objects.filter(user=app.user, consumed=False).update(consumed=True)
+            app.save(update_fields=["membership_restriction","membership_access_version"])
+        elif action == "reactivate" and app.membership_restriction != "active":
+            app.membership_restriction = "active"
+            app.save(update_fields=["membership_restriction"])
+        elif action == "renew":
+            app.membership_started_on = app.membership_started_on or today
+            app.membership_expires_on = add_months(max(today, app.membership_expires_on or today), 12)
+            app.membership_plan = "annual"
+            app.save(update_fields=["membership_started_on","membership_expires_on","membership_plan"])
+        else:
+            raise ValidationError("This membership action is not available.")
     return app
 
 class Signup(APIView):

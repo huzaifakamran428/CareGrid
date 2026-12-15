@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership
 from .portal import is_system_admin, mark_workspace
 
 def context():
@@ -34,7 +34,8 @@ def destination(user):
         return "user_management"
     if membership_admin(user):
         return "registration_reviews"
-    if Application.objects.filter(user=user).exists():
+    app = Application.objects.filter(user=user).first()
+    if app and not (app.role == "ngo" and app.status == "approved" and not app.membership_active):
         return "registration_account"
     return None
 
@@ -95,6 +96,9 @@ def gateway(request):
                         login(request,challenge.user,backend="django.contrib.auth.backends.ModelBackend")
                         request.session.pop("cg_registration_challenge",None)
                         request.session.set_expiry(43200)
+                        app = Application.objects.filter(user=challenge.user, role="ngo").first()
+                        if app:
+                            request.session["cg_membership_version"] = app.membership_access_version
                         return redirect(destination(challenge.user))
         ctx["verify"]=True
         messages.error(request,"Invalid or expired code. Return to sign in to request another.")
@@ -107,6 +111,9 @@ def gateway(request):
         if len(matches)==1:
             identifier=matches[0].get_username()
     user=authenticate(request,username=identifier,password=password)
+    if user is not None and not destination(user) and Application.objects.filter(user=user, role="ngo", status="approved").exists():
+        messages.error(request,"NGO membership is suspended, blocked or expired. Contact Membership Admin.")
+        return render(request,"registration/gateway.html",ctx,status=403)
     if user is None or not destination(user):
         messages.error(request,"Invalid credentials or account unavailable.")
         return render(request,"registration/gateway.html",ctx,status=401)
@@ -144,6 +151,12 @@ def account(request):
     app=Application.objects.filter(user=request.user).first()
     if not request.user.is_active or not (membership or app):
         return HttpResponseForbidden()
+    if membership:
+        return redirect("registration_reviews")
+    if app.role == "ngo" and (request.session.get("cg_membership_version",0) != app.membership_access_version or (app.status == "approved" and not app.membership_active)):
+        logout(request)
+        messages.error(request,"NGO membership is unavailable or your session was revoked. Contact Membership Admin.")
+        return redirect("web_login")
     return render(request,"registration/account.html",{"application":app,"membership":membership})
 
 @never_cache
@@ -154,8 +167,46 @@ def reviews(request):
     # Never load the document binary payloads into the review list.
     apps=Application.objects.filter(role="ngo") if member else Application.objects.exclude(role="ngo")
     apps=apps.select_related("user","reviewed_by").prefetch_related(
-        __import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at")[:100]
-    return render(request,"registration/reviews.html",{"applications":apps,"mobile_backend_connected":True,"membership":member})
+        __import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at")
+    if member:
+        items=list(apps)
+        return render(request,"membership/live_dashboard.html",{"applications":[a for a in items if a.status != "approved"],"memberships":[a for a in items if a.status == "approved"],"pending_count":sum(a.status=="pending" for a in items),"active_count":sum(a.membership_active for a in items),"restricted_count":sum(a.status=="approved" and a.membership_restriction!="active" for a in items),"mobile_backend_connected":True})
+    return render(request,"registration/reviews.html",{"applications":apps[:100],"mobile_backend_connected":True,"membership":False})
+
+@never_cache
+@require_POST
+def register_ngo(request):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    data=request.POST.copy()
+    data["role"]="ngo"
+    try:
+        if data.get("password") != data.get("confirm_password"):
+            raise ValidationError("Passwords do not match.")
+        with transaction.atomic():
+            app=submit_application(data,request.FILES)
+            decide(app.pk,request.user,"approve")
+        messages.success(request,"NGO registered. Its five-day free trial has started.")
+    except APIValidationError as exc:
+        messages.error(request,"; ".join(signup_errors(exc.detail)))
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    return redirect("registration_reviews")
+
+@never_cache
+@require_POST
+def membership_action(request,pk):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    get_object_or_404(Application,pk=pk,role="ngo")
+    try:
+        change_membership(pk,request.user,request.POST.get("action",""))
+        messages.success(request,"Membership updated.")
+    except PermissionError:
+        return HttpResponseForbidden()
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    return redirect("registration_reviews")
 
 @never_cache
 @require_POST

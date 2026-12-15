@@ -3,7 +3,7 @@
 <h1 class="h3">CareGrid account</h1>
 {% if membership %}<h2 class="h5">Membership Administrator</h2><p>Review NGO requests and activate trial memberships. <a href="{% url 'registration_reviews' %}">Open NGO applications</a>.</p>{% else %}
 <h2 class="h5">{{ application.full_name }}</h2><p>Role: {{ application.get_role_display }}</p><p>Reference: {{ application.pk }}</p><p>Status: <strong>{{ application.get_status_display }}</strong></p>
-{% if application.membership_started_on %}<p>Membership: {% if application.membership_active %}Active trial{% else %}Expired{% endif %}</p><p>Start: {{ application.membership_started_on }} · Expires: {{ application.membership_expires_on }}</p>{% endif %}
+{% if application.membership_started_on %}<p>Membership: {{ application.license_status }} · {{ application.membership_days_left }} days remaining</p><p>Start: {{ application.membership_started_on }} · Expires: {{ application.membership_expires_on }}</p>{% endif %}
 {% if application.decision_reason %}<p>Reviewer note: {{ application.decision_reason }}</p>{% endif %}
 {% if application.status == 'pending' %}<p>Your documents are awaiting review.</p>{% elif application.status == 'rejected' %}<p>Contact CareGrid support about this decision.</p>{% elif application.role == 'beneficiary' or application.role == 'restaurant' or application.role == 'sponsor' %}<p>Sign in using the CareGrid mobile app. Beneficiary services remain subject to account status.</p>{% else %}<p>Your account is approved. Your organization's service dashboard still requires integration with its backend.</p>{% endif %}
 {% endif %}
