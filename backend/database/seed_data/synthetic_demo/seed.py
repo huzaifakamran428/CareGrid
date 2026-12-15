@@ -26,7 +26,7 @@ def run():
     actor = uid('actor')
     with transaction.atomic():
         if db == 'caregrid_core_db':
-            trialplan = put('subscription_licensing.SubscriptionPlan', 'trialplan', plan_name='DEMO Trial', plan_type='trial', duration=30, price=0, beneficiary_limit=5)
+            trialplan = put('subscription_licensing.SubscriptionPlan', 'trialplan', plan_name='DEMO Trial', plan_type='trial', duration=5, price=0, beneficiary_limit=5)
             annual = put('subscription_licensing.SubscriptionPlan', 'annualplan', plan_name='DEMO Annual', plan_type='annual', duration=12, price=12000, beneficiary_limit=100)
             for i, plan in enumerate((trialplan, annual, annual), 1):
                 k = f'ngo{i}'
@@ -36,7 +36,7 @@ def run():
                 put('organization_ngos.OrganizationDocument', k+'/doc', ngo=ngo, document_type='registration', storage_reference='demo://'+k, verification_status='verified')
                 put('organization_approvals.RegistrationRequest', k+'/approval', applicant_type='ngo', applicant_ngo=ngo, status='approved', reviewed_by_reference_id=actor, reviewed_at=now)
                 start = today if i != 3 else today-timedelta(days=400)
-                end = start+timedelta(days=30) if i == 1 else start.replace(year=start.year+1) if not (start.month==2 and start.day==29) else start.replace(year=start.year+1, day=28)
+                end = start+timedelta(days=5) if i == 1 else start.replace(year=start.year+1) if not (start.month==2 and start.day==29) else start.replace(year=start.year+1, day=28)
                 status = 'expired' if i == 3 else 'active'
                 sub = put('subscription_licensing.NGOSubscription', k+'/sub', ngo=ngo, plan=plan, start_date=start, expiry_date=end, subscription_status=status, purchased_price=plan.price)
                 put('subscription_licensing.SubscriptionHistory', k+'/history', subscription=sub, action='demo_license', previous_status='pending', new_status=status, changed_by_reference_id=actor)

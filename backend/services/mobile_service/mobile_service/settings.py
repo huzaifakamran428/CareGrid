@@ -7,7 +7,8 @@ DEBUG = os.getenv("CAREGRID_LOCAL_DEV") == "1"
 if DEBUG:
     from dotenv import load_dotenv
     load_dotenv(BASE_DIR.parents[1] / ".env", override=False)
-CAREGRID_SHARED_CORE = not (DEBUG and os.getenv("CAREGRID_SQLITE") == "1")
+CAREGRID_PORTAL_POSTGRES = DEBUG and os.getenv("CAREGRID_PORTAL_POSTGRES") == "1"
+CAREGRID_SHARED_CORE = not (DEBUG and (os.getenv("CAREGRID_SQLITE") == "1" or CAREGRID_PORTAL_POSTGRES))
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY")
@@ -32,7 +33,7 @@ TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates",
                   "django.template.context_processors.request",
                   "django.contrib.auth.context_processors.auth",
                   "django.contrib.messages.context_processors.messages"]}}]
-if not CAREGRID_SHARED_CORE:
+if not CAREGRID_SHARED_CORE and not CAREGRID_PORTAL_POSTGRES:
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3",
                              "NAME": BASE_DIR / "mobile.sqlite3"}}
 else:
@@ -47,12 +48,13 @@ else:
                 "USER": user, "PASSWORD": password, "HOST": db_required("DB_HOST"),
                 "PORT": db_required("DB_PORT"), "CONN_MAX_AGE": 0}
 
-    DATABASES = {"default": pg(db_required("DB_MOBILE_NAME"), db_required("DB_USER"), db_required("DB_PASSWORD")),
-                 "core": pg(db_required("DB_CORE_NAME"), db_required("DB_CORE_READ_USER"), db_required("DB_CORE_READ_PASSWORD"))}
-    if DATABASES["default"]["NAME"] == DATABASES["core"]["NAME"]:
+    DATABASES = {"default": pg(db_required("DB_MOBILE_NAME"), db_required("DB_USER"), db_required("DB_PASSWORD"))}
+    if DATABASES["default"]["NAME"] == db_required("DB_CORE_NAME"):
         raise ImproperlyConfigured("Mobile and core databases must be distinct.")
-    DATABASES["core"]["OPTIONS"] = {"options": "-c default_transaction_read_only=on -c statement_timeout=5000"}
-    DATABASE_ROUTERS = ["mobile_api.core.CoreReadOnlyRouter"]
+    if CAREGRID_SHARED_CORE:
+        DATABASES["core"] = pg(db_required("DB_CORE_NAME"), db_required("DB_CORE_READ_USER"), db_required("DB_CORE_READ_PASSWORD"))
+        DATABASES["core"]["OPTIONS"] = {"options": "-c default_transaction_read_only=on -c statement_timeout=5000"}
+        DATABASE_ROUTERS = ["mobile_api.core.CoreReadOnlyRouter"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = "UTC"
@@ -75,6 +77,12 @@ EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "CareGrid <no-reply@caregrid.example>")
 SECURE_SSL_REDIRECT = not DEBUG
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+SESSION_COOKIE_NAME = 'caregrid_portal_session'
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_AGE = 43200
+CSRF_COOKIE_NAME = 'caregrid_portal_csrf'
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True

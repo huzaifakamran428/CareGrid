@@ -19,6 +19,7 @@ class RegistrationRequest(models.Model):
         db_table = 'registration_requests'
         constraints = [
             models.CheckConstraint(condition=(Q(applicant_type='ngo', applicant_ngo__isnull=False, service_provider__isnull=True, sponsor__isnull=True) | Q(applicant_type='service_provider', applicant_ngo__isnull=True, service_provider__isnull=False, sponsor__isnull=True) | Q(applicant_type='sponsor', applicant_ngo__isnull=True, service_provider__isnull=True, sponsor__isnull=False)), name='ck_reg_applicant_xor'),
+            models.CheckConstraint(condition=Q(applicant_type="ngo", requesting_ngo__isnull=True) | Q(applicant_type__in=["service_provider","sponsor"], requesting_ngo__isnull=False), name="ck_reg_selected_ngo"),
             models.CheckConstraint(condition=Q(status__in=['pending', 'approved', 'rejected']), name='ck_reg_status'),
             models.CheckConstraint(condition=~Q(status='rejected') | (Q(rejection_reason__isnull=False) & ~Q(rejection_reason='')), name='ck_reg_rejection_reason'),
             models.CheckConstraint(condition=Q(status='pending', reviewed_by_reference_id__isnull=True, reviewed_at__isnull=True) | Q(status__in=['approved', 'rejected'], reviewed_by_reference_id__isnull=False, reviewed_at__isnull=False), name='ck_reg_review_metadata'),

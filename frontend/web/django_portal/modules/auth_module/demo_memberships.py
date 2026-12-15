@@ -14,7 +14,7 @@ def seed_demo_memberships():
     DemoNgoMembership.objects.get_or_create(
         email="kamran@alkhidmat-lhr.org",
         defaults={"name": "Al-Khidmat Care (demo)", "password_hash": make_password("Ngo@123"),
-                  "plan": "Trial", "expires_on": add_months(today, 1)},
+                  "plan": "Trial", "expires_on": today + timedelta(days=5)},
     )
     DemoNgoMembership.objects.get_or_create(
         email="expired@caregrid.example",

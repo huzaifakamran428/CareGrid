@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../app/theme/brand_tokens.dart';
@@ -6,7 +7,8 @@ import '../../../../app/theme/brand_tokens.dart';
 typedef SubmitRegistration = Future<String> Function(Map<String,String>, Map<String,PlatformFile>);
 
 class LiveSignupForm extends StatefulWidget {
-  const LiveSignupForm({super.key, required this.submit, required this.onSignIn});
+  const LiveSignupForm({super.key, required this.submit, required this.onSignIn, this.loadNgos});
+  final Future<Map<String,dynamic>> Function()? loadNgos;
   final SubmitRegistration submit;
   final VoidCallback onSignIn;
   @override
@@ -18,6 +20,30 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
   final _fields = {for (final k in ['full_name','email','phone','address','cnic','password','confirm']) k:TextEditingController()};
   final _documents = <String,PlatformFile>{};
   String _role = 'beneficiary';
+  String? _ngo;
+  List<Map<String,dynamic>> _ngos = [];
+  bool _loadingNgos = true;
+  String? _ngoError;
+  @override
+  void initState() {
+    super.initState();
+    _loadNgos();
+  }
+  Future<void> _loadNgos() async {
+    setState(() { _loadingNgos = true; _ngoError = null; });
+    try {
+      final result = await (widget.loadNgos?.call() ?? MobileApi().request('auth/signup/ngos/',auth:false));
+      final records = (result['ngos'] as List).cast<Map<String,dynamic>>();
+      if (mounted) setState(() { _ngos = records; _ngo = null; });
+    } catch (_) {
+      if (mounted) setState(() => _ngoError = 'Could not load registered NGOs.');
+    } finally {
+      if (mounted) setState(() => _loadingNgos = false);
+    }
+  }
+  bool _eligible(Map<String,dynamic> ngo) => ngo['plan']=='annual' ||
+    (_role=='beneficiary' && ngo['plan']=='trial' && (ngo['beneficiary_slots_left'] as num? ?? 0)>0);
+
   String? _reference, _error;
   bool _busy = false, _hide = true;
   static const _roles = {'beneficiary':'Beneficiary','restaurant':'Restaurant','sponsor':'Sponsor'};
@@ -60,7 +86,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
       final payload = {for (final entry in _fields.entries)
         if (entry.key != 'confirm' && (entry.key != 'cnic' || _role == 'beneficiary'))
           entry.key: entry.key == 'password' ? entry.value.text : entry.value.text.trim(),
-        'role':_role};
+        'role':_role, 'ngo_reference':_ngo!};
       final ref = await widget.submit(payload, Map.of(_documents));
       if (!mounted) return;
       for (final c in _fields.values) { c.clear(); }
@@ -78,6 +104,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       controller:_fields[key], enabled:!_busy, keyboardType:keyboard,
+      inputFormatters:key=='cnic' ? [CnicFormatter()] : null,
       obscureText:(key == 'password' || key == 'confirm') && _hide, maxLength:max,
       decoration:InputDecoration(labelText:label,counterText:'',
         suffixIcon:key == 'password' ? IconButton(icon:Icon(_hide ? Icons.visibility_off : Icons.visibility),
@@ -115,15 +142,23 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
     return Form(key:_form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       DropdownButtonFormField<String>(initialValue:_role,decoration:const InputDecoration(labelText:'Account type'),
         items:_roles.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
-        onChanged:_busy ? null : (role) { if(role!=null) setState(() { _role=role; _documents.clear(); _error=null; }); }),
+        onChanged:_busy ? null : (role) { if(role!=null) setState(() { _role=role; _ngo=null; _documents.clear(); _error=null; }); }),
       const SizedBox(height:12),
       const Text('Submit your application for review. Use fictional identity documents during local testing.'),
+      const SizedBox(height:12),
+      if (_loadingNgos) const LinearProgressIndicator(),
+      if (_ngoError!=null) TextButton(onPressed:_loadNgos,child:Text(_ngoError!+' Retry')),
+      DropdownButtonFormField<String>(key:ValueKey(_role+(_ngo??'')),initialValue:_ngo,
+        isExpanded:true,decoration:const InputDecoration(labelText:'Select registered NGO'),
+        items:_ngos.where(_eligible).map((n)=>DropdownMenuItem<String>(value:n['id'] as String,child:Text(n['name'] as String,overflow:TextOverflow.ellipsis))).toList(),
+        onChanged:_busy||_loadingNgos?null:(value)=>setState(()=>_ngo=value),
+        validator:(v)=>v==null?'Select a registered NGO':null),
       const SizedBox(height:12),
       _field('full_name',_role=='restaurant' ? 'Restaurant name' : 'Full legal name'),
       _field('email','Email address',keyboard:TextInputType.emailAddress,max:150),
       _field('phone','Phone number',keyboard:TextInputType.phone,max:32),
       _field('address','Address',max:500),
-      if(_role=='beneficiary') _field('cnic','CNIC number',max:15),
+      if(_role=='beneficiary') _field('cnic','CNIC number',keyboard:TextInputType.number,max:15),
       _field('password','Create password',max:128),
       _field('confirm','Confirm password',max:128),
       const Text('Supporting documents',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
@@ -142,5 +177,17 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
       if(_busy) const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
       const Text('NGO, pharmacy, lab and staff accounts use the unified web gateway.'),
     ]));
+  }
+}
+
+class CnicFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    var digits = newValue.text.replaceAll(RegExp(r'[^0-9]'),'');
+    if (digits.length>13) digits=digits.substring(0,13);
+    final text = digits.length<=5 ? digits : digits.length<=12
+      ? '${digits.substring(0,5)}-${digits.substring(5)}'
+      : '${digits.substring(0,5)}-${digits.substring(5,12)}-${digits.substring(12)}';
+    return TextEditingValue(text:text,selection:TextSelection.collapsed(offset:text.length));
   }
 }

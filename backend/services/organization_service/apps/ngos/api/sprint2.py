@@ -120,7 +120,7 @@ def license_for(ngo):
 )
 @api_view(["POST"])
 def onboard(request):
-    require_role(request,'membership_admin','system_admin')
+    require_role(request,'membership_admin')
     with transaction.atomic(using='identity'), transaction.atomic():
         ngo=create(NGO,['name','registration_number','email','phone','address'],request.data,status='pending')
         user=provision(request.data,'ngo')
@@ -130,7 +130,7 @@ def onboard(request):
 
 @api_view(['POST'])
 def ngo_state(request, pk, action):
-    require_role(request,'membership_admin','system_admin')
+    require_role(request,'membership_admin')
     with transaction.atomic():
         ngo=get_object_or_404(NGO.objects.select_for_update(),pk=pk)
         transitions={'activate':('pending','active'),'suspend':('active','disabled'),'reactivate':('disabled','active')}
@@ -138,8 +138,8 @@ def ngo_state(request, pk, action):
         ngo.status=transitions[action][1]; ngo.save(update_fields=['status'])
         NGOMembership.objects.filter(ngo=ngo).update(status='active' if ngo.status=='active' else 'disabled')
         if action=='activate':
-            today=timezone.localdate(); end=today+timedelta(days=30)
-            plan,_=SubscriptionPlan.objects.get_or_create(plan_type='trial',defaults=dict(plan_name='Free trial',duration=30,price=0,beneficiary_limit=5))
+            today=timezone.localdate(); end=today+timedelta(days=5)
+            plan,_=SubscriptionPlan.objects.get_or_create(plan_type='trial',defaults=dict(plan_name='Free trial',duration=5,price=0,beneficiary_limit=5))
             sub=NGOSubscription.objects.create(ngo=ngo,plan=plan,start_date=today,expiry_date=end,subscription_status='active',purchased_price=0)
             Trial.objects.create(subscription=sub,trial_start_date=today,trial_end_date=end)
         log(request,ngo,action,ngo)
@@ -185,7 +185,7 @@ def dashboard(request):
 )
 @api_view(["POST"])
 def renew(request,pk):
-    require_role(request,'system_admin')
+    require_role(request,'membership_admin')
     with transaction.atomic():
         ngo=get_object_or_404(NGO.objects.select_for_update(),pk=pk); plan=get_object_or_404(SubscriptionPlan,pk=request.data.get('plan_id'),plan_type='annual',status='active')
         today=timezone.localdate(); old=NGOSubscription.objects.filter(ngo=ngo,subscription_status='active').first(); start=max(today,old.expiry_date) if old and old.plan.plan_type=='annual' else today
@@ -274,13 +274,15 @@ def approve(request,pk):
     app.application_status='approved'; app.reviewed_at=timezone.now(); app.reviewed_by_reference_id=request.user.pk; app.save(); log(request,ngo,'application_approve',app); return Response(output(app))
 @api_view(['POST'])
 def digital(request,pk,action):
-    ngo=tenant(request); license_for(ngo)
+    ngo=tenant(request); sub=license_for(ngo)
+    if sub.plan.plan_type!="annual": raise PermissionDenied("Active annual license required")
     with transaction.atomic():
         obj=get_object_or_404(Beneficiary.objects.select_for_update(),pk=pk,ngo=ngo)
         if action=='issue':
             if not BeneficiaryApplication.objects.filter(beneficiary=obj,application_status='approved').exists(): raise ValidationError('Approval required')
             if DigitalID.objects.filter(beneficiary=obj,card_status__in=['active','blocked']).exists(): raise ValidationError('Card already exists')
-            card=DigitalID.objects.create(beneficiary=obj,unique_code=uuid.uuid4().hex); obj.account_status='active'; obj.save(update_fields=['account_status'])
+            from caregrid_common.card_codes import ngo_card_prefix
+            card=DigitalID.objects.create(beneficiary=obj,unique_code=ngo_card_prefix(ngo.name)+'-'+uuid.uuid4().hex.upper()); obj.account_status='active'; obj.save(update_fields=['account_status'])
         else:
             states={'block':('active','blocked'),'reactivate':('blocked','active')}
             if action not in states: raise ValidationError('Invalid action')
@@ -312,7 +314,7 @@ def storage(): return FileSystemStorage(location=settings.BASE_DIR/'private_uplo
 @parser_classes([MultiPartParser, FormParser])
 def upload(request,pk,kind):
     if kind=='ngo':
-        require_role(request,'membership_admin','system_admin'); ngo=get_object_or_404(NGO,pk=pk); model=OrganizationDocument; extra={'ngo':ngo}
+        require_role(request,'membership_admin'); ngo=get_object_or_404(NGO,pk=pk); model=OrganizationDocument; extra={'ngo':ngo}
     elif kind=='application':
         ngo=tenant(request); license_for(ngo); app=get_object_or_404(BeneficiaryApplication,pk=pk,beneficiary__ngo=ngo); model=ApplicationDocument; extra={'application':app}
     else: raise ValidationError('Invalid document kind')
@@ -322,14 +324,15 @@ def upload(request,pk,kind):
 @api_view(['GET'])
 def download(request,pk,kind):
     if kind=='ngo':
-        require_role(request,'membership_admin','system_admin'); obj=get_object_or_404(OrganizationDocument,pk=pk,ngo__isnull=False)
+        require_role(request,'membership_admin'); obj=get_object_or_404(OrganizationDocument,pk=pk,ngo__isnull=False)
     elif kind=='application':
         ngo=tenant(request); license_for(ngo); obj=get_object_or_404(ApplicationDocument,pk=pk,application__beneficiary__ngo=ngo)
     else: raise ValidationError('Invalid document kind')
     return FileResponse(storage().open(obj.storage_reference,'rb'),as_attachment=True,filename='document')
 @api_view(['POST'])
 def participant(request,kind):
-    ngo=tenant(request); license_for(ngo)
+    ngo=tenant(request); sub=license_for(ngo)
+    if sub.plan.plan_type!="annual": raise PermissionDenied("Active annual license required")
     with transaction.atomic(using='identity'),transaction.atomic():
         if kind=='sponsor':
             obj=create(Sponsor,['full_name','organization_name','email','phone','sponsor_type'],request.data); user=provision(request.data,'sponsor'); SponsorAccount.objects.create(sponsor=obj,ngo=ngo,user_reference_id=user.pk,account_number=uuid.uuid4().hex)

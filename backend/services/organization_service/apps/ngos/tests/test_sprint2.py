@@ -26,3 +26,19 @@ class Sprint2Tests(TestCase):
             r=self.client.post('/api/beneficiaries/',{'full_name':f'Person {i}','address':'Test'},format='json'); self.assertEqual(r.status_code,201,r.data)
         pk=r.data['id']; self.assertEqual(self.client.post('/api/beneficiaries/',{'full_name':'Six','address':'Test'},format='json').status_code,400)
         self.login('ngo-b'); self.assertEqual(self.client.get(f'/api/beneficiaries/{pk}/').status_code,404)
+
+    def test_five_day_trial_and_independent_tokens(self):
+        from datetime import timedelta
+        from services.subscription_service.apps.licensing.models import NGOSubscription
+        pk=self.onboard("session-ngo")
+        sub=NGOSubscription.objects.get(ngo_id=pk)
+        self.assertEqual(sub.expiry_date-sub.start_date,timedelta(days=5))
+        self.assertEqual(sub.plan.duration,5)
+        a,b=APIClient(),APIClient()
+        for client in (a,b):
+            r=client.post("/api/login/",{"username":"session-ngo","password":"Test-only-password-123"},format="json")
+            self.assertEqual(r.status_code,200)
+            client.credentials(HTTP_AUTHORIZATION="Bearer "+r.data["token"])
+        self.assertEqual(a.post("/api/logout/").status_code,204)
+        self.assertEqual(a.get("/api/dashboard/").status_code,401)
+        self.assertEqual(b.get("/api/dashboard/").status_code,200)

@@ -22,7 +22,7 @@ class DemoNgoMembership(models.Model):
 
     @property
     def plan_label(self):
-        return "One-month free trial" if self.plan == "Trial" else "Yearly license"
+        return "Five-day free trial" if self.plan == "Trial" else "Yearly license"
 
 
 class DemoNgoDocument(models.Model):

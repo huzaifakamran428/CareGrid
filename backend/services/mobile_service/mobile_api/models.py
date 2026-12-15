@@ -50,6 +50,7 @@ class RegistrationApplication(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     role = models.CharField(max_length=16, choices=ROLES)
+    requested_ngo = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="participant_applications")
     full_name = models.CharField(max_length=200)
     phone = models.CharField(max_length=32)
     address = models.CharField(max_length=500)
@@ -63,11 +64,67 @@ class RegistrationApplication(models.Model):
 
     membership_started_on = models.DateField(null=True, blank=True)
     membership_expires_on = models.DateField(null=True, blank=True)
+    membership_plan = models.CharField(max_length=12, default="trial", choices=[("trial","Trial"),("annual","Annual")])
+    membership_restriction = models.CharField(max_length=12, default="active", choices=[("active","Active"),("suspended","Suspended"),("blocked","Blocked")])
+    membership_access_version = models.PositiveIntegerField(default=0)
+    beneficiary_slots_used = models.PositiveIntegerField(default=0)
+
+    @property
+    def trial_expiry_cap(self):
+        from datetime import timedelta
+        return self.membership_started_on + timedelta(days=5) if self.membership_plan == "trial" and self.membership_started_on else None
+
+    @property
+    def beneficiary_slots_left(self):
+        return max(0, 5 - self.beneficiary_slots_used) if self.membership_plan == "trial" else None
 
     @property
     def membership_active(self):
         from django.utils import timezone
-        return self.role == "ngo" and self.status == "approved" and self.membership_expires_on is not None and timezone.localdate() < self.membership_expires_on
+        return self.role == "ngo" and self.status == "approved" and self.membership_restriction == "active" and self.membership_expires_on is not None and timezone.localdate() < self.membership_expires_on
+
+    @property
+    def license_status(self):
+        if self.status != "approved":
+            return self.get_status_display()
+        if self.membership_restriction != "active":
+            return self.get_membership_restriction_display()
+        return self.get_membership_plan_display() if self.membership_active else "Expired"
+
+    @property
+    def membership_days_left(self):
+        from django.utils import timezone
+        return max(0, (self.membership_expires_on - timezone.localdate()).days) if self.membership_expires_on else 0
+
+
+class NgoAdministrator(models.Model):
+    ngo = models.OneToOneField(RegistrationApplication, on_delete=models.CASCADE, related_name="ngo_administrator")
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="caregrid_ngo_administrator")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="created_ngo_administrators")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class NgoActivity(models.Model):
+    ngo = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="ngo_activities")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    action = models.CharField(max_length=40)
+    beneficiary_reference = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+class MembershipExpiryChange(models.Model):
+    application = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="expiry_changes")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    old_expiry = models.DateField(null=True)
+    new_expiry = models.DateField()
+    reason = models.CharField(max_length=500)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-pk"]
 
 
 class RegistrationDocument(models.Model):
@@ -79,8 +136,39 @@ class RegistrationDocument(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "kind"], name="unique_registration_document_kind")]
 
+class BeneficiaryPhoto(models.Model):
+    """Current normalized photograph; original application evidence stays unchanged."""
+    beneficiary = models.OneToOneField(Beneficiary,on_delete=models.CASCADE,related_name="profile_photo")
+    content = models.BinaryField(editable=False)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.SET_NULL,null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class BeneficiaryCorrection(models.Model):
+    """Record reason and changed field names without duplicating sensitive identity values."""
+    beneficiary=models.ForeignKey(Beneficiary,on_delete=models.CASCADE,related_name="corrections")
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.SET_NULL,null=True)
+    reason=models.CharField(max_length=300)
+    changed_fields=models.CharField(max_length=100)
+    created_at=models.DateTimeField(auto_now_add=True)
+
+
 class CoreIdentityLink(models.Model):
     """Verified external identity UUID; never matched by name, email or CNIC."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     identity_uuid = models.UUIDField(unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+class NgoWorkspaceRecord(models.Model):
+    KINDS = [(x,x) for x in ("providers","sponsors","food","notifications","funds")]
+    ngo = models.ForeignKey(RegistrationApplication,on_delete=models.CASCADE,related_name="workspace_records")
+    kind = models.CharField(max_length=20,choices=KINDS)
+    title = models.CharField(max_length=200)
+    details = models.CharField(max_length=1000,blank=True)
+    state = models.CharField(max_length=16,choices=[("open","Open"),("completed","Completed"),("archived","Archived")],default="open")
+    amount = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at","-pk"]

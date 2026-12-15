@@ -15,14 +15,14 @@ class SignedAuthentication(BaseAuthentication):
             return None
         if len(parts) != 2 or parts[0].lower() != b'bearer':
             raise AuthenticationFailed('Invalid authorization header')
+        from services.auth_service.apps.accounts.models.user import LoginToken
         try:
             data = signing.loads(parts[1].decode(), salt='caregrid-api', max_age=3600)
-            from services.auth_service.apps.accounts.models.user import User, LoginToken
             token = LoginToken.objects.using('identity').select_related('user').get(pk=data['token'])
             if not token.user.is_active or timezone.now() >= token.created_at + timedelta(hours=1):
                 raise ValueError()
             return token.user, token
-        except (signing.BadSignature, ValueError, KeyError, LoginToken.DoesNotExist):
+        except (signing.BadSignature, ValueError, TypeError, KeyError, UnicodeError, LoginToken.DoesNotExist):
             raise AuthenticationFailed('Invalid or revoked token')
 
 def require_role(request, *roles):

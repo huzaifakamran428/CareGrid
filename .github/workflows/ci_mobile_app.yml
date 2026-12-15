@@ -70,6 +70,12 @@ jobs:
           python backend/services/organization_service/manage.py migrate --database=identity --noinput
           python backend/services/organization_service/manage.py migrate --database=audit --noinput
           python backend/services/organization_service/manage.py migrate --database=default --noinput
+      - name: Verify authoritative core model and workflow alignment
+        run: |
+          python backend/services/organization_service/manage.py makemigrations --check --dry-run
+          python backend/services/organization_service/manage.py shell -c "exec(open('backend/database/tests/core_alignment_ci.py').read())"
+      - name: Test new organization API and tenant isolation
+        run: python backend/services/organization_service/manage.py test services.organization_service.apps.ngos.tests.test_sprint2 -v 2
       - name: Grant read-only access to the mobile core adapter
         run: |
           python - <<'PY'
@@ -83,6 +89,14 @@ jobs:
         run: |
           python manage.py migrate --database=default --noinput
           python manage.py check_core_connection
+      - name: Verify PostgreSQL-backed portal
+        working-directory: backend/services/mobile_service
+        env:
+          CAREGRID_PORTAL_POSTGRES: '1'
+          CAREGRID_INTEGRATED_ADMIN: '1'
+        run: |
+          python manage.py check
+          python manage.py test mobile_api.test_registration.RegistrationTests.test_independent_browser_sessions mobile_api.test_registration.RegistrationTests.test_real_upload_pending_and_approval mobile_api.test_registration.RegistrationTests.test_beneficiary_corrections_and_issuer_prefix -v 2
       - name: Exercise OTP, live core profile and card, isolation and session revocation
         working-directory: backend/services/mobile_service
         run: python manage.py shell -c "exec(open('../../database/tests/mobile_shared_core_ci.py').read())"

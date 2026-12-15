@@ -1,0 +1,17 @@
+{% if application.membership_plan == 'annual' %}
+<style>.cg-beneficiary-edit{border:0;border-radius:20px;width:min(560px,calc(100% - 24px));max-height:90vh;overflow:auto;padding:0;box-shadow:0 24px 80px #153d3640;color:#153d36}.cg-beneficiary-edit::backdrop{background:#153d3677;backdrop-filter:blur(3px)}</style>
+{% for person in beneficiaries %}
+<dialog class="cg-beneficiary-edit" id="cg-edit-{{ person.pk }}" aria-labelledby="cg-edit-title-{{ person.pk }}">
+<header class="d-flex justify-content-between align-items-center p-4 border-bottom"><div><h2 class="h5 fw-bold mb-1" id="cg-edit-title-{{ person.pk }}">Edit Beneficiary</h2><p class="small text-muted mb-0">{{ application.full_name }} · {{ person.digital_id|default:"Card not issued" }}</p></div><form method="dialog"><button class="btn btn-cg-outline btn-sm">Close</button></form></header>
+<form method="post" enctype="multipart/form-data" action="{% url 'live_ngo_beneficiary_edit' person.pk %}" class="p-4">{% csrf_token %}<input type="hidden" name="return_section" value="{{ section }}">
+<label class="cg-label" for="edit-name-{{ person.pk }}">Full name</label><input id="edit-name-{{ person.pk }}" name="full_name" class="form-control form-control-cg mb-3" value="{{ person.full_name }}" minlength="3" maxlength="200" required>
+<label class="cg-label" for="edit-cnic-{{ person.pk }}">CNIC</label><input id="edit-cnic-{{ person.pk }}" name="cnic" class="form-control form-control-cg mb-3" value="{{ person.cnic }}" inputmode="numeric" maxlength="15" placeholder="12345-1234567-1" data-edit-cnic required>
+<label class="cg-label" for="edit-address-{{ person.pk }}">Residential address</label><textarea id="edit-address-{{ person.pk }}" name="address" class="form-control form-control-cg mb-3" maxlength="500" rows="3" required>{{ person.address }}</textarea>
+<label class="cg-label" for="edit-photo-{{ person.pk }}">Replace photograph (optional)</label><input id="edit-photo-{{ person.pk }}" name="photo" class="form-control form-control-cg mb-1" type="file" accept="image/jpeg,image/png"><p class="small text-muted">JPEG/PNG, up to 5 MB. Leave blank to retain the current photograph.</p>
+<label class="cg-label" for="edit-reason-{{ person.pk }}">Reason for correction</label><textarea id="edit-reason-{{ person.pk }}" name="reason" class="form-control form-control-cg mb-3" maxlength="300" rows="2" required placeholder="Record the reason after checking the beneficiary's evidence."></textarea>
+<p class="small text-muted">Only current profile details are updated. Original application documents and the existing card ID remain unchanged.</p>
+<button type="submit" class="btn btn-cg-primary w-100">Save Changes</button>
+</form></dialog>
+{% endfor %}
+<script>(()=>{document.querySelectorAll('[data-beneficiary-edit]').forEach(button=>button.addEventListener('click',()=>document.getElementById(button.dataset.beneficiaryEdit)?.showModal()));document.querySelectorAll('[data-edit-cnic]').forEach(input=>input.addEventListener('input',()=>{const d=input.value.replace(/[^0-9]/g,'').slice(0,13);input.value=d.slice(0,5)+(d.length>5?'-'+d.slice(5,12):'')+(d.length>12?'-'+d.slice(12):'');}));})();</script>
+{% endif %}

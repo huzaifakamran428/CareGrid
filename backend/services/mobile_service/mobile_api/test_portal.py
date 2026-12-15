@@ -19,10 +19,11 @@ class ExistingAdminIntegrationTests(TestCase):
             ngo_reference="NGO-TEST", account_status="active", card_status="active", digital_id="CG-TEST-001",
             issued_at=timezone.localdate(), expires_at=timezone.localdate()+timedelta(days=365))
 
-    def test_existing_admin_login_and_registry(self):
-        self.assertRedirects(self.client.post(reverse("web_login"), {"username":"real-admin","password":"local-admin-pass-123"}), reverse("user_management"))
-        self.assertContains(self.client.get(reverse("user_management")), "demo@example.test")
-        self.assertContains(self.client.get(reverse("admin_beneficiaries")), "CG-TEST-001")
+    def test_legacy_admin_login_and_registry_are_retired(self):
+        self.assertEqual(self.client.post(reverse("web_login"), {"username":self.admin.username,"password":"local-admin-pass-123"}).status_code,401)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("user_management")).status_code,403)
+        self.assertEqual(self.client.get(reverse("admin_beneficiaries")).status_code,403)
 
     def test_public_demo_and_beneficiary_not_admin(self):
         self.client.post(reverse("web_login"), {"username":"admin@caregrid.org","password":"Admin@123"})
@@ -31,26 +32,16 @@ class ExistingAdminIntegrationTests(TestCase):
         self.assertEqual(self.client.get(reverse("admin_beneficiaries")).status_code,403)
         self.assertEqual(self.client.post(reverse("mobile_beneficiary_access",args=[self.profile.pk]),{"action":"block_account"}).status_code,403)
 
-    def test_admin_status_changes_shared_mobile_record(self):
+    def test_legacy_admin_cannot_change_beneficiary(self):
         self.client.force_login(self.admin)
         url=reverse("mobile_beneficiary_access",args=[self.profile.pk])
-        MobileSession.objects.create(user=self.ben,token_hash="a"*64,expires_at=timezone.now()+timedelta(hours=1))
-        self.client.post(url,{"action":"block_account"})
-        self.profile.refresh_from_db()
-        self.assertEqual(self.profile.account_status,"blocked")
-        self.assertFalse(MobileSession.objects.filter(user=self.ben).exists())
-        self.client.post(url,{"action":"reactivate_account"})
-        self.client.post(url,{"action":"block_card"})
+        self.assertEqual(self.client.post(url,{"action":"block_account"}).status_code,403)
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.account_status,"active")
-        self.assertEqual(self.profile.card_status,"blocked")
-        self.client.post(url,{"action":"reactivate_card"})
-        self.profile.refresh_from_db()
-        self.assertEqual(self.profile.card_status,"active")
 
     def test_csrf_and_post_required(self):
         client=Client(enforce_csrf_checks=True)
         client.force_login(self.admin)
         url=reverse("mobile_beneficiary_access",args=[self.profile.pk])
-        self.assertEqual(client.get(url).status_code,405)
+        self.assertEqual(client.get(url).status_code,403)
         self.assertEqual(client.post(url,{"action":"block_account"}).status_code,403)

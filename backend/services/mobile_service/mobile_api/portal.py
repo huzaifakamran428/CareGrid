@@ -31,11 +31,9 @@ class AdminWorkspaceMiddleware:
     def __call__(self, request):
         prefix = request.path_info.strip("/").split("/")[0]
         if prefix in {"admin-portal", "features", "preview-files"}:
-            if not is_system_admin(request.user):
-                if request.user.is_authenticated:
-                    return HttpResponseForbidden("System administrator access required.")
+            if not request.user.is_authenticated:
                 return redirect("web_login")
-            mark_workspace(request)
+            return HttpResponseForbidden("Legacy System Admin workspace retired. Use your NGO Admin or Membership Admin account.")
         return self.get_response(request)
 
 def home(request):
