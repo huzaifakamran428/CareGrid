@@ -38,6 +38,24 @@ class SignupInput(serializers.Serializer):
     phone = serializers.CharField(min_length=7,max_length=32)
     address = serializers.CharField(max_length=500)
     cnic = serializers.CharField(max_length=15,required=False,allow_blank=True)
+    ngo_reference = serializers.UUIDField(required=False, allow_null=True)
+
+def eligible_ngos(role=None):
+    from django.db.models import Q
+    qs = Application.objects.filter(role="ngo", status="approved", membership_restriction="active", membership_expires_on__gt=timezone.localdate())
+    if role == "beneficiary":
+        qs = qs.filter(Q(membership_plan="annual") | Q(membership_plan="trial", beneficiary_slots_used__lt=5))
+    elif role and role != "ngo":
+        qs = qs.filter(membership_plan="annual")
+    return qs.order_by("full_name", "pk")
+
+class SignupNgos(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    def get(self, request):
+        if not settings.CAREGRID_INTEGRATED_ADMIN or settings.CAREGRID_SHARED_CORE:
+            return Response({"detail":"Registration unavailable."}, status=503)
+        return Response({"ngos":[{"id":str(n.pk),"name":n.full_name,"plan":n.membership_plan,"beneficiary_slots_left":n.beneficiary_slots_left} for n in eligible_ngos()]})
 
 def read_document(kind, uploaded):
     if not uploaded or uploaded.size <= 0 or uploaded.size > MAX_FILE:
@@ -67,8 +85,16 @@ def submit_application(data, uploads):
     email = values.pop("email").lower()
     password = values.pop("password")
     role = values["role"]
+    ngo_id = values.pop("ngo_reference", None)
+    if role == "ngo" and ngo_id:
+        raise serializers.ValidationError({"ngo_reference":"NGOs register with Membership Admin."})
+    if role != "ngo" and not ngo_id:
+        raise serializers.ValidationError({"ngo_reference":"Select a registered NGO."})
     if role == "beneficiary":
         import re
+        raw = values.get("cnic","")
+        if re.fullmatch(r"[0-9]{13}", raw):
+            values["cnic"] = raw[:5]+"-"+raw[5:12]+"-"+raw[12:]
         if not re.fullmatch(r"[0-9]{5}-[0-9]{7}-[0-9]", values.get("cnic","")):
             raise serializers.ValidationError({"cnic":"Use CNIC format 12345-1234567-1."})
     required = REQUIRED[role]
@@ -89,8 +115,11 @@ def submit_application(data, uploads):
         with transaction.atomic():
             if users.filter(email__iexact=email).exists() or users.filter(username__iexact=email).exists():
                 raise serializers.ValidationError({"email":"Account unavailable. Sign in or contact support."})
+            ngo = eligible_ngos(role).select_for_update().filter(pk=ngo_id).first() if ngo_id else None
+            if role != "ngo" and not ngo:
+                raise serializers.ValidationError({"ngo_reference":"Select an active NGO eligible for this account type."})
             user = users.create_user(username=email,email=email,password=password,first_name=values["full_name"][:150])
-            app = Application.objects.create(user=user,**values)
+            app = Application.objects.create(user=user,requested_ngo=ngo,**values)
             Document.objects.bulk_create([Document(application=app,**d) for d in docs])
     except IntegrityError:
         raise serializers.ValidationError({"email":"Account unavailable. Sign in or contact support."})
@@ -174,10 +203,15 @@ def update_ngo_admin(ngo_id, reviewer, action, email="", password="", confirmati
     except IntegrityError:
         raise ValidationError("This email is already in use.")
 
-def can_review(user, role):
-    if role == "ngo":
+def can_review(user, app):
+    if app.role == "ngo":
         return membership_admin(user)
-    return user.is_authenticated and user.is_active and user.is_staff and user.is_superuser
+    if not app.requested_ngo_id:
+        return False
+    ngo = ngo_for_user(user)
+    return bool(ngo and ngo.pk == app.requested_ngo_id and ngo.membership_active
+        and NgoAdministrator.objects.filter(ngo=ngo,user=user).exists()
+        and (app.role == "beneficiary" or ngo.membership_plan == "annual"))
 
 def add_months(day, months):
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
@@ -214,6 +248,7 @@ def register_ngo_beneficiary(ngo_id, user, data, uploads):
             raise ValidationError("Trial limit reached (5 beneficiaries). Activate an annual license to continue.")
         payload = data.copy()
         payload["role"] = "beneficiary"
+        payload["ngo_reference"] = str(ngo.pk)
         if payload.get("password") != payload.get("confirm_password"):
             raise ValidationError("Passwords do not match.")
         app = submit_application(payload,uploads)
@@ -263,14 +298,21 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         raise ValidationError("Select approval or provide a rejection reason.")
     with transaction.atomic():
         app = Application.objects.select_for_update().select_related("user").get(pk=app_id)
-        if not can_review(reviewer, app.role):
+        if not can_review(reviewer, app):
             raise PermissionError("Reviewer is not authorized for this application.")
         if app.status != "pending":
             raise ValidationError("This application has already been reviewed.")
         if app.user.is_staff or app.user.is_superuser or not app.user.is_active:
             raise ValidationError("Invalid applicant account.")
-        if action=="approve" and app.role=="beneficiary":
-            attach_beneficiary(app, ngo_reference.strip())
+        if app.role != "ngo":
+            ngo = Application.objects.select_for_update().get(pk=app.requested_ngo_id)
+            if not ngo.membership_active or (app.role != "beneficiary" and ngo.membership_plan != "annual"):
+                raise PermissionError("Active eligible NGO membership required.")
+            if ngo_reference and ngo_reference != str(ngo.pk):
+                raise ValidationError("The applicant's selected NGO cannot be changed during review.")
+            if action=="approve" and app.role=="beneficiary":
+                attach_beneficiary(app, str(ngo.pk))
+            NgoActivity.objects.create(ngo=ngo,actor=reviewer,action="application_"+action,beneficiary_reference=str(app.pk))
         app.status = "approved" if action=="approve" else "rejected"
         app.reviewed_by = reviewer
         app.reviewed_at = timezone.now()

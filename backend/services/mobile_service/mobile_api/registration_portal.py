@@ -14,11 +14,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
 from .portal import is_system_admin, mark_workspace
 
 def context():
-    return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{}}
+    return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{},"signup_ngos":eligible_ngos()}
 
 def signup_errors(detail):
     def flatten(value):
@@ -31,7 +31,7 @@ def signup_errors(detail):
 
 def destination(user):
     if is_system_admin(user):
-        return "user_management"
+        return None
     if membership_admin(user):
         return "registration_reviews"
     app = ngo_for_user(user) or Application.objects.filter(user=user).first()
@@ -65,7 +65,7 @@ def gateway(request):
     cache.set(key,attempts+1,60)
     if action=="signup":
         ctx["signup"]=True
-        ctx["form_values"] = {key: request.POST.get(key, "") for key in ("role","full_name","email","phone","address","cnic")}
+        ctx["form_values"] = {key: request.POST.get(key, "") for key in ("role","full_name","email","phone","address","cnic","ngo_reference")}
         if request.POST.get("password") != request.POST.get("confirm_password"):
             ctx["errors"] = ["Passwords do not match."]
         else:
@@ -146,7 +146,7 @@ def account(request):
     if not request.user.is_authenticated:
         return redirect("web_login")
     if is_system_admin(request.user):
-        return redirect("user_management")
+        return HttpResponseForbidden("Use an NGO Admin or Membership Admin account.")
     membership=membership_admin(request.user)
     app=ngo_for_user(request.user) or Application.objects.filter(user=request.user).first()
     if not request.user.is_active or not (membership or app):
@@ -159,7 +159,7 @@ def account(request):
         return redirect("web_login")
     if app.role == "ngo" and app.membership_active:
         return ngo_dashboard(request,app)
-    return render(request,"registration/account.html",{"application":app,"membership":membership})
+    return render(request,"registration/account.html",{"application":app,"membership":membership,"signup_ngos":eligible_ngos(app.role) if app.role != "ngo" and app.status=="pending" and not app.requested_ngo_id else []})
 
 MODULES={"providers":"Service providers","sponsors":"Sponsors","food":"Food collection requests","notifications":"Notifications","funds":"NGO funds & claims"}
 PREMIUM=set(MODULES)|{"operations","digital-ids","reports","assistant"}
@@ -172,9 +172,9 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
     if section in PREMIUM and app.membership_plan!="annual":
         return HttpResponseForbidden("Active annual NGO membership required.")
-    if section=="operations" and not is_ngo_admin:
+    if section in ("operations","applications") and not is_ngo_admin:
         return HttpResponseForbidden("NGO administrator required.")
-    if section not in ({"overview","register","beneficiaries","license"}|PREMIUM):
+    if section not in ({"overview","register","beneficiaries","license","applications"}|PREMIUM):
         section="overview"
     query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
     if query:
@@ -185,7 +185,10 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     module_counts={kind:module_records.filter(kind=kind).count() for kind in MODULES}
     template="ngo/admin_dashboard.html" if is_ngo_admin else "ngo/owner_dashboard.html"
-    return render(request,template,{"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],"module_counts":module_counts,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
+    applications=Application.objects.filter(requested_ngo=app).exclude(role="ngo").select_related("user","reviewed_by").prefetch_related(__import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at") if is_ngo_admin and section=="applications" else Application.objects.none()
+    if app.membership_plan=="trial":
+        applications=applications.filter(role="beneficiary")
+    return render(request,template,{"participant_applications":applications,"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],"module_counts":module_counts,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
 
 @never_cache
 @require_POST
@@ -313,17 +316,16 @@ def ngo_beneficiary_action(request,pk):
 @never_cache
 def reviews(request):
     member = membership_admin(request.user)
-    if not (member or is_system_admin(request.user)):
-        return HttpResponseForbidden("Administrator access required.")
-    # Never load the document binary payloads into the review list.
-    apps=Application.objects.filter(role="ngo") if member else Application.objects.exclude(role="ngo")
-    apps=apps.select_related("user","reviewed_by").prefetch_related(
+    if not member:
+        ngo = ngo_for_user(request.user)
+        if not ngo or not ngo.membership_active or not NgoAdministrator.objects.filter(ngo=ngo,user=request.user).exists() or request.session.get("cg_membership_version",0)!=ngo.membership_access_version:
+            return HttpResponseForbidden("NGO administrator access required.")
+        from django.urls import reverse
+        return redirect(reverse("registration_account")+"?section=applications")
+    apps=Application.objects.filter(role="ngo").select_related("user","reviewed_by").prefetch_related(
         __import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at")
-    if member:
-        items=list(apps)
-        return render(request,"membership/live_dashboard.html",{"applications":[a for a in items if a.status != "approved"],"memberships":[a for a in items if a.status == "approved"],"pending_count":sum(a.status=="pending" for a in items),"active_count":sum(a.membership_active for a in items),"restricted_count":sum(a.status=="approved" and a.membership_restriction!="active" for a in items),"mobile_backend_connected":True})
-    ngos=[ngo for ngo in Application.objects.filter(role="ngo",status="approved").order_by("full_name") if ngo.membership_active and (ngo.membership_plan=="annual" or ngo.beneficiary_slots_left>0)]
-    return render(request,"registration/reviews.html",{"applications":apps[:100],"mobile_backend_connected":True,"membership":False,"eligible_ngos":ngos})
+    items=list(apps)
+    return render(request,"membership/live_dashboard.html",{"applications":[a for a in items if a.status != "approved"],"memberships":[a for a in items if a.status == "approved"],"pending_count":sum(a.status=="pending" for a in items),"active_count":sum(a.membership_active for a in items),"restricted_count":sum(a.status=="approved" and a.membership_restriction!="active" for a in items),"mobile_backend_connected":True})
 
 @never_cache
 @require_POST
@@ -363,10 +365,8 @@ def membership_action(request,pk):
 @never_cache
 @require_POST
 def review(request,pk):
-    if not (is_system_admin(request.user) or membership_admin(request.user)):
-        return HttpResponseForbidden()
     app = get_object_or_404(Application,pk=pk)
-    if not can_review(request.user, app.role):
+    if not can_review(request.user, app) or (app.requested_ngo_id and request.session.get("cg_membership_version",0)!=app.requested_ngo.membership_access_version):
         return HttpResponseForbidden()
     try:
         decide(pk,request.user,request.POST.get("decision",""),request.POST.get("reason",""),
@@ -380,13 +380,32 @@ def review(request,pk):
 
 @never_cache
 def document(request,pk):
-    if not (is_system_admin(request.user) or membership_admin(request.user)):
-        return HttpResponseForbidden()
-    doc=get_object_or_404(Document.objects.select_related("application"),pk=pk)
-    if not can_review(request.user, doc.application.role):
+    doc=get_object_or_404(Document.objects.select_related("application","application__requested_ngo"),pk=pk)
+    if not can_review(request.user, doc.application) or (doc.application.requested_ngo_id and request.session.get("cg_membership_version",0)!=doc.application.requested_ngo.membership_access_version):
         return HttpResponseForbidden()
     response=HttpResponse(bytes(doc.content),content_type="application/octet-stream")
     response["Content-Disposition"]='attachment; filename="'+doc.filename+'"'
     response["X-Content-Type-Options"]="nosniff"
     response["Content-Security-Policy"]="sandbox; default-src 'none'"
     return response
+
+@never_cache
+@require_POST
+def select_ngo(request):
+    if not request.user.is_authenticated or not request.user.is_active or request.user.is_staff:
+        return HttpResponseForbidden()
+    with transaction.atomic():
+        app=get_object_or_404(Application.objects.select_for_update(),user=request.user,status="pending",requested_ngo__isnull=True)
+        if app.role=="ngo":
+            return HttpResponseForbidden()
+        try:
+            ngo=eligible_ngos(app.role).filter(pk=request.POST.get("ngo_reference")).first()
+        except (ValidationError,ValueError):
+            ngo=None
+        if not ngo:
+            messages.error(request,"Select an eligible registered NGO.")
+        else:
+            app.requested_ngo=ngo
+            app.save(update_fields=["requested_ngo"])
+            messages.success(request,"Application sent to your selected NGO.")
+    return redirect("registration_account")

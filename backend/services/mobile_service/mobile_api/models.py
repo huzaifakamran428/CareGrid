@@ -50,6 +50,7 @@ class RegistrationApplication(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     role = models.CharField(max_length=16, choices=ROLES)
+    requested_ngo = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="participant_applications")
     full_name = models.CharField(max_length=200)
     phone = models.CharField(max_length=32)
     address = models.CharField(max_length=500)
