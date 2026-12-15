@@ -32,7 +32,7 @@ def update_beneficiary(ngo_id,user,version,beneficiary_id,values):
     with transaction.atomic():
         ngo=RegistrationApplication.objects.select_for_update().get(pk=ngo_id,role="ngo")
         if not authorized(ngo,user,version):
-            raise PermissionError("Active annual NGO membership required.")
+            raise PermissionError("Full-access NGO membership required.")
         beneficiary=Beneficiary.objects.select_for_update().get(pk=beneficiary_id,ngo_reference=str(ngo.pk))
         fields=[field for field in ("full_name","cnic","address") if getattr(beneficiary,field)!=values[field]]
         # Check duplicates within the same NGO, including existing unformatted CNICs.

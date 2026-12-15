@@ -71,8 +71,22 @@ class RegistrationApplication(models.Model):
 
     @property
     def trial_expiry_cap(self):
+        from .registration import add_months
+        return add_months(self.membership_started_on,1) if self.membership_plan == "trial" and self.membership_started_on else None
+
+    @property
+    def full_access(self):
         from datetime import timedelta
-        return self.membership_started_on + timedelta(days=5) if self.membership_plan == "trial" and self.membership_started_on else None
+        from django.utils import timezone
+        return self.membership_active and (self.membership_plan=="annual" or bool(self.membership_started_on and self.membership_started_on<=timezone.localdate()<self.membership_started_on+timedelta(days=5)))
+
+    @property
+    def full_access_days_left(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        if self.membership_plan=="annual":
+            return self.membership_days_left
+        return max(0,(min(self.membership_expires_on,self.membership_started_on+timedelta(days=5))-timezone.localdate()).days) if self.membership_active and self.membership_started_on else 0
 
     @property
     def beneficiary_slots_left(self):

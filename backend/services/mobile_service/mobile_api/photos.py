@@ -35,7 +35,7 @@ def normalize_photo(data):
 
 def authorized(ngo,user,version):
     return bool(user.is_authenticated and user.is_active and not user.is_staff and not user.is_superuser
-        and ngo.membership_active and ngo.membership_plan=="annual" and ngo.membership_access_version==version
+        and ngo.full_access and ngo.membership_access_version==version
         and (ngo.user_id==user.pk or NgoAdministrator.objects.filter(ngo=ngo,user=user).exists()))
 
 def current_photo(beneficiary,ngo):
@@ -63,7 +63,7 @@ def replace_photo(ngo_id,user,version,beneficiary_id,uploaded):
     with transaction.atomic():
         ngo=RegistrationApplication.objects.select_for_update().get(pk=ngo_id,role="ngo")
         if not authorized(ngo,user,version):
-            raise PermissionError("Active annual NGO membership required.")
+            raise PermissionError("Full-access NGO membership required.")
         beneficiary=Beneficiary.objects.select_for_update().get(pk=beneficiary_id,ngo_reference=str(ngo.pk))
         BeneficiaryPhoto.objects.update_or_create(beneficiary=beneficiary,defaults={"content":normalized,"updated_by":user})
         NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_photo_updated",beneficiary_reference=str(beneficiary.pk))
