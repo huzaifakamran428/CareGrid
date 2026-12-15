@@ -13,8 +13,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary
 from .portal import is_system_admin, mark_workspace
 
 def context():
@@ -157,7 +157,32 @@ def account(request):
         logout(request)
         messages.error(request,"NGO membership is unavailable or your session was revoked. Contact Membership Admin.")
         return redirect("web_login")
+    if app.role == "ngo" and app.membership_active:
+        return ngo_dashboard(request,app)
     return render(request,"registration/account.html",{"application":app,"membership":membership})
+
+def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
+    records=Beneficiary.objects.filter(ngo_reference=str(app.pk)).select_related("user").order_by("full_name")
+    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":records,"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0)},status=status)
+
+@never_cache
+@require_POST
+def ngo_register_beneficiary(request):
+    if not request.user.is_authenticated or request.user.is_staff or request.user.is_superuser:
+        return HttpResponseForbidden()
+    app=Application.objects.filter(user=request.user,role="ngo",status="approved").first()
+    if not app or not app.membership_active or request.session.get("cg_membership_version",0)!=app.membership_access_version:
+        return HttpResponseForbidden("Active NGO membership required.")
+    values={key:request.POST.get(key,"") for key in ("full_name","email","phone","address","cnic")}
+    try:
+        beneficiary=register_ngo_beneficiary(app.pk,request.user,request.POST,request.FILES)
+        messages.success(request,"Beneficiary registered. Reference: "+str(beneficiary.pk))
+    except APIValidationError as exc:
+        return ngo_dashboard(request,app,signup_errors(exc.detail),values,400)
+    except ValidationError as exc:
+        app.refresh_from_db()
+        return ngo_dashboard(request,app,exc.messages,values,400)
+    return redirect("registration_account")
 
 @never_cache
 def reviews(request):
@@ -171,7 +196,8 @@ def reviews(request):
     if member:
         items=list(apps)
         return render(request,"membership/live_dashboard.html",{"applications":[a for a in items if a.status != "approved"],"memberships":[a for a in items if a.status == "approved"],"pending_count":sum(a.status=="pending" for a in items),"active_count":sum(a.membership_active for a in items),"restricted_count":sum(a.status=="approved" and a.membership_restriction!="active" for a in items),"mobile_backend_connected":True})
-    return render(request,"registration/reviews.html",{"applications":apps[:100],"mobile_backend_connected":True,"membership":False})
+    ngos=[ngo for ngo in Application.objects.filter(role="ngo",status="approved").order_by("full_name") if ngo.membership_active and (ngo.membership_plan=="annual" or ngo.beneficiary_slots_left>0)]
+    return render(request,"registration/reviews.html",{"applications":apps[:100],"mobile_backend_connected":True,"membership":False,"eligible_ngos":ngos})
 
 @never_cache
 @require_POST

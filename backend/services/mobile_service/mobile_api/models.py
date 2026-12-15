@@ -66,6 +66,11 @@ class RegistrationApplication(models.Model):
     membership_plan = models.CharField(max_length=12, default="trial", choices=[("trial","Trial"),("annual","Annual")])
     membership_restriction = models.CharField(max_length=12, default="active", choices=[("active","Active"),("suspended","Suspended"),("blocked","Blocked")])
     membership_access_version = models.PositiveIntegerField(default=0)
+    beneficiary_slots_used = models.PositiveIntegerField(default=0)
+
+    @property
+    def beneficiary_slots_left(self):
+        return max(0, 5 - self.beneficiary_slots_used) if self.membership_plan == "trial" else None
 
     @property
     def membership_active(self):

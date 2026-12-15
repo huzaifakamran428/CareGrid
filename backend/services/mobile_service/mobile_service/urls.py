@@ -9,6 +9,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("", portal.home, name="home"),
         path("login/", registration_portal.gateway, name="web_login"),
         path("account/", registration_portal.account, name="registration_account"),
+        path("ngo/beneficiaries/register/", registration_portal.ngo_register_beneficiary, name="live_ngo_register_beneficiary"),
         path("applications/", registration_portal.reviews, name="registration_reviews"),
         path("membership/register/", registration_portal.register_ngo, name="live_membership_register"),
         path("membership/<uuid:pk>/action/", registration_portal.membership_action, name="live_membership_action"),

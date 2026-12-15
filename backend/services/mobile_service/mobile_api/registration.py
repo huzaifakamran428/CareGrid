@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction, IntegrityError
+from django.db.models import F
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -105,6 +106,45 @@ def add_months(day, months):
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
     return day.replace(year=year, month=month+1, day=min(day.day, monthrange(year, month+1)[1]))
 
+def attach_beneficiary(app, ngo_reference):
+    """Must run in the caller's atomic transaction; quota is cumulative, not reset by blocking."""
+    try:
+        ngo = Application.objects.select_for_update().get(pk=ngo_reference, role="ngo", status="approved")
+    except (Application.DoesNotExist, ValidationError, ValueError):
+        raise ValidationError("Select an approved NGO from the registry.")
+    if not ngo.membership_active:
+        raise ValidationError("The selected NGO membership is inactive.")
+    eligible = Application.objects.filter(pk=ngo.pk, status="approved", membership_restriction="active", membership_expires_on__gt=timezone.localdate())
+    if ngo.membership_plan == "trial":
+        eligible = eligible.filter(membership_plan="trial", beneficiary_slots_used__lt=5)
+    else:
+        eligible = eligible.filter(membership_plan="annual")
+    if eligible.update(beneficiary_slots_used=F("beneficiary_slots_used")+1) != 1:
+        raise ValidationError("Trial limit reached (5 beneficiaries), or membership changed. Activate an annual license to continue.")
+    return Beneficiary.objects.create(user=app.user,full_name=app.full_name,cnic=app.cnic,
+        phone=app.phone,address=app.address,ngo_name=ngo.full_name,ngo_reference=str(ngo.pk),account_status="active")
+
+def register_ngo_beneficiary(ngo_id, user, data, uploads):
+    if settings.CAREGRID_SHARED_CORE:
+        raise PermissionError("Local registration only.")
+    with transaction.atomic():
+        ngo = Application.objects.select_for_update().get(pk=ngo_id,user=user,role="ngo",status="approved")
+        if not ngo.membership_active:
+            raise ValidationError("Your NGO membership is inactive.")
+        if ngo.membership_plan == "trial" and ngo.beneficiary_slots_used >= 5:
+            raise ValidationError("Trial limit reached (5 beneficiaries). Activate an annual license to continue.")
+        payload = data.copy()
+        payload["role"] = "beneficiary"
+        if payload.get("password") != payload.get("confirm_password"):
+            raise ValidationError("Passwords do not match.")
+        app = submit_application(payload,uploads)
+        attach_beneficiary(app, str(ngo.pk))
+        app.status = "approved"
+        app.reviewed_by = user
+        app.reviewed_at = timezone.now()
+        app.save(update_fields=["status","reviewed_by","reviewed_at"])
+        return app
+
 def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
     if settings.CAREGRID_SHARED_CORE:
         raise ValidationError("Central approval must be performed by the authoritative service.")
@@ -119,11 +159,7 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         if app.user.is_staff or app.user.is_superuser or not app.user.is_active:
             raise ValidationError("Invalid applicant account.")
         if action=="approve" and app.role=="beneficiary":
-            if not ngo_name.strip() or not ngo_reference.strip():
-                raise ValidationError("Enter the assigned NGO name and reference.")
-            Beneficiary.objects.create(user=app.user,full_name=app.full_name,cnic=app.cnic,
-                phone=app.phone,address=app.address,ngo_name=ngo_name.strip()[:200],
-                ngo_reference=ngo_reference.strip()[:80],account_status="active")
+            attach_beneficiary(app, ngo_reference.strip())
         app.status = "approved" if action=="approve" else "rejected"
         app.reviewed_by = reviewer
         app.reviewed_at = timezone.now()

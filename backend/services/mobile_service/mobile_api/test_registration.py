@@ -44,7 +44,11 @@ class RegistrationTests(APITestCase):
         self.assertEqual(self.client.post(self.root+"auth/login/",credentials).status_code,401)
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse("registration_reviews")),str(app.pk))
-        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_name":"Test NGO","ngo_reference":"NGO-TEST"})
+        from datetime import timedelta
+        from django.utils import timezone
+        ngo_user=get_user_model().objects.create_user("ngo-for-test@example.test")
+        ngo=Application.objects.create(user=ngo_user,role="ngo",full_name="Test NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5))
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_reference":str(ngo.pk)})
         app.refresh_from_db()
         self.assertEqual(app.status,"approved")
         self.assertEqual(Beneficiary.objects.get(user=app.user).account_status,"active")
@@ -228,3 +232,57 @@ class RegistrationTests(APITestCase):
         self.assertTrue(app.membership_active)
         self.assertEqual(app.reviewed_by,member)
         self.assertEqual(app.documents.count(),2)
+
+    def test_trial_quota_and_ngo_isolation(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=5)
+        ngo.save()
+        self.client.force_login(ngo.user)
+        url=reverse("live_ngo_register_beneficiary")
+        self.assertContains(self.client.get(reverse("registration_account")),"5 beneficiary registrations")
+        for i in range(5):
+            data=self.payload()
+            data["email"]="beneficiary%d@example.test"%i
+            data["cnic"]="12345-%07d-1"%i
+            data["confirm_password"]=data["password"]
+            self.assertRedirects(self.client.post(url,data,format="multipart"),reverse("registration_account"))
+        ngo.refresh_from_db()
+        self.assertEqual(ngo.beneficiary_slots_used,5)
+        self.assertEqual(Beneficiary.objects.filter(ngo_reference=str(ngo.pk)).count(),5)
+        data=self.payload()
+        data["email"]="sixth@example.test"
+        data["confirm_password"]=data["password"]
+        response=self.client.post(url,data,format="multipart")
+        self.assertContains(response,"Trial limit reached",status_code=400)
+        self.assertFalse(get_user_model().objects.filter(email="sixth@example.test").exists())
+        self.assertEqual(self.client.get(reverse("preview_library")).status_code,403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(url,{}).status_code,403)
+        ngo.membership_plan="annual"
+        ngo.save(update_fields=["membership_plan"])
+        self.client.force_login(ngo.user)
+        data=self.payload()
+        data["email"]="sixth@example.test"
+        data["confirm_password"]=data["password"]
+        self.assertRedirects(self.client.post(url,data,format="multipart"),reverse("registration_account"))
+        ngo.refresh_from_db()
+        self.assertEqual(ngo.beneficiary_slots_used,6)
+        ngo.membership_expires_on=timezone.localdate()
+        ngo.save(update_fields=["membership_expires_on"])
+        self.assertEqual(self.client.post(url,{}).status_code,403)
+
+    def test_system_admin_assignment_also_enforces_trial_quota(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        ngo_user=get_user_model().objects.create_user("capacity-ngo@example.test")
+        ngo=Application.objects.create(user=ngo_user,role="ngo",full_name="Full NGO",phone="03000000000",address="Test",status="approved",membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=5),beneficiary_slots_used=5)
+        app=self.apply()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve","ngo_reference":str(ngo.pk)})
+        app.refresh_from_db()
+        self.assertEqual(app.status,"pending")
+        self.assertFalse(Beneficiary.objects.filter(user=app.user).exists())
