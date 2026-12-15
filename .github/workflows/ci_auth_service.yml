@@ -1,0 +1,28 @@
+name: Auth service configuration
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_SECRET_KEY: ci-only-not-a-production-secret
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DB_AUTH_NAME: caregrid_auth_ci
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USER: ci
+      DB_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/services/auth_service/requirements.txt
+      - run: python backend/services/auth_service/manage.py check
+      - name: Report scope
+        run: echo 'Django configuration only; central authentication endpoints are still pending.'
