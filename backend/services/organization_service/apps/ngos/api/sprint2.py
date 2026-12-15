@@ -96,9 +96,10 @@ def login(request):
 def logout(request):
     request.auth.delete(using='identity'); return Response(status=204)
 
-def license_for(ngo):
+def license_for(ngo, read_only=False):
     sub=NGOSubscription.objects.filter(ngo=ngo,subscription_status='active',start_date__lte=timezone.localdate(),expiry_date__gt=timezone.localdate()).select_related('plan').first()
     if not sub: raise PermissionDenied('No valid license')
+    if not read_only and sub.plan.plan_type=='trial' and timezone.localdate()>=sub.start_date+timedelta(days=5): raise PermissionDenied('Trial full access ended; renew to unlock features')
     return sub
 
 @extend_schema(
@@ -138,8 +139,9 @@ def ngo_state(request, pk, action):
         ngo.status=transitions[action][1]; ngo.save(update_fields=['status'])
         NGOMembership.objects.filter(ngo=ngo).update(status='active' if ngo.status=='active' else 'disabled')
         if action=='activate':
-            today=timezone.localdate(); end=today+timedelta(days=5)
-            plan,_=SubscriptionPlan.objects.get_or_create(plan_type='trial',defaults=dict(plan_name='Free trial',duration=5,price=0,beneficiary_limit=5))
+            today=timezone.localdate(); from services.organization_service.apps.ngos.domain import plus_months
+            end=plus_months(today,1)
+            plan,_=SubscriptionPlan.objects.get_or_create(plan_type='trial',defaults=dict(plan_name='Free trial',duration=30,price=0,beneficiary_limit=5))
             sub=NGOSubscription.objects.create(ngo=ngo,plan=plan,start_date=today,expiry_date=end,subscription_status='active',purchased_price=0)
             Trial.objects.create(subscription=sub,trial_start_date=today,trial_end_date=end)
         log(request,ngo,action,ngo)
@@ -163,7 +165,7 @@ def ngo_state(request, pk, action):
 )
 @api_view(["GET", "PATCH"])
 def profile(request):
-    ngo=tenant(request)
+    ngo=tenant(request); license_for(ngo)
     if request.method=='PATCH':
         license_for(ngo)
         s=serializer(NGOProfile,['description','logo','website','contact_person'])(NGOProfile.objects.filter(ngo=ngo).first(),data=request.data); s.is_valid(raise_exception=True); obj=s.save(ngo=ngo); log(request,ngo,'profile_update',obj)
@@ -221,7 +223,7 @@ BEN=['full_name','cnic','date_of_birth','gender','phone','address']
 )
 @api_view(["GET", "POST"])
 def beneficiaries(request):
-    ngo=tenant(request); license_for(ngo)
+    ngo=tenant(request); license_for(ngo,read_only=request.method=='GET')
     if request.method=='GET':
         qs=Beneficiary.objects.filter(ngo=ngo)
         for param,field in [('name','full_name__icontains'),('cnic','cnic'),('digital_id','digitalid__unique_code')]:
@@ -239,7 +241,7 @@ def beneficiaries(request):
     return Response(output(obj),status=201)
 @api_view(['GET','PATCH'])
 def beneficiary(request,pk):
-    ngo=tenant(request); license_for(ngo); obj=get_object_or_404(Beneficiary,pk=pk,ngo=ngo)
+    ngo=tenant(request); license_for(ngo,read_only=request.method=='GET'); obj=get_object_or_404(Beneficiary,pk=pk,ngo=ngo)
     if request.method=='PATCH':
         s=serializer(Beneficiary,BEN)(obj,data=request.data,partial=True); s.is_valid(raise_exception=True); s.save(); log(request,ngo,'beneficiary_update',obj)
     return Response(output(obj))
@@ -275,7 +277,6 @@ def approve(request,pk):
 @api_view(['POST'])
 def digital(request,pk,action):
     ngo=tenant(request); sub=license_for(ngo)
-    if sub.plan.plan_type!="annual": raise PermissionDenied("Active annual license required")
     with transaction.atomic():
         obj=get_object_or_404(Beneficiary.objects.select_for_update(),pk=pk,ngo=ngo)
         if action=='issue':
@@ -382,7 +383,8 @@ def history(request,kind):
     require_role(request,'ngo','membership_admin','system_admin'); model=AuditLog if kind=='audit' else ActivityLog
     if kind not in ('audit','activity'): raise ValidationError('Invalid history kind')
     qs=model.objects.all()
-    if request.user.role=='ngo': qs=qs.filter(ngo_reference_id=tenant(request).pk)
+    if request.user.role=='ngo':
+        ngo=tenant(request); license_for(ngo); qs=qs.filter(ngo_reference_id=ngo.pk)
     elif request.query_params.get('ngo'): qs=qs.filter(ngo_reference_id=request.query_params['ngo'])
     if request.query_params.get('action'): qs=qs.filter(action__icontains=request.query_params['action'])
     return Response(serializer(model,'__all__')(qs.order_by('-timestamp')[:200],many=True).data)
