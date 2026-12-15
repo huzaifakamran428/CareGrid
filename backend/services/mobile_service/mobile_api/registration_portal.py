@@ -170,8 +170,10 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     if errors:
         section="register"
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
-    if section in PREMIUM and (not is_ngo_admin or app.membership_plan!="annual"):
-        return HttpResponseForbidden("Active annual NGO administrator required.")
+    if section in PREMIUM and app.membership_plan!="annual":
+        return HttpResponseForbidden("Active annual NGO membership required.")
+    if section=="operations" and not is_ngo_admin:
+        return HttpResponseForbidden("NGO administrator required.")
     if section not in ({"overview","register","beneficiaries","license"}|PREMIUM):
         section="overview"
     query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
@@ -182,7 +184,8 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
         shown=records
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     module_counts={kind:module_records.filter(kind=kind).count() for kind in MODULES}
-    return render(request,"ngo/live_dashboard.html",{"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],"module_counts":module_counts,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
+    template="ngo/admin_dashboard.html" if is_ngo_admin else "ngo/owner_dashboard.html"
+    return render(request,template,{"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],"module_counts":module_counts,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
 
 @never_cache
 @require_POST

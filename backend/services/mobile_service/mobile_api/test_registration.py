@@ -475,3 +475,53 @@ class RegistrationTests(APITestCase):
         ngo.save(update_fields=["membership_plan"])
         self.assertEqual(self.client.post(url,{"kind":"providers","action":"archive","record_id":own.pk}).status_code,403)
         self.assertEqual(self.client.get(reverse("registration_account"),{"section":"assistant"}).status_code,403)
+
+    def test_distinct_owner_and_admin_dashboards(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import NgoAdministrator, NgoWorkspaceRecord
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_plan="annual"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=30)
+        ngo.save()
+        admin_user=get_user_model().objects.create_user("dashboard-admin@example.test")
+        NgoAdministrator.objects.create(ngo=ngo,user=admin_user)
+        other_user=get_user_model().objects.create_user("dashboard-other@example.test")
+        other=Application.objects.create(user=other_user,role="ngo",full_name="Other NGO",status="approved")
+        own=NgoWorkspaceRecord.objects.create(ngo=ngo,kind="providers",title="Owned provider")
+        NgoWorkspaceRecord.objects.create(ngo=other,kind="providers",title="Foreign provider")
+        ben_user=get_user_model().objects.create_user("dashboard-ben@example.test")
+        ben=Beneficiary.objects.create(user=ben_user,full_name="Owned beneficiary",ngo_name=ngo.full_name,ngo_reference=str(ngo.pk),account_status="active")
+        url=reverse("registration_account")
+        action=reverse("live_ngo_workspace_action")
+        self.client.force_login(ngo.user)
+        response=self.client.get(url)
+        self.assertTemplateUsed(response,"ngo/owner_dashboard.html")
+        self.assertContains(response,"NGO Owner Workspace")
+        self.assertContains(response,"Organization owner")
+        self.assertNotContains(response,"Manage NGO operations")
+        response=self.client.get(url,{"section":"providers"})
+        self.assertContains(response,"Owned provider")
+        self.assertNotContains(response,"Foreign provider")
+        self.assertNotContains(response,"Add record")
+        self.assertContains(self.client.get(url,{"section":"digital-ids"}),"Owned beneficiary")
+        self.assertEqual(self.client.get(url,{"section":"operations"}).status_code,403)
+        self.assertEqual(self.client.post(action,{"kind":"providers","action":"archive","record_id":own.pk}).status_code,403)
+        self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[ben.pk]),{"action":"issue_card"}).status_code,403)
+        self.client.force_login(admin_user)
+        response=self.client.get(url)
+        self.assertTemplateUsed(response,"ngo/admin_dashboard.html")
+        self.assertContains(response,"NGO Admin Workspace")
+        self.assertContains(response,"Manage NGO operations")
+        self.assertContains(self.client.get(url,{"section":"providers"}),"Add record")
+        self.assertContains(self.client.get(url,{"section":"digital-ids"}),"Issue Digital ID")
+        self.assertContains(self.client.get(url,{"section":"license"}),"Membership details")
+        ngo.membership_plan="trial"
+        ngo.save(update_fields=["membership_plan"])
+        for account in (ngo.user,admin_user):
+            self.client.force_login(account)
+            self.assertEqual(self.client.get(url,{"section":"providers"}).status_code,403)
+            self.assertEqual(self.client.get(url,{"section":"assistant"}).status_code,403)
+            self.assertContains(self.client.get(url,{"section":"license"}),"5 beneficiary registrations")
