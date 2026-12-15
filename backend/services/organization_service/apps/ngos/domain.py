@@ -251,7 +251,7 @@ def edit_license_expiry(actor, ngo_id, subscription_id, *, expires_on, reason):
     if sub.plan.plan_type=="trial":
         trial=model("subscription_licensing.Trial").objects.select_for_update().get(subscription=sub)
         if expires_on<=trial.trial_start_date or expires_on>plus_months(min(trial.trial_start_date,sub.start_date),1):
-            raise ValidationError("Trial cannot exceed five days.")
+            raise ValidationError("Trial cannot exceed one calendar month.")
         trial.trial_end_date=expires_on
         trial.full_clean()
         trial.save(update_fields=["trial_end_date"])
