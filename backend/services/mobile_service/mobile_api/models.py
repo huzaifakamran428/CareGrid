@@ -186,3 +186,15 @@ class NgoWorkspaceRecord(models.Model):
 
     class Meta:
         ordering = ["-created_at","-pk"]
+
+
+class SupportComplaint(models.Model):
+    reference = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='support_complaints')
+    category = models.CharField(max_length=40)
+    subject = models.CharField(max_length=100)
+    description = models.TextField(max_length=1200)
+    service_reference = models.CharField(max_length=70, blank=True)
+    status = models.CharField(max_length=20, choices=[('submitted', 'Submitted'), ('in_progress', 'In progress'), ('resolved', 'Resolved')], default='submitted')
+    admin_response = models.TextField(blank=True, max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)

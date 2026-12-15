@@ -5,8 +5,11 @@ from django.urls import include, path
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
     from mobile_api import portal, registration_portal
+    from mobile_api.workflow_api import workspace
     urlpatterns += [
         path("", portal.home, name="home"),
+        path("workflows/", workspace, name="live_workflows"),
+        path("django-admin/", admin.site.urls),
         path("login/", registration_portal.gateway, name="web_login"),
         path("account/", registration_portal.account, name="registration_account"),
         path("account/select-ngo/", registration_portal.select_ngo, name="registration_select_ngo"),

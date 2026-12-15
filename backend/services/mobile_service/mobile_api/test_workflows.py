@@ -1,0 +1,139 @@
+"""API and role isolation tests. Use a disposable database, never real data."""
+from django.test import TestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from django.core.files.uploadedfile import SimpleUploadedFile
+from datetime import timedelta
+from rest_framework.test import APIClient
+from .models import RegistrationApplication as App, Beneficiary, NgoAdministrator, SupportComplaint
+from services.food_service.apps.live_workflows.models import FoodListing
+from services.lab_service.apps.live_workflows.models import LabTest, Booking
+from services.pharmacy_service.apps.live_workflows.models import Prescription
+from services.finance_service.apps.live_workflows.models import Donation
+from services.feedback_service.apps.live_workflows.models import ServiceRating
+from services.notification_service.apps.live_workflows.models import Notice
+from services.admin_service.apps.live_workflows.models import WorkflowAudit
+
+@override_settings(CAREGRID_SHARED_CORE=False,CAREGRID_INTEGRATED_ADMIN=True)
+class WorkflowTests(TestCase):
+    def setUp(self):
+        self.U=get_user_model(); self.client=APIClient()
+        self.ngo=self.make_ngo('ngo')
+        self.other=self.make_ngo('other-ngo')
+        self.manager=self.U.objects.create_user('manager')
+        NgoAdministrator.objects.create(user=self.manager,ngo=self.ngo)
+        self.restaurant=self.make_user('restaurant',self.ngo)
+        self.sponsor=self.make_user('sponsor',self.ngo)
+        self.lab=self.make_user('lab',self.ngo)
+        self.pharmacy=self.make_user('pharmacy',self.ngo)
+        self.ben=self.make_user('beneficiary',self.ngo)
+        self.outside=self.make_user('beneficiary',self.other,suffix='2')
+        self.admin=self.U.objects.create_superuser('admin','admin@example.test','Testing123!xyz')
+        self.future=(timezone.now()+timedelta(days=3)).isoformat()
+    def make_ngo(self,name):
+        return App.objects.create(user=self.U.objects.create_user(name),role='ngo',status='approved',full_name=name,membership_started_on=timezone.localdate(),membership_expires_on=timezone.localdate()+timedelta(days=100),membership_plan='annual')
+    def make_user(self,role,ngo,suffix=''):
+        user=self.U.objects.create_user(role+suffix)
+        App.objects.create(user=user,role=role,requested_ngo=ngo,status='approved',full_name=role+suffix)
+        if role=='beneficiary': Beneficiary.objects.create(user=user,ngo_reference=str(ngo.pk),ngo_name=ngo.full_name,full_name=role+suffix,account_status='active',digital_id='TEST-'+role+suffix,card_status='active',issued_at=timezone.localdate(),expires_at=timezone.localdate()+timedelta(days=100))
+        return user
+    def call(self,user,module,action=None,pk=None,expected=200,multipart=False,**data):
+        self.client.force_authenticate(user)
+        url='/api/mobile/v1/workflows/'+module+'/'
+        if action:
+            payload={'action':action,**data}
+            if pk is not None: payload['record_id']=str(pk)
+            res=self.client.post(url,payload,format='multipart' if multipart else 'json')
+        else: res=self.client.get(url)
+        self.assertEqual(res.status_code,expected,getattr(res,'data',None))
+        return res
+    def test_food_workflow(self):
+        self.call(self.restaurant,'food','create',title='Bread',quantity=12,unit='portions',pickup_address='Test pickup',expires_at=self.future)
+        r=FoodListing.objects.get()
+        self.call(self.manager,'food','request',r.pk,note='Test')
+        self.call(self.ben,'food','request',r.pk,expected=403)
+        self.call(self.restaurant,'food','approve',r.pk)
+        self.call(self.manager,'food','collect',r.pk)
+        self.call(self.manager,'food','allocate',r.pk,beneficiary=str(Beneficiary.objects.get(user=self.ben).pk),quantity=3)
+        self.assertEqual(len(self.call(self.ben,'food').data['records']),1)
+        self.assertEqual(len(self.call(self.outside,'food').data['records']),0)
+        self.call(self.manager,'food','deliver',r.pk)
+        r.refresh_from_db();self.assertEqual(r.status,'distributed')
+        self.assertEqual(WorkflowAudit.objects.count(),6)
+        self.assertTrue(Notice.objects.filter(recipient=self.restaurant).exists())
+    def test_lab_and_pharmacy(self):
+        self.call(self.lab,'lab','create_test',name='Test panel',price='250.00',starts_at=self.future,capacity=1)
+        t=LabTest.objects.get()
+        self.call(self.outside,'lab','book',t.pk,expected=404)
+        self.call(self.ben,'lab','book',t.pk)
+        self.call(self.ben,'lab','book',t.pk,expected=400)
+        b=Booking.objects.get()
+        self.call(self.lab,'lab','approve',b.pk)
+        self.call(self.lab,'lab','complete',b.pk,multipart=True,report=SimpleUploadedFile('test.pdf',b'%PDF-1.4 synthetic'))
+        self.client.force_authenticate(self.outside)
+        self.assertEqual(self.client.get(f'/api/mobile/v1/workflows/lab/{b.pk}/download/').status_code,404)
+        self.client.force_authenticate(self.ben)
+        self.assertEqual(self.client.get(f'/api/mobile/v1/workflows/lab/{b.pk}/download/').status_code,200)
+        provider=App.objects.get(user=self.pharmacy)
+        self.call(self.ben,'pharmacy','submit',multipart=True,pharmacy=str(provider.pk),document=SimpleUploadedFile('rx.pdf',b'%PDF-1.4 synthetic'))
+        p=Prescription.objects.get()
+        self.call(self.pharmacy,'pharmacy','review',p.pk,quoted_amount='120.50',pharmacy_note='Manually reviewed')
+        self.call(self.pharmacy,'pharmacy','dispense',p.pk,pharmacy_note='Dispensed')
+        self.call(self.ben,'feedback','rate',provider=str(provider.pk),rating=5,comment='Test')
+        self.assertEqual(ServiceRating.objects.count(),1)
+    def test_donations_support_and_help(self):
+        self.call(self.sponsor,'donations','pledge',category='Food',amount='25.00')
+        p=Donation.objects.get()
+        self.call(self.manager,'donations','acknowledge',p.pk)
+        p.refresh_from_db(); self.assertEqual(p.status,'acknowledged')
+        c=SupportComplaint.objects.create(user=self.ben,subject='Test complaint',category='Other',description='A fictional complaint')
+        self.call(self.admin,'complaints','respond',c.pk,status='resolved',admin_response='Resolved')
+        c.refresh_from_db();self.assertEqual(c.status,'resolved')
+        self.call(self.ben,'assistant','ask',question='How does booking work?')
+        self.call(self.ben,'notifications')
+    def test_role_and_ngo_scope(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get('/api/mobile/v1/workflows/').status_code,401)
+        self.call(self.ngo.user,'food','create',expected=403)
+        self.call(self.restaurant,'lab',expected=403)
+        self.ngo.membership_restriction='suspended';self.ngo.save()
+        self.call(self.restaurant,'food',expected=403)
+    def test_web_same_origin(self):
+        self.client.force_authenticate(None)
+        self.client.force_login(self.manager)
+        r=self.client.get('/workflows/')
+        self.assertEqual(r.status_code,200)
+        self.assertContains(r,'Food redistribution')
+        self.assertEqual(self.client.get('/api/mobile/v1/workflows/food/').status_code,200)
+
+    def test_participant_registration_and_review(self):
+        payload = dict(full_name='Fictional provider',email='new-provider@demo.test',phone='00000000000',address='Synthetic address',password='NewTestPassword!786',confirm_password='NewTestPassword!786')
+        self.call(self.ngo.user,'participants','register_sponsor',expected=403,**payload)
+        self.call(self.manager,'participants','register_sponsor',multipart=True,identity=SimpleUploadedFile('id.pdf',b'%PDF-1.4 synthetic'),**payload)
+        app=App.objects.get(user__email=payload['email'])
+        self.assertEqual(app.status,'pending')
+        self.call(self.manager,'participants','approve',app.pk)
+        app.refresh_from_db(); self.assertEqual(app.status,'approved')
+        self.assertTrue(app.user.check_password(payload['password']))
+    def test_csrf_required(self):
+        client=APIClient(enforce_csrf_checks=True)
+        client.force_login(self.manager)
+        self.assertEqual(client.post('/api/mobile/v1/workflows/food/',{'action':'request','record_id':'1'},format='json').status_code,403)
+    def test_annual_renewal(self):
+        old=self.ngo.membership_expires_on
+        self.call(self.manager,'licenses','renew',self.ngo.pk,expected=403,reason='Synthetic test')
+        self.call(self.admin,'licenses','renew',self.ngo.pk,reason='Synthetic test')
+        self.ngo.refresh_from_db()
+        self.assertGreater(self.ngo.membership_expires_on,old)
+
+    @override_settings(CAREGRID_PORTAL_POSTGRES=True)
+    def test_real_bearer_and_suspended_tenant(self):
+        from .authentication import token_hash
+        from .models import MobileSession
+        token='synthetic-test-token'
+        MobileSession.objects.create(user=self.ben,token_hash=token_hash(token),expires_at=timezone.now()+timedelta(hours=1))
+        client=APIClient()
+        client.credentials(HTTP_AUTHORIZATION='Bearer '+token)
+        self.assertEqual(client.get('/api/mobile/v1/workflows/').status_code,200)
+        self.ngo.membership_restriction='suspended';self.ngo.save()
+        self.assertEqual(client.get('/api/mobile/v1/workflows/').status_code,401)

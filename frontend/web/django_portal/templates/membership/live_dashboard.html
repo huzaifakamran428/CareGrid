@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}CareGrid — NGO Memberships{% endblock %}
-{% block content %}
+{% block content %}<div class="container pt-3"><a class="btn btn-cg-outline" href="/workflows/">Live service workspace</a></div>
 <nav class="navbar cg-navbar navbar-dark px-4 py-3"><a class="navbar-brand fw-bold" href="{% url 'registration_reviews' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="bg-white rounded-3 p-1 me-2">Care<span style="color:var(--cg-amber)">Grid</span></a><div class="d-flex gap-3 align-items-center"><span class="text-white small">Membership Admin</span><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm">Sign Out</button></form></div></nav>
 <main class="container py-4 py-lg-5">
   <div class="cg-card p-4 mb-4" style="background:linear-gradient(125deg,#075A50,#087C69);color:white">
