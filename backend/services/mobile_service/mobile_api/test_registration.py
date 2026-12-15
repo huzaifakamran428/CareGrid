@@ -413,3 +413,65 @@ class RegistrationTests(APITestCase):
         ngo.save(update_fields=["membership_plan"])
         self.assertEqual(self.client.get(reverse("registration_account"),{"section":"operations"}).status_code,403)
         self.assertEqual(self.client.post(reverse("live_ngo_beneficiary_action",args=[own.pk]),{"action":"reactivate_account"}).status_code,403)
+
+    def test_manage_admin_credentials_and_removal(self):
+        from datetime import timedelta
+        from django.contrib.auth.models import Group
+        from django.utils import timezone
+        from .models import NgoAdministrator
+        member=get_user_model().objects.create_user("manage-member@example.test",is_staff=True)
+        member.groups.add(Group.objects.get_or_create(name="CareGrid Membership Admin")[0])
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=5)
+        ngo.save()
+        self.client.force_login(member)
+        self.client.post(reverse("live_create_ngo_admin",args=[ngo.pk]),{"email":"old-admin@example.test","password":"Original-admin-49!","confirm_password":"Original-admin-49!"})
+        link=NgoAdministrator.objects.get(ngo=ngo)
+        user=link.user
+        url=reverse("live_manage_ngo_admin",args=[ngo.pk])
+        self.client.post(url,{"action":"credentials","email":"new-admin@example.test","password":"Replacement-admin-49!","confirm_password":"Replacement-admin-49!"})
+        user.refresh_from_db()
+        self.assertEqual(user.email,"new-admin@example.test")
+        self.assertTrue(user.check_password("Replacement-admin-49!"))
+        self.client.force_login(user)
+        self.assertEqual(self.client.post(url,{"action":"remove"}).status_code,403)
+        self.client.force_login(member)
+        self.client.post(url,{"action":"remove"})
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.has_usable_password())
+        self.assertFalse(NgoAdministrator.objects.filter(ngo=ngo).exists())
+        self.assertTrue(Application.objects.filter(pk=ngo.pk).exists())
+
+    def test_annual_workspace_records_tenant_scope(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import NgoAdministrator, NgoWorkspaceRecord
+        ngo=self.apply("ngo")
+        ngo.status="approved"
+        ngo.membership_plan="annual"
+        ngo.membership_started_on=timezone.localdate()
+        ngo.membership_expires_on=timezone.localdate()+timedelta(days=5)
+        ngo.save()
+        user=get_user_model().objects.create_user("workspace-admin@example.test")
+        NgoAdministrator.objects.create(ngo=ngo,user=user)
+        other_user=get_user_model().objects.create_user("workspace-other@example.test")
+        other=Application.objects.create(user=other_user,role="ngo",full_name="Other NGO",status="approved")
+        foreign=NgoWorkspaceRecord.objects.create(ngo=other,kind="providers",title="Foreign provider")
+        self.client.force_login(user)
+        url=reverse("live_ngo_workspace_action")
+        self.client.post(url,{"kind":"providers","action":"create","title":"Own provider"})
+        own=NgoWorkspaceRecord.objects.get(ngo=ngo)
+        response=self.client.get(reverse("registration_account"),{"section":"providers"})
+        self.assertContains(response,"Own provider")
+        self.assertNotContains(response,"Foreign provider")
+        self.assertEqual(self.client.post(url,{"kind":"providers","action":"archive","record_id":foreign.pk}).status_code,404)
+        self.client.post(url,{"kind":"providers","action":"complete","record_id":own.pk})
+        own.refresh_from_db()
+        self.assertEqual(own.state,"completed")
+        ngo.membership_plan="trial"
+        ngo.save(update_fields=["membership_plan"])
+        self.assertEqual(self.client.post(url,{"kind":"providers","action":"archive","record_id":own.pk}).status_code,403)
+        self.assertEqual(self.client.get(reverse("registration_account"),{"section":"assistant"}).status_code,403)

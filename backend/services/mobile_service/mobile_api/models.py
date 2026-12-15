@@ -140,3 +140,17 @@ class CoreIdentityLink(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     identity_uuid = models.UUIDField(unique=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+class NgoWorkspaceRecord(models.Model):
+    KINDS = [(x,x) for x in ("providers","sponsors","food","notifications","funds")]
+    ngo = models.ForeignKey(RegistrationApplication,on_delete=models.CASCADE,related_name="workspace_records")
+    kind = models.CharField(max_length=20,choices=KINDS)
+    title = models.CharField(max_length=200)
+    details = models.CharField(max_length=1000,blank=True)
+    state = models.CharField(max_length=16,choices=[("open","Open"),("completed","Completed"),("archived","Archived")],default="open")
+    amount = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at","-pk"]

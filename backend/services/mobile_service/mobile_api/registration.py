@@ -131,6 +131,49 @@ def provision_ngo_admin(ngo_id, reviewer, email, password, confirmation):
     except IntegrityError:
         raise ValidationError("An administrator or account already exists.")
 
+def update_ngo_admin(ngo_id, reviewer, action, email="", password="", confirmation=""):
+    if settings.CAREGRID_SHARED_CORE or not membership_admin(reviewer):
+        raise PermissionError("Membership administrator required.")
+    try:
+        with transaction.atomic():
+            ngo=Application.objects.select_for_update().get(pk=ngo_id,role="ngo",status="approved")
+            link=NgoAdministrator.objects.select_for_update().filter(ngo=ngo).first()
+            if not link:
+                raise ValidationError("No administrator exists for this NGO.")
+            user=get_user_model().objects.select_for_update().get(pk=link.user_id)
+            if user.is_staff or user.is_superuser:
+                raise PermissionError("Invalid administrator account.")
+            if action=="remove":
+                user.is_active=False
+                user.set_unusable_password()
+                user.save(update_fields=["is_active","password"])
+                link.delete()
+            elif action=="credentials":
+                email=email.strip().lower()
+                validate_email(email)
+                if len(email)>150:
+                    raise ValidationError("Email is too long.")
+                users=get_user_model().objects.exclude(pk=user.pk)
+                if users.filter(email__iexact=email).exists() or users.filter(username__iexact=email).exists():
+                    raise ValidationError("This email is already in use.")
+                user.email=email
+                user.username=email
+                if password or confirmation:
+                    if password!=confirmation or not 10<=len(password)<=128:
+                        raise ValidationError("Enter matching passwords of 10–128 characters.")
+                    validate_password(password,user)
+                    user.set_password(password)
+                user.save(update_fields=["email","username","password"])
+            else:
+                raise ValidationError("Unknown administrator action.")
+            EmailChallenge.objects.filter(user=user,consumed=False).update(consumed=True)
+            MobileSession.objects.filter(user=user).delete()
+            ngo.membership_access_version+=1
+            ngo.save(update_fields=["membership_access_version"])
+            NgoActivity.objects.create(ngo=ngo,actor=reviewer,action="admin_removed" if action=="remove" else "admin_credentials_changed")
+    except IntegrityError:
+        raise ValidationError("This email is already in use.")
+
 def can_review(user, role):
     if role == "ngo":
         return membership_admin(user)

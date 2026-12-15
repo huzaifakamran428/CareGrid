@@ -13,8 +13,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin
 from .portal import is_system_admin, mark_workspace
 
 def context():
@@ -161,15 +161,18 @@ def account(request):
         return ngo_dashboard(request,app)
     return render(request,"registration/account.html",{"application":app,"membership":membership})
 
+MODULES={"providers":"Service providers","sponsors":"Sponsors","food":"Food collection requests","notifications":"Notifications","funds":"NGO funds & claims"}
+PREMIUM=set(MODULES)|{"operations","digital-ids","reports","assistant"}
+
 def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     records=Beneficiary.objects.filter(ngo_reference=str(app.pk)).select_related("user").order_by("full_name")
     section=request.GET.get("section","overview")
     if errors:
         section="register"
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
-    if section in ("operations","digital-ids") and (not is_ngo_admin or app.membership_plan!="annual"):
+    if section in PREMIUM and (not is_ngo_admin or app.membership_plan!="annual"):
         return HttpResponseForbidden("Active annual NGO administrator required.")
-    if section not in ("overview","register","beneficiaries","license","operations","digital-ids"):
+    if section not in ({"overview","register","beneficiaries","license"}|PREMIUM):
         section="overview"
     query=request.GET.get("q","").strip()[:150] if section=="beneficiaries" else ""
     if query:
@@ -177,7 +180,62 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
         shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(digital_id__icontains=query))
     else:
         shown=records
-    return render(request,"ngo/live_dashboard.html",{"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
+    module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
+    module_counts={kind:module_records.filter(kind=kind).count() for kind in MODULES}
+    return render(request,"ngo/live_dashboard.html",{"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],"module_counts":module_counts,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.membership_active and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
+
+@never_cache
+@require_POST
+def ngo_workspace_action(request):
+    from decimal import Decimal, InvalidOperation
+    from django.conf import settings
+    from django.urls import reverse
+    if settings.CAREGRID_SHARED_CORE or not request.user.is_authenticated:
+        return HttpResponseForbidden()
+    kind=request.POST.get("kind","")
+    if kind not in MODULES:
+        return HttpResponseForbidden()
+    with transaction.atomic():
+        link=NgoAdministrator.objects.filter(user=request.user).first()
+        if not link or not request.user.is_active or request.user.is_staff or request.user.is_superuser:
+            return HttpResponseForbidden()
+        app=Application.objects.select_for_update().get(pk=link.ngo_id)
+        if not NgoAdministrator.objects.filter(ngo=app,user=request.user).exists() or not app.membership_active or app.membership_plan!="annual" or request.session.get("cg_membership_version",0)!=app.membership_access_version:
+            return HttpResponseForbidden()
+        action=request.POST.get("action","")
+        try:
+            if action in ("create","edit"):
+                title=request.POST.get("title","").strip()
+                details=request.POST.get("details","").strip()
+                if not title or len(title)>200 or len(details)>1000:
+                    raise ValidationError("Enter a title (1–200 characters) and details (up to 1000 characters).")
+                amount=None
+                if kind=="funds":
+                    try:
+                        amount=Decimal(request.POST.get("amount",""))
+                        if not amount.is_finite() or amount<0 or amount>Decimal("9999999999.99") or amount.as_tuple().exponent < -2:
+                            raise InvalidOperation()
+                    except (InvalidOperation,ValueError):
+                        raise ValidationError("Enter a valid non-negative PKR amount with up to two decimal places.")
+                if action=="create":
+                    record=NgoWorkspaceRecord.objects.create(ngo=app,kind=kind,title=title,details=details,amount=amount)
+                else:
+                    record=get_object_or_404(NgoWorkspaceRecord.objects.select_for_update(),pk=request.POST.get("record_id"),ngo=app,kind=kind)
+                    record.title=title
+                    record.details=details
+                    record.amount=amount
+                    record.save()
+            elif action in ("complete","archive","reopen"):
+                record=get_object_or_404(NgoWorkspaceRecord.objects.select_for_update(),pk=request.POST.get("record_id"),ngo=app,kind=kind)
+                record.state={"complete":"completed","archive":"archived","reopen":"open"}[action]
+                record.save(update_fields=["state","updated_at"])
+            else:
+                raise ValidationError("Unknown record action.")
+            NgoActivity.objects.create(ngo=app,actor=request.user,action=kind+"_"+action,beneficiary_reference=str(record.pk))
+            messages.success(request,"Record saved.")
+        except ValidationError as exc:
+            messages.error(request," ".join(exc.messages))
+    return redirect(reverse("registration_account")+"?section="+kind)
 
 @never_cache
 @require_POST
@@ -209,6 +267,21 @@ def create_ngo_admin(request,pk):
     try:
         provision_ngo_admin(pk,request.user,request.POST.get("email",""),request.POST.get("password",""),request.POST.get("confirm_password",""))
         messages.success(request,"NGO administrator created. Sign in with the assigned credentials.")
+    except PermissionError:
+        return HttpResponseForbidden()
+    except ValidationError as exc:
+        messages.error(request," ".join(exc.messages))
+    return redirect("registration_reviews")
+
+@never_cache
+@require_POST
+def manage_ngo_admin(request,pk):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    get_object_or_404(Application,pk=pk,role="ngo",status="approved")
+    try:
+        update_ngo_admin(pk,request.user,request.POST.get("action",""),request.POST.get("email",""),request.POST.get("password",""),request.POST.get("confirm_password",""))
+        messages.success(request,"NGO administrator updated. Existing sign-in sessions have been revoked.")
     except PermissionError:
         return HttpResponseForbidden()
     except ValidationError as exc:
