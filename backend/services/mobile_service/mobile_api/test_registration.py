@@ -577,7 +577,7 @@ class RegistrationTests(APITestCase):
             self.client.force_login(account)
             self.assertEqual(self.client.get(url,{"section":"providers"}).status_code,403)
             self.assertEqual(self.client.get(url,{"section":"assistant"}).status_code,403)
-            self.assertContains(self.client.get(url,{"section":"license"}),"5 beneficiary registrations")
+            self.assertContains(self.client.get(url,{"section":"license"}),"Full access has ended.")
 
     def test_tenant_photo_view_and_replacement(self):
         from io import BytesIO
