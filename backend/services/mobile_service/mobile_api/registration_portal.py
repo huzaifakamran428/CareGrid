@@ -14,19 +14,27 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS
+from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review
 from .portal import is_system_admin, mark_workspace
 
 def context():
-    return {"roles":Application.ROLES,"document_labels":LABELS}
+    return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{}}
 
-def membership_admin(user):
-    return user.is_authenticated and user.is_active and user.is_staff and not user.is_superuser and user.groups.filter(name="CareGrid Membership Admin").exists()
+def signup_errors(detail):
+    def flatten(value):
+        if isinstance(value, dict):
+            return [f"{key}: {item}" for key, child in value.items() for item in flatten(child)]
+        if isinstance(value, (list, tuple)):
+            return [item for child in value for item in flatten(child)]
+        return [str(value)]
+    return flatten(detail)
 
 def destination(user):
     if is_system_admin(user):
         return "user_management"
-    if membership_admin(user) or Application.objects.filter(user=user).exists():
+    if membership_admin(user):
+        return "registration_reviews"
+    if Application.objects.filter(user=user).exists():
         return "registration_account"
     return None
 
@@ -49,8 +57,9 @@ def gateway(request):
     cache.set(key,attempts+1,60)
     if action=="signup":
         ctx["signup"]=True
+        ctx["form_values"] = {key: request.POST.get(key, "") for key in ("role","full_name","email","phone","address","cnic")}
         if request.POST.get("password") != request.POST.get("confirm_password"):
-            messages.error(request,"Passwords do not match.")
+            ctx["errors"] = ["Passwords do not match."]
         else:
             try:
                 app=submit_application(request.POST,request.FILES)
@@ -58,7 +67,7 @@ def gateway(request):
                 ctx["signup"]=False
                 messages.success(request,"Application received. Sign in to track its review status.")
             except APIValidationError as exc:
-                ctx["errors"]=exc.detail
+                ctx["errors"]=signup_errors(exc.detail)
         return render(request,"registration/gateway.html",ctx)
     if action=="verify":
         raw=request.session.get("cg_registration_challenge")
@@ -128,32 +137,40 @@ def account(request):
 
 @never_cache
 def reviews(request):
-    if not is_system_admin(request.user):
-        return HttpResponseForbidden("System administrator access required.")
+    member = membership_admin(request.user)
+    if not (member or is_system_admin(request.user)):
+        return HttpResponseForbidden("Administrator access required.")
     # Never load the document binary payloads into the review list.
-    apps=Application.objects.select_related("user","reviewed_by").prefetch_related(
+    apps=Application.objects.filter(role="ngo") if member else Application.objects.exclude(role="ngo")
+    apps=apps.select_related("user","reviewed_by").prefetch_related(
         __import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at")[:100]
-    return render(request,"registration/reviews.html",{"applications":apps,"mobile_backend_connected":True})
+    return render(request,"registration/reviews.html",{"applications":apps,"mobile_backend_connected":True,"membership":member})
 
 @never_cache
 @require_POST
 def review(request,pk):
-    if not is_system_admin(request.user):
+    if not (is_system_admin(request.user) or membership_admin(request.user)):
         return HttpResponseForbidden()
-    get_object_or_404(Application,pk=pk)
+    app = get_object_or_404(Application,pk=pk)
+    if not can_review(request.user, app.role):
+        return HttpResponseForbidden()
     try:
         decide(pk,request.user,request.POST.get("decision",""),request.POST.get("reason",""),
                request.POST.get("ngo_name",""),request.POST.get("ngo_reference",""))
         messages.success(request,"Application decision saved.")
+    except PermissionError:
+        return HttpResponseForbidden()
     except ValidationError as exc:
         messages.error(request," ".join(exc.messages))
     return redirect("registration_reviews")
 
 @never_cache
 def document(request,pk):
-    if not is_system_admin(request.user):
+    if not (is_system_admin(request.user) or membership_admin(request.user)):
         return HttpResponseForbidden()
-    doc=get_object_or_404(Document,pk=pk)
+    doc=get_object_or_404(Document.objects.select_related("application"),pk=pk)
+    if not can_review(request.user, doc.application.role):
+        return HttpResponseForbidden()
     response=HttpResponse(bytes(doc.content),content_type="application/octet-stream")
     response["Content-Disposition"]='attachment; filename="'+doc.filename+'"'
     response["X-Content-Type-Options"]="nosniff"

@@ -61,6 +61,14 @@ class RegistrationApplication(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    membership_started_on = models.DateField(null=True, blank=True)
+    membership_expires_on = models.DateField(null=True, blank=True)
+
+    @property
+    def membership_active(self):
+        from django.utils import timezone
+        return self.role == "ngo" and self.status == "approved" and self.membership_expires_on is not None and timezone.localdate() < self.membership_expires_on
+
 
 class RegistrationDocument(models.Model):
     application = models.ForeignKey(RegistrationApplication, on_delete=models.CASCADE, related_name="documents")

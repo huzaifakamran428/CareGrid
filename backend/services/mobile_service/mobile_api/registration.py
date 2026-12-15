@@ -1,5 +1,5 @@
 """Shared registration and approval. Local development only until deployment hardening."""
-from pathlib import PurePath
+from calendar import monthrange
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -92,15 +92,27 @@ def submit_application(data, uploads):
         raise serializers.ValidationError({"email":"Account unavailable. Sign in or contact support."})
     return app
 
+def membership_admin(user):
+    return user.is_authenticated and user.is_active and user.is_staff and not user.is_superuser and user.groups.filter(name="CareGrid Membership Admin").exists()
+
+def can_review(user, role):
+    if role == "ngo":
+        return membership_admin(user)
+    return user.is_authenticated and user.is_active and user.is_staff and user.is_superuser
+
+def add_months(day, months):
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return day.replace(year=year, month=month+1, day=min(day.day, monthrange(year, month+1)[1]))
+
 def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
     if settings.CAREGRID_SHARED_CORE:
         raise ValidationError("Central approval must be performed by the authoritative service.")
-    if not reviewer.is_active or not reviewer.is_superuser or not reviewer.is_staff:
-        raise PermissionError("System administrator required.")
     if action not in ("approve","reject") or (action=="reject" and not reason.strip()):
         raise ValidationError("Select approval or provide a rejection reason.")
     with transaction.atomic():
         app = Application.objects.select_for_update().select_related("user").get(pk=app_id)
+        if not can_review(reviewer, app.role):
+            raise PermissionError("Reviewer is not authorized for this application.")
         if app.status != "pending":
             raise ValidationError("This application has already been reviewed.")
         if app.user.is_staff or app.user.is_superuser or not app.user.is_active:
@@ -115,7 +127,12 @@ def decide(app_id, reviewer, action, reason="", ngo_name="", ngo_reference=""):
         app.reviewed_by = reviewer
         app.reviewed_at = timezone.now()
         app.decision_reason = reason.strip()[:500]
-        app.save(update_fields=["status","reviewed_by","reviewed_at","decision_reason"])
+        fields = ["status","reviewed_by","reviewed_at","decision_reason"]
+        if action == "approve" and app.role == "ngo":
+            app.membership_started_on = timezone.localdate()
+            app.membership_expires_on = add_months(app.membership_started_on, 1)
+            fields += ["membership_started_on", "membership_expires_on"]
+        app.save(update_fields=fields)
     return app
 
 class Signup(APIView):

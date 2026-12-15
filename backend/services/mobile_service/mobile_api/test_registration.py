@@ -97,3 +97,46 @@ class RegistrationTests(APITestCase):
         self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
         self.assertContains(self.client.get(reverse("registration_account")),"Pending")
         self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
+
+    def test_ngo_review_is_membership_only_and_starts_trial(self):
+        from django.contrib.auth.models import Group
+        from django.utils import timezone
+        from .registration import add_months
+        member=get_user_model().objects.create_user("membership@example.test",password="Test-membership-password-49!",is_staff=True)
+        member.groups.add(Group.objects.create(name="CareGrid Membership Admin"))
+        app=self.apply("ngo")
+        doc=app.documents.first()
+        self.client.force_login(self.admin)
+        self.assertNotContains(self.client.get(reverse("registration_reviews")),str(app.pk))
+        self.assertEqual(self.client.get(reverse("registration_document",args=[doc.pk])).status_code,403)
+        self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"}).status_code,403)
+        self.client.force_login(member)
+        self.assertContains(self.client.get(reverse("registration_reviews")),str(app.pk))
+        self.assertEqual(self.client.get(reverse("registration_document",args=[doc.pk])).status_code,200)
+        self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"approve"})
+        app.refresh_from_db()
+        self.assertEqual(app.status,"approved")
+        self.assertEqual(app.membership_started_on,timezone.localdate())
+        self.assertEqual(app.membership_expires_on,add_months(timezone.localdate(),1))
+        self.assertTrue(app.membership_active)
+        self.assertEqual(app.reviewed_by,member)
+
+    def test_membership_cannot_review_beneficiary(self):
+        from django.contrib.auth.models import Group
+        member=get_user_model().objects.create_user("membership@example.test",password="Test-membership-password-49!",is_staff=True)
+        member.groups.add(Group.objects.create(name="CareGrid Membership Admin"))
+        app=self.apply()
+        self.client.force_login(member)
+        self.assertNotContains(self.client.get(reverse("registration_reviews")),str(app.pk))
+        self.assertEqual(self.client.get(reverse("registration_document",args=[app.documents.first().pk])).status_code,403)
+        self.assertEqual(self.client.post(reverse("registration_review",args=[app.pk]),{"decision":"reject","reason":"test"}).status_code,403)
+
+    def test_signup_validation_preserves_fields_without_echoing_password(self):
+        data=self.payload("ngo")
+        data.update(action="signup",confirm_password="different")
+        response=self.client.post(reverse("web_login"),data,format="multipart")
+        self.assertContains(response,"Passwords do not match.")
+        self.assertContains(response,'value="Fictional Applicant"')
+        self.assertContains(response,'value="ngo" selected')
+        self.assertNotContains(response,data["password"])
+        self.assertFalse(Application.objects.exists())
