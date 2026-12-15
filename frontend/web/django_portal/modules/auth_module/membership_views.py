@@ -1,3 +1,4 @@
+from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
@@ -43,14 +44,14 @@ def register(request):
             documents.append((category, PurePath(upload.name).name[:255], data))
         with transaction.atomic():
             membership = DemoNgoMembership.objects.create(name=name, email=email, password_hash=make_password(password),
-                plan="Trial", expires_on=add_months(timezone.localdate(), 1))
+                plan="Trial", expires_on=timezone.localdate() + timedelta(days=5))
             DemoNgoDocument.objects.bulk_create([DemoNgoDocument(membership=membership, category=category, filename=filename, content=data) for category, filename, data in documents])
     except ValidationError as error:
         messages.error(request, " ".join(error.messages))
     except IntegrityError:
         messages.error(request, "Enter a unique demo email.")
     else:
-        messages.success(request, "NGO registered. Its one-month trial and assigned login are active.")
+        messages.success(request, "NGO registered. Its five-day trial and assigned login are active.")
     return redirect("membership_dashboard")
 
 @require_POST

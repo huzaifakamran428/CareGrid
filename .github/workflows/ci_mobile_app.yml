@@ -96,7 +96,7 @@ jobs:
           CAREGRID_INTEGRATED_ADMIN: '1'
         run: |
           python manage.py check
-          python manage.py test mobile_api.test_registration.RegistrationTests.test_independent_browser_sessions -v 2
+          python manage.py test mobile_api.test_registration.RegistrationTests.test_independent_browser_sessions mobile_api.test_registration.RegistrationTests.test_real_upload_pending_and_approval mobile_api.test_registration.RegistrationTests.test_beneficiary_corrections_and_issuer_prefix -v 2
       - name: Exercise OTP, live core profile and card, isolation and session revocation
         working-directory: backend/services/mobile_service
         run: python manage.py shell -c "exec(open('../../database/tests/mobile_shared_core_ci.py').read())"
