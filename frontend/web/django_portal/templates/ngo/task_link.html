@@ -1,0 +1,11 @@
+{% if unlocked or application.full_access %}
+  <a class="cg-live-nav-link" href="{% url 'registration_account' %}?section={{ key }}"{% if section == key %} aria-current="page"{% endif %}>
+    <i class="bi bi-{{ icon }}" aria-hidden="true"></i>
+    <span>{{ label }}</span><span class="cg-active-dot"></span>
+  </a>
+{% else %}
+  <div class="cg-live-nav-disabled" aria-disabled="true">
+    <i class="bi bi-{{ icon }}" aria-hidden="true"></i>
+    <span>{{ label }}<small>Upgrade required</small></span><i class="bi bi-lock" aria-hidden="true"></i>
+  </div>
+{% endif %}

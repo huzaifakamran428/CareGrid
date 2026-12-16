@@ -76,7 +76,7 @@ existing fixture accounts.
 
 | Role | Email |
 |---|---|
-| NGO owner (read-only service oversight) | ngo@fullstack.caregrid.test |
+| NGO owner (provider applications and oversight) | ngo@fullstack.caregrid.test |
 | NGO administrator | ngo-admin@fullstack.caregrid.test |
 | Beneficiary | beneficiary@fullstack.caregrid.test |
 | Restaurant | restaurant@fullstack.caregrid.test |
@@ -114,8 +114,11 @@ python manage.py runserver 127.0.0.1:8001
 standalone legacy/demo web server for this testing. Sign in with a role from
 the table. Complete email OTP using the code printed in Terminal 1; the
 local admin superuser uses its established password sign-in. Open the
-Live service workspace. The NGO and Membership Admin original live dashboards
-are also available. System Admin lands on the live oversight workspace;
+Live service workspace for pharmacy and laboratory tasks. NGO members stay
+on the NGO dashboard. Open **Service providers** → **Add service provider**,
+choose Restaurant, Pharmacy or Laboratory, then submit the requested fictional
+documents. Only the assigned NGO Admin can review the pending application in
+**Registration requests**. Sponsors have a separate directory. System Admin lands on the live oversight workspace;
 Django administration is linked separately.
 
 Terminal 2 (new terminal opened at the CareGrid root):

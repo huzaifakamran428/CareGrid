@@ -1,0 +1,42 @@
+{% if section == "providers" %}
+  <nav class="cg-partner-type mb-3" aria-label="Provider type">
+    {% for key, label in provider_types.items %}
+      <a href="{% url 'registration_account' %}?section=providers&amp;add={{ key }}"{% if key == form_role %} aria-current="page"{% endif %}>
+        <i class="bi {% if key == 'restaurant' %}bi-shop{% elif key == 'lab' %}bi-eyedropper{% else %}bi-capsule{% endif %} me-2" aria-hidden="true"></i>{{ label }}
+      </a>
+    {% endfor %}
+  </nav>
+{% endif %}
+<form action="{% url 'ngo_register_partner' %}" method="post" enctype="multipart/form-data" class="cg-card p-4">
+  {% csrf_token %}
+  <input type="hidden" name="role" value="{{ form_role }}">
+  <h2 class="h5 fw-bold">{% if form_role == "lab" %}Laboratory{% else %}{{ form_role|title }}{% endif %} application</h2>
+  <p class="text-muted small">Submit to {{ application.full_name }} for NGO Admin review. Use fictional details and documents only.</p>
+  {% if errors %}<p class="alert alert-warning">Correct the fields above, re-enter both passwords and choose the files again.</p>{% endif %}
+  <div class="row g-3">
+    {% for field in partner_fields %}
+      {% if field.name == "identity" %}
+        <div class="col-12 border-top mt-4 pt-3">
+          <h3 class="h6 fw-bold">Supporting documents</h3>
+          <p class="small text-muted mb-0">One PDF, JPEG or PNG per field, up to 5 MB per file.</p>
+        </div>
+      {% endif %}
+      <div class="col-12 col-md-6">
+        <label class="cg-label" for="partner-{{ field.name }}">{{ field.label }}</label>
+        <input class="form-control form-control-cg" name="{{ field.name }}" id="partner-{{ field.name }}"
+          type="{% if field.name == 'phone' %}tel{% else %}{{ field.kind }}{% endif %}" required
+          {% if field.kind == "file" %}accept=".pdf,.jpg,.jpeg,.png"
+          {% elif field.kind == "password" %}autocomplete="new-password" minlength="10" maxlength="128"
+          {% elif field.name == "full_name" %}minlength="3" maxlength="200" value="{{ form_values.full_name }}"
+          {% elif field.name == "email" %}maxlength="150" value="{{ form_values.email }}"
+          {% elif field.name == "phone" %}minlength="7" maxlength="32" value="{{ form_values.phone }}"
+          {% elif field.name == "address" %}maxlength="500" value="{{ form_values.address }}"{% endif %}>
+        {% if field.name == "password" %}<small class="text-muted">Use at least 10 characters.</small>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-3 mt-4">
+    <button class="btn btn-cg-primary" type="submit">Submit for review</button>
+    <a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section={{ section }}">Cancel</a>
+  </div>
+</form>

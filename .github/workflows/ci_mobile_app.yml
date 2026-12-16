@@ -101,6 +101,15 @@ jobs:
             mobile_api.test_registration.RegistrationTests.test_real_upload_pending_and_approval \
             mobile_api.test_registration.RegistrationTests.test_beneficiary_corrections_and_issuer_prefix \
             mobile_api.test_workflows mobile_api.test_support -v 2
+      - name: Check NGO navigation and partner submission in Chrome
+        working-directory: backend/services/mobile_service
+        env:
+          CAREGRID_PORTAL_POSTGRES: '1'
+          CAREGRID_INTEGRATED_ADMIN: '1'
+          CAREGRID_BROWSER_TESTS: '1'
+        run: |
+          python -m pip install playwright==1.56.0
+          python manage.py test mobile_api.test_ngo_browser -v 2
       - name: Exercise OTP, live core profile and card, isolation and session revocation
         working-directory: backend/services/mobile_service
         run: python manage.py shell -c "exec(open('../../database/tests/mobile_shared_core_ci.py').read())"

@@ -1,0 +1,15 @@
+<div id="live-panel" data-live-module="{{ live_module|default:'' }}">
+  <div id="live-error" class="alert alert-danger" role="alert" hidden></div>
+  <div class="cg-card p-4 mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <h2 id="live-title" class="h5 fw-bold mb-0">{{ task_title|default:"Select a service" }}</h2>
+      <button class="btn btn-cg-outline btn-sm" id="live-refresh" type="button">
+        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh
+      </button>
+    </div>
+    <p id="live-description" class="text-muted mt-2 mb-0" hidden></p>
+    <div id="live-forms"></div>
+  </div>
+  <div id="live-list" class="d-grid gap-3" aria-live="polite"></div>
+  <noscript>Enable JavaScript to load this service.</noscript>
+</div>

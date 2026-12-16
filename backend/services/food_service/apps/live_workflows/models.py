@@ -1,16 +1,11 @@
-import uuid
-from django.conf import settings
 from django.db import models
 
-def user(related_name='+'):
-    return models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=related_name)
+from mobile_api.workflow_fields import tenant_field, user_field
 
-def tenant():
-    return models.ForeignKey('mobile_api.RegistrationApplication', on_delete=models.PROTECT, related_name='+')
 
 class FoodListing(models.Model):
-    restaurant = user()
-    ngo = tenant()
+    restaurant = user_field()
+    ngo = tenant_field()
     title = models.CharField(max_length=160)
     quantity = models.PositiveIntegerField()
     unit = models.CharField(max_length=30)
@@ -21,15 +16,15 @@ class FoodListing(models.Model):
 
 class CollectionRequest(models.Model):
     listing = models.OneToOneField(FoodListing, on_delete=models.PROTECT, related_name='collection')
-    requester = user()
-    ngo = tenant()
+    requester = user_field()
+    ngo = tenant_field()
     status = models.CharField(max_length=20, default='requested')
     note = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 class FoodAllocation(models.Model):
     listing = models.ForeignKey(FoodListing, on_delete=models.PROTECT, related_name='allocations')
-    beneficiary = user()
+    beneficiary = user_field()
     quantity = models.PositiveIntegerField()
-    assigned_by = user()
+    assigned_by = user_field()
     created_at = models.DateTimeField(auto_now_add=True)

@@ -11,7 +11,7 @@ Original design assets, paths and standalone services have been retained.
 | Registration / authentication | Existing password hashing, email OTP, application status, role enforcement | Web; beneficiary, restaurant, sponsor mobile |
 | Membership onboarding | Existing registration, documents, approvals, credential provisioning and membership restrictions | Membership Admin web |
 | NGO record management | Existing beneficiary register/edit/search (extended to CNIC), Digital ID issuance/block/reactivate, account restrictions, participant and document review | NGO web |
-| Participants | Added role-specific registration forms with private document upload, pending status, approve/reject | NGO web |
+| Participants | NGO owners and admins can submit provider applications. NGO Admins can add sponsors and review applications. Each directory is separate. | NGO web |
 | System administration | Added account oversight, annual license activation/renewal, food oversight, audit and complaint resolution | Web |
 | Food | Listings, collection request/approval/rejection, collection, assignment of portions to eligible individuals, distribution, beneficiary allocation history | Restaurant and beneficiary mobile, NGO and System Admin web |
 | Laboratory | Slots and availability, booking, approval/rejection/cancellation, private result upload/download | Beneficiary mobile, laboratory web |

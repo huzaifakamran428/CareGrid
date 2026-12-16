@@ -1,16 +1,11 @@
-import uuid
-from django.conf import settings
 from django.db import models
 
-def user(related_name='+'):
-    return models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=related_name)
+from mobile_api.workflow_fields import tenant_field, user_field
 
-def tenant():
-    return models.ForeignKey('mobile_api.RegistrationApplication', on_delete=models.PROTECT, related_name='+')
 
 class LabTest(models.Model):
-    lab = user()
-    ngo = tenant()
+    lab = user_field()
+    ngo = tenant_field()
     name = models.CharField(max_length=160)
     instructions = models.CharField(max_length=500, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2)
@@ -21,8 +16,8 @@ class LabTest(models.Model):
 
 class Booking(models.Model):
     test = models.ForeignKey(LabTest, on_delete=models.PROTECT, related_name='bookings')
-    beneficiary = user()
-    ngo = tenant()
+    beneficiary = user_field()
+    ngo = tenant_field()
     price = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=20, default='requested')
     report = models.BinaryField(null=True, editable=False)

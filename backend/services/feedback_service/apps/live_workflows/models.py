@@ -1,23 +1,18 @@
-import uuid
-from django.conf import settings
 from django.db import models
 
-def user(related_name='+'):
-    return models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=related_name)
+from mobile_api.workflow_fields import tenant_field, user_field
 
-def tenant():
-    return models.ForeignKey('mobile_api.RegistrationApplication', on_delete=models.PROTECT, related_name='+')
 
 class ServiceRating(models.Model):
-    beneficiary = user("ratings_sent")
-    provider = user("ratings_received")
-    ngo = tenant()
+    beneficiary = user_field("ratings_sent")
+    provider = user_field("ratings_received")
+    ngo = tenant_field()
     rating = models.PositiveSmallIntegerField()
     comment = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 class AssistantMessage(models.Model):
-    user = user()
+    user = user_field()
     question = models.CharField(max_length=500)
     answer = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)

@@ -19,6 +19,7 @@ function answer(q){q=q.toLowerCase();if(/password|otp|cnic|secret|\d{5,}/.test(q
 if(/license|renew|trial|membership/.test(q))return membership?'Open License registry to activate or renew an annual license. New approved NGOs receive a one-month trial with full access for five days and up to five beneficiaries.':'Open My license to see the current plan and expiry. Contact Membership Admin for renewal.';
 if(membership&&/admin|register|ngo/.test(q))return 'Use Register NGO or review an NGO application, then open its license registry entry to create or manage its assigned administrator.';
 if(/digital|card/.test(q))return admin?'Open Digital ID cards to view, issue or manage cards for your NGO.':'Open Digital ID cards and choose View. Your assigned NGO Admin manages issuance and status.';
+if(!membership&&/provider|pharmacy|lab|restaurant/.test(q))return 'Open Service providers, choose Add service provider and select the type. Submit the documents for review under Registration requests.';
 if(/register|application|beneficiary/.test(q))return 'Choose your NGO during online signup. The assigned NGO Admin reviews requests. Walk-in registration is available from Beneficiary registration.';
 if(/sponsor|provider|pharmacy|lab|restaurant/.test(q))return 'Online participants select their NGO before submitting documents. Review and approval are limited to the assigned NGO Admin.';
 return 'I can help with registration, Digital IDs and licenses. For other questions, contact your NGO or Membership Admin.';}

@@ -78,7 +78,6 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
         # form destinations, prevent submitting data, and remove CSRF tokens.
         html = re.sub(r'<input[^>]+name=["\x27]csrfmiddlewaretoken["\x27][^>]*>', '', html)
         html = re.sub(r'(<form\b[^>]*?)\saction=["\x27][^"\x27]*["\x27]', r'\1 action="#"', html, flags=re.I)
-        html = html.replace("Local FYP demonstration · fictional data", "CareGrid · Demo workspace")
         # A browser session is a navigation convenience, never authorization.
         guard = '<script>try{if(sessionStorage.getItem("caregrid.pages.role")!==' + json.dumps(role) + '){location.replace(' + json.dumps(BASE) + ');}}catch(e){location.replace(' + json.dumps(BASE) + ');}</script>'
         html = html.replace("</head>", guard + "</head>", 1)
