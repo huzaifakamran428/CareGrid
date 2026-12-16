@@ -37,6 +37,23 @@ void main() {
     api.close();
   });
 
+  test('signup preserves the server decision for sponsor registration', () async {
+    for (final status in ['approved', 'pending']) {
+      final api = MobileApi(
+        baseUrl: 'https://example.test/api/mobile/v1',
+        client: MockClient((request) async {
+          expect(request.url.path, '/api/mobile/v1/auth/signup/');
+          return http.Response(jsonEncode({'reference': 'sample-ref', 'status': status}), 201);
+        }),
+      );
+      final result = await api.signup({'role': 'sponsor'}, {});
+      expect(result.reference, 'sample-ref');
+      expect(result.approved, status == 'approved');
+      expect(api.signedIn, isFalse);
+      api.close();
+    }
+  });
+
   test('unauthorized roles are rejected', () async {
     final api = MobileApi(baseUrl: 'https://example.test/api/mobile/v1', client: MockClient((_) async =>
       http.Response('{"role":"ngo","token":"token"}',200)));

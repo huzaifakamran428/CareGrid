@@ -124,6 +124,20 @@ def submit_application(data, uploads):
         raise serializers.ValidationError({"email":"Account unavailable. Sign in or contact support."})
     return app
 
+@transaction.atomic
+def submit_self_registration(data, uploads):
+    """Only the public web and mobile forms use this entry point."""
+    app = submit_application(data, uploads)
+    if app.role == "sponsor":
+        # Self-registration has no human reviewer. Keep the validated NGO link.
+        app.status = "approved"
+        app.save(update_fields=["status"])
+        NgoActivity.objects.create(
+            ngo=app.requested_ngo, actor=app.user,
+            action="sponsor_self_registered", beneficiary_reference=str(app.pk),
+        )
+    return app
+
 def membership_admin(user):
     return user.is_authenticated and user.is_active and user.is_staff and not user.is_superuser and user.groups.filter(name="CareGrid Membership Admin").exists()
 
@@ -399,5 +413,5 @@ class Signup(APIView):
     def post(self,request):
         if not settings.CAREGRID_INTEGRATED_ADMIN:
             return Response({"detail":"Registration is not enabled for this deployment."},status=503)
-        app = submit_application(request.data,request.FILES)
+        app = submit_self_registration(request.data, request.FILES)
         return Response({"reference":str(app.pk),"status":app.status},status=201)

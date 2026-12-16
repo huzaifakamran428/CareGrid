@@ -118,7 +118,17 @@ Live service workspace for pharmacy and laboratory tasks. NGO members stay
 on the NGO dashboard. Open **Service providers** → **Add service provider**,
 choose Restaurant, Pharmacy or Laboratory, then submit the requested fictional
 documents. Only the assigned NGO Admin can review the pending application in
-**Registration requests**. Sponsors have a separate directory. System Admin lands on the live oversight workspace;
+**Registration requests**. Open **Sponsors → Add sponsor** as the NGO owner to request approval. The
+assigned NGO Admin can review the request under **Registration requests**.
+An NGO Admin adding a sponsor directly, or a sponsor registering through the
+public web or mobile form, completes registration immediately. Sign-in still
+requires email verification.
+
+**Sponsors** has Registered, Pending and Rejected tabs. Earlier pending
+requests still need review. Names in **Internal sponsor notes** are notes
+only. Use **Add sponsor** with the required details to register an account.
+Make sure you are viewing the NGO selected during sign-up in the same
+portal database. System Admin lands on the live oversight workspace;
 Django administration is linked separately.
 
 Terminal 2 (new terminal opened at the CareGrid root):
