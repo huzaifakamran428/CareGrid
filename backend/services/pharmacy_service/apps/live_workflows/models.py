@@ -1,17 +1,12 @@
-import uuid
-from django.conf import settings
 from django.db import models
 
-def user(related_name='+'):
-    return models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=related_name)
+from mobile_api.workflow_fields import tenant_field, user_field
 
-def tenant():
-    return models.ForeignKey('mobile_api.RegistrationApplication', on_delete=models.PROTECT, related_name='+')
 
 class Prescription(models.Model):
-    beneficiary = user("prescriptions_sent")
-    pharmacy = user("prescriptions_received")
-    ngo = tenant()
+    beneficiary = user_field("prescriptions_sent")
+    pharmacy = user_field("prescriptions_received")
+    ngo = tenant_field()
     note = models.CharField(max_length=500, blank=True)
     document = models.BinaryField(editable=False)
     document_type = models.CharField(max_length=40)

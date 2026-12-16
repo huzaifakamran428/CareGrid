@@ -1,16 +1,13 @@
 import uuid
-from django.conf import settings
+
 from django.db import models
 
-def user(related_name='+'):
-    return models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=related_name)
+from mobile_api.workflow_fields import tenant_field, user_field
 
-def tenant():
-    return models.ForeignKey('mobile_api.RegistrationApplication', on_delete=models.PROTECT, related_name='+')
 
 class Donation(models.Model):
-    sponsor = user()
-    ngo = tenant()
+    sponsor = user_field()
+    ngo = tenant_field()
     category = models.CharField(max_length=60)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     note = models.CharField(max_length=500, blank=True)
