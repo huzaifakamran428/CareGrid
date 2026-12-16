@@ -102,8 +102,8 @@ class WorkflowTests(TestCase):
         self.client.force_authenticate(None)
         self.client.force_login(self.manager)
         r=self.client.get('/workflows/')
-        self.assertEqual(r.status_code,200)
-        self.assertContains(r,'Food redistribution')
+        self.assertRedirects(r, '/account/?section=overview')
+        self.assertRedirects(self.client.get('/workflows/?module=food'), '/account/?section=food')
         self.assertEqual(self.client.get('/api/mobile/v1/workflows/food/').status_code,200)
 
     def test_participant_registration_and_review(self):
@@ -169,3 +169,84 @@ class WorkflowTests(TestCase):
         self.assertEqual(client.get('/api/mobile/v1/workflows/').status_code,200)
         self.ngo.membership_restriction='suspended';self.ngo.save()
         self.assertEqual(client.get('/api/mobile/v1/workflows/').status_code,401)
+
+    def test_ngo_section_links_and_partner_isolation(self):
+        self.make_user("pharmacy", self.other, suffix="-external")
+        App.objects.filter(user__username="pharmacy-external").update(full_name="Outside Pharmacy")
+        App.objects.filter(user=self.pharmacy).update(full_name="My Pharmacy")
+        App.objects.filter(user=self.sponsor).update(full_name="My Sponsor")
+        tasks = {"providers": None, "sponsors": None, "food": "food", "notifications": "notifications",
+                 "funds": "donations", "reports": None, "activity": "audit",
+                 "feedback": "feedback", "assistant": "assistant"}
+        for user in (self.ngo.user, self.manager):
+            self.client.force_login(user)
+            for section, module in tasks.items():
+                with self.subTest(user=user.username, section=section):
+                    page = self.client.get("/account/", {"section": section})
+                    self.assertContains(page, 'id="live-ngo-nav"', count=1)
+                    self.assertContains(page, f'href="/account/?section={section}" aria-current="page"', count=1)
+                    self.assertNotContains(page, 'id="live-nav"')
+                    self.assertNotContains(page, 'href="/workflows/')
+                    self.assertNotContains(page, 'Outside Pharmacy')
+                    if module:
+                        self.assertContains(page, f'data-live-module="{module}"', count=1)
+                    else:
+                        self.assertNotContains(page, 'id="live-panel"')
+                    if section == "providers":
+                        self.assertContains(page, "My Pharmacy")
+                        self.assertNotContains(page, "My Sponsor")
+                        self.assertContains(page, "Add service provider")
+                    if section == "sponsors":
+                        self.assertContains(page, "My Sponsor")
+                        self.assertNotContains(page, "My Pharmacy")
+                        self.assertEqual(b"Add sponsor" in page.content, user == self.manager)
+                    if section == "reports":
+                        self.assertEqual(page.context["partner_counts"], {"providers": 3, "sponsors": 1})
+        for module, section in (("participants","providers"), ("donations","funds"), ("audit","activity")):
+            self.assertRedirects(self.client.get("/workflows/", {"module":module}), "/account/?section="+section)
+
+    def test_ngo_provider_form_and_review(self):
+        self.client.force_login(self.ngo.user)
+        url = "/ngo/partners/register/"
+        for role in ("restaurant","lab","pharmacy"):
+            form = self.client.get("/account/", {"section":"providers", "add":role})
+            self.assertContains(form, 'enctype="multipart/form-data"', count=1)
+            self.assertContains(form, 'name="role" value="'+role+'"')
+            self.assertContains(form, 'name="identity"')
+            self.assertContains(form, 'name="registration"' if role=="restaurant" else 'name="license"')
+        payload = dict(role="pharmacy", full_name="New Partner", email="local@pharmacy.test",
+                       phone="03000000000", address="Fictional address", password="TestPartner123!xyz",
+                       confirm_password="TestPartner123!xyz", ngo_reference=str(self.other.pk))
+        for role in ("sponsor", "ngo", "beneficiary"):
+            self.assertEqual(self.client.post(url, {**payload, "role": role}).status_code, 403)
+        bad = self.client.post(url, payload)
+        self.assertContains(bad, "New Partner", status_code=400)
+        self.assertNotContains(bad, payload["password"], status_code=400)
+        self.assertContains(bad, 'name="license"', status_code=400)
+        self.assertFalse(self.U.objects.filter(email=payload["email"]).exists())
+        for key in ("identity","license"):
+            payload[key] = SimpleUploadedFile(key+".pdf", b"%PDF-1.4 synthetic")
+        self.assertRedirects(self.client.post(url, payload, format="multipart"), "/account/?section=providers")
+        app = App.objects.get(user__email=payload["email"])
+        self.assertEqual(app.requested_ngo_id, self.ngo.pk)
+        self.assertEqual(app.status, "pending")
+        self.assertEqual(self.client.get("/account/?section=applications").status_code,403)
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get("/account/?section=providers"), "#request-"+str(app.pk))
+        self.assertContains(self.client.get("/account/?section=applications"), 'id="request-'+str(app.pk)+'"')
+        self.assertEqual(self.client.post(f"/applications/{app.pk}/decision/", {"decision":"approve"}).status_code,302)
+        self.assertContains(self.client.get("/account/?section=providers"), "New Partner")
+        self.assertEqual(self.client.get("/account/").context["partner_counts"]["providers"], 4)
+
+    def test_partner_access_requires_current_membership(self):
+        self.client.force_login(self.ngo.user)
+        target = "/ngo/partners/register/"
+        self.ngo.membership_access_version += 1
+        self.ngo.save()
+        self.assertEqual(self.client.post(target, {"role":"lab"}).status_code, 403)
+        self.ngo.membership_access_version = 0
+        self.ngo.membership_restriction = "suspended"
+        self.ngo.save()
+        self.assertEqual(self.client.post(target, {"role":"lab"}).status_code, 403)
+        self.client.force_login(self.restaurant)
+        self.assertEqual(self.client.post(target, {"role":"restaurant"}).status_code, 403)

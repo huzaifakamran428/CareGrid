@@ -3,6 +3,7 @@
   const base = '/api/mobile/v1/workflows/';
   const byId = id => document.getElementById(id);
   const nav = byId('live-nav');
+  const fixedModule = byId('live-panel').dataset.liveModule;
   let current = '', serial = 0, busy = false;
   const error = message => { byId('live-error').textContent = message || ''; byId('live-error').hidden = !message; };
   const elem = (tag, text, cls) => { const x = document.createElement(tag); if (text != null) x.textContent = text; if (cls) x.className = cls; return x; };
@@ -15,8 +16,8 @@
     return data;
   }
   function makeForm(spec, id) {
-    const box = elem('form',null,'border rounded-3 p-3 mb-3');
-    box.append(elem('h3',spec.label,'h6 fw-bold'));
+    const box = elem('form',null,'border rounded-3 p-3 mt-3');
+    if (spec.fields.length && spec.label !== byId('live-title').textContent) box.append(elem('h3',spec.label,'h6 fw-bold'));
     const hidden = (name, value) => { const x=elem('input'); x.type='hidden';x.name=name;x.value=value;box.append(x); };
     hidden('action',spec.action); if (id != null) hidden('record_id',id);
     for (const f of spec.fields) {
@@ -52,14 +53,20 @@
     if(!module)return;
     current=module;
     const seq=++serial;error('');
-    for(const button of nav.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.module===module));
+    for(const button of nav?.querySelectorAll('button') || []) button.setAttribute('aria-pressed',String(button.dataset.module===module));
     byId('live-list').replaceChildren(elem('p','Loading records…'));
     byId('live-forms').replaceChildren();
     try {
       const result=await request(module+'/');
       if(seq!==serial)return;
-      byId('live-title').textContent=result.title;
-      byId('live-description').textContent=result.description;
+      const heading = byId('live-title');
+      heading.textContent = fixedModule ? ({
+        food: 'Food redistribution', notifications: 'Your inbox', donations: 'Donation pledges',
+        feedback: 'Provider ratings', audit: 'Recent activity', assistant: 'Ask a question'
+      }[module] || result.title) : result.title;
+      const description = byId('live-description');
+      description.textContent=result.description;
+      description.hidden=!result.description;
       byId('live-forms').replaceChildren(...result.forms.map(s=>makeForm(s)));
       const cards=result.records.map(r=>{
         const card=elem('section',null,'cg-card p-4');
@@ -71,11 +78,13 @@
         for(const action of r.actions) card.append(makeForm(action,r.id));
         return card;
       });
-      byId('live-list').replaceChildren(...(cards.length?cards:[elem('p','No records yet.','text-muted')]));
+      byId('live-list').replaceChildren(...(cards.length?cards:[elem('p','No records yet.','cg-card text-muted p-4 text-center')]));
     } catch(e) {if(seq===serial){error(e.message);byId('live-list').replaceChildren();}}
   }
-  nav.addEventListener('click',e=>{const b=e.target.closest('[data-module]');if(b&&!busy)load(b.dataset.module);});
+  nav?.addEventListener('click',e=>{const b=e.target.closest('[data-module]');if(b&&!busy)load(b.dataset.module);});
   byId('live-refresh').onclick=()=>{if(!busy)load(current);};
+  if (fixedModule) { load(fixedModule); return; }
+  if (!nav) return;
   const requested=new URLSearchParams(location.search).get('module');
   const first=[...nav.querySelectorAll('[data-module]')].find(b=>b.dataset.module===requested)||nav.querySelector('[data-module]');
   if(first)load(first.dataset.module);
