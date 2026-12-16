@@ -1,6 +1,5 @@
 # CareGrid — consolidated local development build
 
-Use this archive instead of increment 1. Preserve the existing folder structure.
 The integrated Django server hosts the actual web portal and JSON APIs; Flutter
 uses those same APIs. Both use PostgreSQL `caregrid_mobile_db`. Domain code for
 the new workflows lives in its existing service folders, not in the frontend.
@@ -15,11 +14,11 @@ See IMPLEMENTATION_STATUS.md for the exact coverage and outstanding work.
 
 ## 1. One-time setup (Windows, VS Code PowerShell)
 
-Extract the ZIP to a new directory. Keep your previous project and back up
+Use a current checkout. Back up
 `caregrid_mobile_db` in pgAdmin before continuing. Existing PostgreSQL
 databases and users do not need to be recreated. Stop the old Django server.
 
-Open the extracted **CareGrid** directory in VS Code, then:
+Open the **CareGrid** repository root in VS Code, then:
 
 ```powershell
 cd backend/services/mobile_service

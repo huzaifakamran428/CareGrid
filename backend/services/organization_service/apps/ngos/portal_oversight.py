@@ -22,4 +22,4 @@ def perform(ctx,action,pk,data,files):
     ngo.membership_expires_on=add_months(max(today,old or today),12); ngo.membership_plan='annual'
     ngo.save(update_fields=['membership_started_on','membership_expires_on','membership_plan'])
     MembershipExpiryChange.objects.create(application=ngo,changed_by=ctx.user,old_expiry=old,new_expiry=ngo.membership_expires_on,reason=reason)
-    audit(ctx,'ngo.annual_renewal',ngo)
+    audit(ctx, 'ngo.annual_renewal', ngo, target_ngo=ngo)

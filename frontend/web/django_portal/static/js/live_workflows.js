@@ -37,7 +37,10 @@
     box.addEventListener('submit',async e=>{
       e.preventDefault(); if(busy)return;
       const selected=current, data=new FormData(box);
-      for(const input of box.querySelectorAll('[data-kind=datetime]')) if(input.value) data.set(input.name,new Date(input.value).toISOString());
+      // Workflow date fields are labelled UTC. Preserve the entered time in every browser zone.
+      for(const input of box.querySelectorAll('[data-kind=datetime]')) {
+        if(input.value) data.set(input.name, input.value + 'Z');
+      }
       busy=true;submit.disabled=true;error('');
       try { await request(selected+'/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:data}); if(current===selected) await load(selected); }
       catch(e) { error(e.message); }

@@ -77,6 +77,11 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
       if (!mounted || generation != _generation) return;
       if (e.status == 401 || e.status == 403) {
         _generation++;
+        // A periodic refresh can revoke the session while a child page is visible.
+        final workspace = ModalRoute.of(context);
+        if (workspace != null && workspace.isActive && !workspace.isCurrent) {
+          Navigator.of(context).popUntil((route) => route == workspace);
+        }
         try { await _api.clear(); } catch (_) {}
       }
       if (mounted) setState(() { _profile = null; _card = null; _error = e.message; _tab = 0; });

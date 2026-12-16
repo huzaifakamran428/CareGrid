@@ -98,9 +98,12 @@ def future(data,key):
         raise ValidationError({key:'Choose a future date and time.'})
     return value
 
-def audit(ctx,action,obj):
+def audit(ctx, action, obj, *, target_ngo=None):
     from services.admin_service.apps.live_workflows.models import WorkflowAudit
-    WorkflowAudit.objects.create(actor=ctx.user,ngo=ctx.ngo,action=action,record=str(obj.pk))
+    WorkflowAudit.objects.create(
+        actor=ctx.user, ngo=target_ngo if target_ngo is not None else ctx.ngo,
+        action=action, record=str(obj.pk),
+    )
 
 def notice(user,text):
     from services.notification_service.apps.live_workflows.models import Notice

@@ -125,6 +125,11 @@ class WorkflowTests(TestCase):
         self.call(self.admin,'licenses','renew',self.ngo.pk,reason='Synthetic test')
         self.ngo.refresh_from_db()
         self.assertGreater(self.ngo.membership_expires_on,old)
+        event = WorkflowAudit.objects.get(action='ngo.annual_renewal')
+        self.assertEqual(event.ngo_id, self.ngo.pk)
+        self.assertEqual(event.actor_id, self.admin.pk)
+        self.assertEqual(self.call(self.manager, 'audit').data['records'][0]['id'], str(event.pk))
+        self.assertEqual(self.call(self.other.user, 'audit').data['records'], [])
 
     @override_settings(CAREGRID_PORTAL_POSTGRES=True)
     def test_real_bearer_and_suspended_tenant(self):

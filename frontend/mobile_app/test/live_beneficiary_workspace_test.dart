@@ -7,6 +7,34 @@ import 'package:caregrid_mobile/core/network/mobile_api.dart';
 import 'package:caregrid_mobile/features/beneficiary/presentation/screens/live_beneficiary_workspace.dart';
 
 void main() {
+  testWidgets('session revocation closes an open service page', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'caregrid.mobile.session.v1': 'test-token'});
+    var revoked = false;
+    final api = MobileApi(
+      baseUrl: 'https://caregrid.example/api/mobile/v1',
+      client: MockClient((request) async {
+        if (revoked) return http.Response('{}', 401);
+        if (request.url.path.endsWith('/workflows/')) {
+          return http.Response('{"modules":[{"id":"food","label":"Food listings"}]}', 200);
+        }
+        return http.Response('{"role":"restaurant","account_status":"active","full_name":"Test partner"}', 200);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: LiveBeneficiaryWorkspace(api: api)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open live services'));
+    await tester.tap(find.text('Open live services'));
+    await tester.pumpAndSettle();
+    expect(find.text('Food listings'), findsOneWidget);
+    revoked = true;
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(api.signedIn, isFalse);
+    expect(find.text('Food listings'), findsNothing);
+    expect(find.text('Sign In to CareGrid'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('restored session shows server data; blocked account returns to sign in', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'caregrid.mobile.session.v1':'test-token'});
     var blocked = false;

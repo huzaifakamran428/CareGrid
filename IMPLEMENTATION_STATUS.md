@@ -1,8 +1,7 @@
 # Implementation status — consolidated development build
 
-This is a single integrated local-development archive built from
-CareGrid_integration_increment_1.zip. It is not a production-ready release
-or an assertion that every prototype screen is fully implemented.
+The integrated build is for local development with fictional data. Some
+prototype screens still use sample data.
 Original design assets, paths and standalone services have been retained.
 
 ## Live functionality in the integrated server
@@ -58,6 +57,10 @@ treated as live implementations.
   not a production migration.
 
 ## Verification
+
+Check [GitHub Actions](https://github.com/huzaifakamran428/CareGrid/actions) for results on the current revision. The mobile API job exercises the portal workflow and support suites on both SQLite and PostgreSQL. Flutter validation runs the analyzer and widget tests. Manual device and multi-user testing remain separate.
+
+### Earlier packaging results
 
 The packaging environment can run Django unit and API tests against a
 disposable SQLite **test database** to exercise logic (not the runtime
