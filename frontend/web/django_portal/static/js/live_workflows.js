@@ -1,0 +1,82 @@
+/* Same-origin API, session authentication and CSRF. Never insert server content as HTML. */
+(() => {
+  const base = '/api/mobile/v1/workflows/';
+  const byId = id => document.getElementById(id);
+  const nav = byId('live-nav');
+  let current = '', serial = 0, busy = false;
+  const error = message => { byId('live-error').textContent = message || ''; byId('live-error').hidden = !message; };
+  const elem = (tag, text, cls) => { const x = document.createElement(tag); if (text != null) x.textContent = text; if (cls) x.className = cls; return x; };
+  const csrf = () => document.querySelector('input[name=csrfmiddlewaretoken]')?.value;
+  async function request(path, options) {
+    const res = await fetch(base + path, {credentials:'same-origin', ...options});
+    let data;
+    try { data = await res.json(); } catch { throw Error('Unexpected server response. Sign in again if needed.'); }
+    if (!res.ok) throw Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data));
+    return data;
+  }
+  function makeForm(spec, id) {
+    const box = elem('form',null,'border rounded-3 p-3 mb-3');
+    box.append(elem('h3',spec.label,'h6 fw-bold'));
+    const hidden = (name, value) => { const x=elem('input'); x.type='hidden';x.name=name;x.value=value;box.append(x); };
+    hidden('action',spec.action); if (id != null) hidden('record_id',id);
+    for (const f of spec.fields) {
+      const label=elem('label',f.label,'form-label d-block mt-2'); let input;
+      if(f.kind==='select') {
+        input=elem('select');input.append(new Option('Select…',''));
+        for(const o of f.options) input.append(new Option(o.label,o.value));
+      } else {
+        input=elem('input');
+        input.type=({file:'file',number:'number',datetime:'datetime-local',password:'password',email:'email'})[f.kind]||'text';
+        if(f.kind==='number') input.step='any';
+        if(f.kind==='file') input.accept='.pdf,.png,.jpg,.jpeg';
+      }
+      input.className='form-control'; input.name=f.name; input.required=f.required;
+      input.dataset.kind=f.kind; label.append(input);box.append(label);
+    }
+    const submit=elem('button',spec.label,'btn btn-cg-primary mt-3');submit.type='submit';box.append(submit);
+    box.addEventListener('submit',async e=>{
+      e.preventDefault(); if(busy)return;
+      const selected=current, data=new FormData(box);
+      // Workflow date fields are labelled UTC. Preserve the entered time in every browser zone.
+      for(const input of box.querySelectorAll('[data-kind=datetime]')) {
+        if(input.value) data.set(input.name, input.value + 'Z');
+      }
+      busy=true;submit.disabled=true;error('');
+      try { await request(selected+'/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:data}); if(current===selected) await load(selected); }
+      catch(e) { error(e.message); }
+      finally { busy=false;submit.disabled=false; }
+    });
+    return box;
+  }
+  async function load(module) {
+    if(!module)return;
+    current=module;
+    const seq=++serial;error('');
+    for(const button of nav.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.module===module));
+    byId('live-list').replaceChildren(elem('p','Loading records…'));
+    byId('live-forms').replaceChildren();
+    try {
+      const result=await request(module+'/');
+      if(seq!==serial)return;
+      byId('live-title').textContent=result.title;
+      byId('live-description').textContent=result.description;
+      byId('live-forms').replaceChildren(...result.forms.map(s=>makeForm(s)));
+      const cards=result.records.map(r=>{
+        const card=elem('section',null,'cg-card p-4');
+        card.append(elem('h3',r.title,'h5 fw-bold'));
+        const dl=elem('dl',null,'row small mb-3');
+        for(const [k,v] of Object.entries(r.details)){dl.append(elem('dt',k,'col-sm-4'),elem('dd',v,'col-sm-8'));}
+        card.append(dl);
+        if(r.download){ const a=elem('a','Download document','btn btn-sm btn-cg-outline mb-3');a.href=base+module+'/'+encodeURIComponent(r.id)+'/download/';card.append(a); }
+        for(const action of r.actions) card.append(makeForm(action,r.id));
+        return card;
+      });
+      byId('live-list').replaceChildren(...(cards.length?cards:[elem('p','No records yet.','text-muted')]));
+    } catch(e) {if(seq===serial){error(e.message);byId('live-list').replaceChildren();}}
+  }
+  nav.addEventListener('click',e=>{const b=e.target.closest('[data-module]');if(b&&!busy)load(b.dataset.module);});
+  byId('live-refresh').onclick=()=>{if(!busy)load(current);};
+  const requested=new URLSearchParams(location.search).get('module');
+  const first=[...nav.querySelectorAll('[data-module]')].find(b=>b.dataset.module===requested)||nav.querySelector('[data-module]');
+  if(first)load(first.dataset.module);
+})();

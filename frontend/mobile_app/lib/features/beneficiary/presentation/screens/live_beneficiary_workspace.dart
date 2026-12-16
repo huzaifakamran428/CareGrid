@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../../live_services/presentation/screens/live_services_screen.dart';
+import '../../../complaints_feedback/presentation/screens/live_complaints_screen.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
@@ -75,6 +77,11 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
       if (!mounted || generation != _generation) return;
       if (e.status == 401 || e.status == 403) {
         _generation++;
+        // A periodic refresh can revoke the session while a child page is visible.
+        final workspace = ModalRoute.of(context);
+        if (workspace != null && workspace.isActive && !workspace.isCurrent) {
+          Navigator.of(context).popUntil((route) => route == workspace);
+        }
         try { await _api.clear(); } catch (_) {}
       }
       if (mounted) setState(() { _profile = null; _card = null; _error = e.message; _tab = 0; });
@@ -200,7 +207,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
         Text('Welcome, ${_value(_profile,'full_name')}',style:Theme.of(context).textTheme.headlineSmall),
         _field('Account type','role'),_field('Email','email'),_field('Phone','phone'),
         _field('Address','address'),_field('Account status','account_status'),
-        const Text('Your account is approved. The service dashboard will be connected in its assigned sprint.'),
+        FilledButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LiveServicesScreen(api: _api))), child: const Text('Open live services')),
       ],
     )),
   );
@@ -225,7 +232,8 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace> wit
               _field('Registered NGO', 'ngo_name'),
               _cardView(),
               const Padding(padding: EdgeInsets.only(top: 12), child: Text('Live status refreshes every 15 seconds while the app is open.')),
-              const Text('Other welfare modules are not connected in this sprint.'),
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LiveComplaintsScreen(api: _api))), child: const Text('Complaints and support')),
+              FilledButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LiveServicesScreen(api: _api))), child: const Text('Open live services')),
             ] else if (_tab == 1) ...[
               _cardView(), const SizedBox(height: 12),
               Text('Expires: ${_value(_card, 'expires_at')}'),

@@ -48,6 +48,9 @@ class MobileApi {
       })().timeout(const Duration(seconds: 15));
       if (response.statusCode == 204) return {};
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (path.startsWith('workflows/')) {
+          throw MobileApiException(_workflowError(response), response.statusCode);
+        }
         throw MobileApiException(
           switch (response.statusCode) {
             401 => 'Invalid credentials, expired session or restricted account.',
@@ -146,5 +149,49 @@ class MobileApi {
   Future<Map<String, dynamic>> profile() => request('beneficiary/me/');
   Future<Map<String, dynamic>> status() => request('beneficiary/me/status/');
   Future<Map<String, dynamic>> digitalId() => request('beneficiary/me/digital-id/');
+
+  String _workflowError(http.Response response) {
+    if (response.statusCode >= 500) return 'Service temporarily unavailable.';
+    try {
+      final result = jsonDecode(response.body);
+      if (result is Map && result['detail'] is String) return result['detail'] as String;
+      if (result is Map || result is List) return result.toString();
+    } catch (_) {}
+    return 'Request rejected (HTTP ${response.statusCode}).';
+  }
+
+  Future<void> workflowAction(String module, Map<String, String> fields, Map<String, PlatformFile> files) async {
+    if (files.isEmpty) { await request('workflows/$module/', data: fields); return; }
+    if (_token == null) throw const MobileApiException('Sign in required.', 401);
+    final req = http.MultipartRequest('POST', _uri('workflows/$module/'));
+    req.followRedirects = false;
+    req.headers.addAll({'Accept':'application/json','Authorization':'Bearer $_token'});
+    req.fields.addAll(fields);
+    for (final entry in files.entries) {
+      final bytes = entry.value.bytes;
+      if (bytes == null || bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+        throw const MobileApiException('Choose a file between 1 byte and 5 MB.');
+      }
+      req.files.add(http.MultipartFile.fromBytes(entry.key, bytes, filename: entry.value.name));
+    }
+    final response = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 30))).timeout(const Duration(seconds: 30));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw MobileApiException(_workflowError(response), response.statusCode);
+    }
+  }
+
+  Future<void> saveWorkflowDocument(String module, String id) async {
+    if (_token == null) throw const MobileApiException('Sign in required.', 401);
+    final req = http.Request('GET', _uri('workflows/$module/$id/download/'));
+    req.followRedirects = false;
+    req.headers['Authorization'] = 'Bearer $_token';
+    final response = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 30))).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) throw MobileApiException('Download unavailable.', response.statusCode);
+    final type = response.headers['content-type']?.split(';').first;
+    final ext = {'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'}[type];
+    if (ext == null) throw const MobileApiException('Unexpected file type.');
+    await FilePicker.platform.saveFile(fileName: 'caregrid-$id.$ext', bytes: response.bodyBytes);
+  }
+
   void close() => _client.close();
 }

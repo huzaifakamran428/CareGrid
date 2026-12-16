@@ -1,25 +1,23 @@
 # CareGrid
-CareGrid is a welfare coordination FYP frontend demonstration, with role-specific workspaces for NGO administration, subsidized services, surplus food and donations.
 
-## Platform responsibilities
+CareGrid coordinates food redistribution and subsidized healthcare for a university final-year project. Flutter serves beneficiaries, restaurants and sponsors. The Django web portal serves NGOs, membership administrators, system administrators, pharmacies and laboratories.
 
-| Web (Django) | Mobile (Flutter) |
-|---|---|
-| System Admin | Beneficiary |
-| Membership Admin | Restaurant |
-| NGO | Sponsor |
-| Pharmacy | |
-| Laboratory | |
+## Run the integrated application
 
-The Flutter application retains beneficiary lab bookings and prescription upload/export; these are beneficiary features, not staff portals. Licensing administration is web-only.
+Use [the local setup guide](START_HERE.md) to start the Django portal and Flutter against one local PostgreSQL portal database. Use fictional data only. The integrated server supports registration, membership, Digital IDs, food collection, lab bookings, prescriptions, donation pledges, complaints, feedback and in-app notifications.
 
-## Local demonstration
-Follow [DEMO_RUN.md](DEMO_RUN.md) for setup, fictional credentials, simulator commands, and the manual prescription handoff.
+- [Workflow API](API_DOCUMENTATION.md) describes the web and mobile contract.
+- [Acceptance tests](TESTING_GUIDE.md) cover multi-role flows and database persistence.
+- [Implementation status](IMPLEMENTATION_STATUS.md) records the remaining limitations.
 
-## Current scope
-The frontend uses demo accounts and fictional data. The web and mobile datasets are independent. OCR, dispensing and payment flows are demonstrations, not production services. Do not use actual personal or medical documents. Backend directories are outside this frontend validation scope.
+The portal store is separate from the [canonical core, identity and audit databases](backend/database/PORTAL_POSTGRES.md). Do not point portal migrations at the core database. The shared-core adapter provides read-only access to selected records. Donations are pledges, the assistant uses rules, and the application does not process payments or provide clinical decisions.
 
-## Validation
-- Flutter: `flutter analyze --no-fatal-infos --no-fatal-warnings` and `flutter test` from `frontend/mobile_app`.
-- Web: `python manage.py check` and `python manage.py test modules.auth_module` from `frontend/web/django_portal` with its virtual environment active.
-- GitHub Actions: see [workflow runs](https://github.com/huzaifakamran428/CareGrid/actions).
+## Preview the interface
+
+[GitHub Pages](docs/GITHUB_PAGES.md) hosts a static demo. [The earlier standalone demo](DEMO_RUN.md) uses separate sample datasets and a manual prescription handoff. Use the integrated application to test persistent workflows.
+
+## Contribute
+
+Start from an updated `develop` and keep each task branch focused on one issue. Open a pull request into `develop` with the issue number, checks and migration notes. Promote tested changes from `develop` to `main` through a release pull request. Update the database, backend, mobile and web branches by fast-forward after release when they have no unique commits. Preserve any new work for review.
+
+[GitHub Actions](https://github.com/huzaifakamran428/CareGrid/actions) runs Django, PostgreSQL, Flutter and web checks. AI scaffold checks cover syntax only.

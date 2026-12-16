@@ -28,3 +28,21 @@ class BeneficiaryAdmin(admin.ModelAdmin):
         if obj.account_status != "active":
             MobileSession.objects.filter(user=obj.user).delete()
             EmailChallenge.objects.filter(user=obj.user, consumed=False).update(consumed=True)
+
+from .models import SupportComplaint
+
+@admin.register(SupportComplaint)
+class SupportComplaintAdmin(admin.ModelAdmin):
+    list_display = ('reference', 'category', 'status', 'created_at')
+    list_filter = ('status', 'category')
+    readonly_fields = ('reference', 'user', 'category', 'subject', 'description', 'service_reference', 'created_at')
+    def has_add_permission(self, request):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+    def has_module_permission(self, request):
+        return request.user.is_superuser
