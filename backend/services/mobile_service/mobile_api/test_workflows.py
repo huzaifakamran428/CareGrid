@@ -115,6 +115,33 @@ class WorkflowTests(TestCase):
         self.call(self.manager,'participants','approve',app.pk)
         app.refresh_from_db(); self.assertEqual(app.status,'approved')
         self.assertTrue(app.user.check_password(payload['password']))
+    def test_owner_submits_providers_but_cannot_review_or_choose_another_ngo(self):
+        owner = self.ngo.user
+        actions = {f['action'] for f in self.call(owner, 'participants').data['forms']}
+        self.assertEqual(actions, {'register_restaurant', 'register_lab', 'register_pharmacy'})
+        for role in ('restaurant', 'lab', 'pharmacy'):
+            with self.subTest(role=role):
+                email = f'new-{role}@example.test'
+                data = dict(full_name='Test partner', email=email, phone='00000000000',
+                            address='Fictional street', password='TestParticipant!083',
+                            confirm_password='TestParticipant!083', ngo_reference=str(self.other.pk))
+                self.call(owner, 'participants', 'register_'+role, expected=400, **data)
+                self.assertFalse(self.U.objects.filter(email=email).exists())
+                for key in ('identity', 'registration' if role == 'restaurant' else 'license'):
+                    data[key] = SimpleUploadedFile(key+'.pdf', b'%PDF-1.4 synthetic')
+                self.call(owner, 'participants', 'register_'+role, multipart=True, **data)
+                app = App.objects.get(user__email=email)
+                self.assertEqual((app.role, app.requested_ngo, app.status), (role, self.ngo, 'pending'))
+                self.assertEqual(app.documents.count(), 2)
+                self.assertTrue(WorkflowAudit.objects.filter(
+                    ngo=self.ngo, actor=owner, action='participant.register', record=str(app.pk)
+                ).exists())
+                self.call(owner, 'participants', 'approve', app.pk, expected=403)
+                self.call(owner, 'participants', 'reject', app.pk, expected=403, reason='Test')
+                self.call(self.manager, 'participants', 'approve', app.pk)
+                app.refresh_from_db()
+                self.assertEqual(app.status, 'approved')
+
     def test_csrf_required(self):
         client=APIClient(enforce_csrf_checks=True)
         client.force_login(self.manager)
