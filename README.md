@@ -1,3 +1,7 @@
+# Consolidated local integration
+
+**Start with [START_HERE.md](START_HERE.md)** for PostgreSQL, web and Flutter startup. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for real functionality and outstanding work. Historical setup documents describe earlier configurations.
+
 # CareGrid
 CareGrid is a welfare coordination FYP frontend demonstration, with role-specific workspaces for NGO administration, subsidized services, surplus food and donations.
 

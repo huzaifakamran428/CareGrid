@@ -37,7 +37,7 @@ class AdminWorkspaceMiddleware:
         return self.get_response(request)
 
 def home(request):
-    return redirect("user_management" if is_system_admin(request.user) else "web_login")
+    return redirect("live_workflows" if is_system_admin(request.user) else "web_login")
 
 @never_cache
 @require_http_methods(["GET", "POST"])

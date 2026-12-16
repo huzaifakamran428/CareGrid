@@ -116,3 +116,21 @@ if CAREGRID_INTEGRATED_ADMIN:
 DATA_UPLOAD_MAX_MEMORY_SIZE = 256 * 1024
 DATA_UPLOAD_MAX_NUMBER_FILES = 4
 FILE_UPLOAD_MAX_MEMORY_SIZE = 512 * 1024
+
+# Explicit development-only CORS opt-in for Flutter Chrome.
+if DEBUG and os.getenv('CAREGRID_LOCAL_CORS') == '1':
+    INSTALLED_APPS += ['corsheaders']
+    MIDDLEWARE.insert(1, 'corsheaders.middleware.CorsMiddleware')
+    CORS_ALLOWED_ORIGIN_REGEXES = [r'^http://localhost:\d+$', r'^http://127\.0\.0\.1:\d+$']
+    CORS_URLS_REGEX = r'^/api/mobile/v1/'
+
+# Consolidated portal: domain code remains in its owning service package.
+# Domain records share the portal database and its authenticated identity.
+# Do not migrate them into the separate canonical core database.
+import sys
+sys.path.insert(0, str(BASE_DIR.parents[1]))
+LIVE_WORKFLOW_APPS = [
+    f"services.{service}_service.apps.live_workflows.apps.LiveWorkflowsConfig"
+    for service in ("food", "lab", "pharmacy", "finance", "feedback", "notification", "admin")
+]
+INSTALLED_APPS += LIVE_WORKFLOW_APPS

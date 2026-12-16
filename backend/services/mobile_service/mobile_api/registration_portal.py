@@ -31,7 +31,7 @@ def signup_errors(detail):
 
 def destination(user):
     if is_system_admin(user):
-        return None
+        return "live_workflows"
     if membership_admin(user):
         return "registration_reviews"
     app = ngo_for_user(user) or Application.objects.filter(user=user).first()
@@ -123,7 +123,7 @@ def gateway(request):
         # Preserve the established local superuser sign-in workflow.
         login(request,user)
         mark_workspace(request)
-        return redirect("user_management")
+        return redirect("live_workflows")
     now=timezone.now()
     code=f"{secrets.randbelow(1000000):06d}"
     with transaction.atomic():
@@ -185,7 +185,7 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200):
     query=request.GET.get("q","").strip()[:150] if section in ("beneficiaries","digital-ids") else ""
     if query:
         from django.db.models import Q
-        shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(digital_id__icontains=query))
+        shown=records.filter(Q(full_name__icontains=query)|Q(user__email__icontains=query)|Q(cnic__icontains=query)|Q(digital_id__icontains=query))
     else:
         shown=records
     if section=="digital-ids":

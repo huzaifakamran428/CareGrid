@@ -19,9 +19,9 @@ class ExistingAdminIntegrationTests(TestCase):
             ngo_reference="NGO-TEST", account_status="active", card_status="active", digital_id="CG-TEST-001",
             issued_at=timezone.localdate(), expires_at=timezone.localdate()+timedelta(days=365))
 
-    def test_legacy_admin_login_and_registry_are_retired(self):
-        self.assertEqual(self.client.post(reverse("web_login"), {"username":self.admin.username,"password":"local-admin-pass-123"}).status_code,401)
-        self.client.force_login(self.admin)
+    def test_live_admin_login_and_legacy_registry_retired(self):
+        self.assertRedirects(self.client.post(reverse("web_login"), {"username":self.admin.username,"password":"local-admin-pass-123"}), reverse("live_workflows"))
+        self.assertEqual(self.client.get(reverse("live_workflows")).status_code,200)
         self.assertEqual(self.client.get(reverse("user_management")).status_code,403)
         self.assertEqual(self.client.get(reverse("admin_beneficiaries")).status_code,403)
 
