@@ -7,7 +7,7 @@ import 'package:caregrid_mobile/core/network/mobile_api.dart';
 import 'package:caregrid_mobile/features/beneficiary/presentation/screens/live_beneficiary_workspace.dart';
 
 void main() {
-  testWidgets('session revocation closes an open service page', (tester) async {
+  testWidgets('resuming with a revoked session closes an open service page', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'caregrid.mobile.session.v1': 'test-token'});
     var revoked = false;
     final api = MobileApi(
@@ -26,8 +26,12 @@ void main() {
     await tester.tap(find.text('Open live services'));
     await tester.pumpAndSettle();
     expect(find.text('Food listings'), findsOneWidget);
+    // Widget tests do not automatically enter the foreground. Trigger the
+    // workspace's resume check while the service route is on top.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     revoked = true;
-    await tester.pump(const Duration(seconds: 16));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
     await tester.pumpAndSettle();
     expect(api.signedIn, isFalse);
     expect(find.text('Food listings'), findsNothing);
