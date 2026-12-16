@@ -6,7 +6,6 @@
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
     <div><h1 class="h3 fw-bold mb-1">CareGrid service workspace</h1><div class="text-muted">{{ role|title }} · Live records</div></div>
     <div class="d-flex gap-2">
-    {% if role == "ngo" %}<a href="{% url 'registration_account' %}" class="btn btn-cg-outline">NGO dashboard</a>{% endif %}
     {% if role == "membership" %}<a href="{% url 'registration_reviews' %}" class="btn btn-cg-outline">Membership management</a>{% endif %}
     {% if role == "admin" %}<a href="/django-admin/" class="btn btn-cg-outline">Django administration</a>{% endif %}
     <form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-cg-outline">Sign out</button></form></div>
@@ -17,12 +16,10 @@
       {% for module in modules %}<button class="btn btn-cg-outline text-start" data-module="{{ module.id }}">{{ module.label }}</button>{% empty %}<p>No services available.</p>{% endfor %}
     </div></aside>
     <main class="col-md-9">
-      <div id="live-error" class="alert alert-danger" role="alert" hidden></div>
-      <div class="cg-card p-4 mb-3"><div class="d-flex justify-content-between gap-2"><h2 id="live-title" class="h4">Select a service</h2><button class="btn btn-cg-outline btn-sm" id="live-refresh">Refresh</button></div><p id="live-description" class="text-muted"></p><div id="live-forms"></div></div>
-      <div id="live-list" class="d-grid gap-3" aria-live="polite"></div>
+      {% include "workflows/panel.html" %}
     </main>
   </div>
   {% endif %}
 </div>
 {% endblock %}
-{% block extra_js %}{% if not error %}<script src="{% static 'js/live_workflows.js' %}" defer></script>{% endif %}{% endblock %}
+{% block extra_js %}{% if not error %}<script src="{% static 'js/live_workflows.js' %}?v=2" defer></script>{% endif %}{% endblock %}

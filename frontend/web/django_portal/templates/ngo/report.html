@@ -1,0 +1,15 @@
+<section class="cg-card p-4">
+  <h2 class="h5 fw-bold mb-3">{{ application.full_name }}</h2>
+  <table class="table mb-0">
+    <tbody>
+      <tr><th scope="row">Beneficiaries</th><td>{{ beneficiary_count }}</td></tr>
+      <tr><th scope="row">Active beneficiaries</th><td>{{ active_count }}</td></tr>
+      <tr><th scope="row">Active Digital ID cards</th><td>{{ card_count }}</td></tr>
+      <tr><th scope="row">Approved service providers</th><td>{{ partner_counts.providers }}</td></tr>
+      <tr><th scope="row">Approved sponsors</th><td>{{ partner_counts.sponsors }}</td></tr>
+      <tr><th scope="row">Food collection requests</th><td>{{ collections }}</td></tr>
+      <tr><th scope="row">Donation records</th><td>{{ donations }}</td></tr>
+      <tr><th scope="row">Your notifications</th><td>{{ notices }}</td></tr>
+    </tbody>
+  </table>
+</section>

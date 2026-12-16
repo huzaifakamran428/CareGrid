@@ -81,4 +81,9 @@ def workspace(request):
         if ctx.role=='ngo' and request.session.get('cg_membership_version',0)!=ctx.ngo.membership_access_version: raise PermissionDenied('Sign in again.')
     except APIException as exc:
         return render(request,'workflows/workspace.html',{'error':str(exc.detail)},status=403)
+    if ctx.role == "ngo":
+        from django.urls import reverse
+        from .ngo_sections import LEGACY_MODULES
+        section = LEGACY_MODULES.get(request.GET.get("module"), "overview")
+        return redirect(reverse("registration_account") + "?section=" + section)
     return render(request,'workflows/workspace.html',{'modules':available(ctx),'role':ctx.role,'mobile_backend_connected':True})

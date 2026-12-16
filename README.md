@@ -18,6 +18,6 @@ The portal store is separate from the [canonical core, identity and audit databa
 
 ## Contribute
 
-Start from an updated `develop` and keep each task branch focused on one issue. Open a pull request into `develop` with the issue number, checks and migration notes. Promote tested changes from `develop` to `main` through a release pull request. Update the database, backend, mobile and web branches by fast-forward after release when they have no unique commits. Preserve any new work for review.
+Use the four existing branches `feature/database`, `feature/backend`, `feature/mobile` and `feature/web`. Open a pull request into `develop` with the checks and any migration notes. Promote tested changes from `develop` to `main` through a release pull request. Fast-forward `develop` and the four feature branches after release when they have no unique commits. Preserve new work for review.
 
 [GitHub Actions](https://github.com/huzaifakamran428/CareGrid/actions) runs Django, PostgreSQL, Flutter and web checks. AI scaffold checks cover syntax only.
