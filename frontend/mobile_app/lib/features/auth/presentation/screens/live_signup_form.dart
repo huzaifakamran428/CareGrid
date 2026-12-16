@@ -4,7 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../app/theme/brand_tokens.dart';
 
-typedef SubmitRegistration = Future<String> Function(Map<String,String>, Map<String,PlatformFile>);
+typedef SubmitRegistration = Future<SignupResult> Function(Map<String,String>, Map<String,PlatformFile>);
 
 class LiveSignupForm extends StatefulWidget {
   const LiveSignupForm({super.key, required this.submit, required this.onSignIn, this.loadNgos});
@@ -44,7 +44,8 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
   bool _eligible(Map<String,dynamic> ngo) => ngo['plan']=='annual' ||
     (ngo['plan']=='trial' && (_role!='beneficiary' || (ngo['beneficiary_slots_left'] as num? ?? 0)>0));
 
-  String? _reference, _error;
+  SignupResult? _result;
+  String? _error;
   bool _busy = false, _hide = true;
   static const _roles = {'beneficiary':'Beneficiary','restaurant':'Restaurant','sponsor':'Sponsor'};
   static const _required = {'beneficiary':['identity','utility_bills','photo'],'restaurant':['identity','registration'],'sponsor':['identity']};
@@ -87,10 +88,10 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
         if (entry.key != 'confirm' && (entry.key != 'cnic' || _role == 'beneficiary'))
           entry.key: entry.key == 'password' ? entry.value.text : entry.value.text.trim(),
         'role':_role, 'ngo_reference':_ngo!};
-      final ref = await widget.submit(payload, Map.of(_documents));
+      final result = await widget.submit(payload, Map.of(_documents));
       if (!mounted) return;
       for (final c in _fields.values) { c.clear(); }
-      setState(() { _reference = ref; _documents.clear(); });
+      setState(() { _result = result; _documents.clear(); });
     } on MobileApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -124,16 +125,20 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
 
   @override
   Widget build(BuildContext context) {
-    if (_reference != null) {
+    final result = _result;
+    if (result != null) {
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         const Icon(Icons.check_circle_outline,size:54,color:CareGridPalette.primary),
-        const Text('Application submitted',style:TextStyle(fontSize:21,fontWeight:FontWeight.bold)),
-        const Text('Status: Pending administrator review'),
+        Text(result.approved ? 'Registration complete' : 'Application submitted',
+          style: const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),
+        if (!result.approved) const Text('Status: Pending administrator review'),
         const SizedBox(height:12),
         const Text('Application reference'),
-        SelectableText(_reference!),
+        SelectableText(result.reference),
         const SizedBox(height:12),
-        const Text('Your account can access mobile services after approval. Sign in on the web gateway with your email and password to check the review status.'),
+        Text(result.approved
+            ? 'Sign in with your email and password, then enter your verification code.'
+            : 'Sign in on the web portal to check your review status. Mobile services open after approval.'),
         const SizedBox(height:12),
         FilledButton(onPressed:widget.onSignIn,child:const Text('Back to Sign In')),
       ]);
@@ -144,7 +149,9 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
         items:_roles.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
         onChanged:_busy ? null : (role) { if(role!=null) setState(() { _role=role; _ngo=null; _documents.clear(); _error=null; }); }),
       const SizedBox(height:12),
-      const Text('Submit your application for review. Use fictional identity documents during local testing.'),
+      Text(_role == 'sponsor'
+          ? 'Register directly with your selected NGO. Use a fictional identity document for local testing.'
+          : 'Submit your application for review. Use fictional identity documents during local testing.'),
       const SizedBox(height:12),
       if (_loadingNgos) const LinearProgressIndicator(),
       if (_ngoError!=null) TextButton(onPressed:_loadNgos,child:Text(_ngoError!+' Retry')),
@@ -173,7 +180,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
         )),
       if(_error!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(_error!,style:const TextStyle(color:CareGridPalette.danger))),
       const SizedBox(height:12),
-      FilledButton(onPressed:_busy?null:_submit,child:Text(_busy?'Submitting...':'Submit for Admin Review')),
+      FilledButton(onPressed:_busy?null:_submit,child:Text(_busy ? 'Submitting...' : (_role == 'sponsor' ? 'Register sponsor' : 'Submit for Admin Review'))),
       if(_busy) const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator()),
       const Text('NGO, pharmacy, lab and staff accounts use the unified web gateway.'),
     ]));

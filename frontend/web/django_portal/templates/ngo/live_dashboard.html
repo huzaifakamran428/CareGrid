@@ -68,7 +68,7 @@
       <a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section={{ section }}">Back to {{ task_title|lower }}</a>
     {% elif section == "providers" %}
       <a class="btn btn-cg-primary" href="{% url 'registration_account' %}?section=providers&amp;add=restaurant"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>Add service provider</a>
-    {% elif section == "sponsors" and is_ngo_admin %}
+    {% elif section == "sponsors" %}
       <a class="btn btn-cg-primary" href="{% url 'registration_account' %}?section=sponsors&amp;add=sponsor"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>Add sponsor</a>
     {% endif %}
   </div>
@@ -90,6 +90,7 @@
 </div>
 <div class="d-flex gap-2 flex-wrap mb-4">
   {% block overview_actions %}{% endblock %}
+  {% if application.full_access %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=sponsors&amp;status=approved">Registered sponsors ({{ partner_counts.sponsors }})</a>{% endif %}
   {% if application.full_access %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=providers">View service providers</a>{% endif %}
 </div>
 {% endif %}
@@ -138,8 +139,8 @@
   {% endif %}
   {% if module_title and not form_role %}
     {% if is_ngo_admin or module_records %}
-      <details class="mt-4">
-        <summary class="fw-semibold mb-3">Internal {{ task_title|lower }} notes</summary>
+      <details class="mt-4"{% if section == "sponsors" and not partners and module_records %} open{% endif %}>
+        <summary class="fw-semibold mb-3">{% if section == "sponsors" %}Internal sponsor notes ({{ module_records.count }}){% else %}Internal {{ task_title|lower }} notes{% endif %}</summary>
         {% include "ngo/workspace_records.html" %}
       </details>
     {% endif %}

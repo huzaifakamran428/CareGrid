@@ -11,7 +11,11 @@
   {% csrf_token %}
   <input type="hidden" name="role" value="{{ form_role }}">
   <h2 class="h5 fw-bold">{% if form_role == "lab" %}Laboratory{% else %}{{ form_role|title }}{% endif %} application</h2>
-  <p class="text-muted small">Submit to {{ application.full_name }} for NGO Admin review. Use fictional details and documents only.</p>
+  <p class="text-muted small">
+    {% if form_role == "sponsor" and is_ngo_admin %}This sponsor will be registered immediately with {{ application.full_name }}.
+    {% else %}Your NGO Admin will review this application before granting access to {{ application.full_name }}.{% endif %}
+    Use fictional details and documents only.
+  </p>
   {% if errors %}<p class="alert alert-warning">Correct the fields above, re-enter both passwords and choose the files again.</p>{% endif %}
   <div class="row g-3">
     {% for field in partner_fields %}
@@ -36,7 +40,7 @@
     {% endfor %}
   </div>
   <div class="d-flex flex-wrap align-items-center gap-3 mt-4">
-    <button class="btn btn-cg-primary" type="submit">Submit for review</button>
+    <button class="btn btn-cg-primary" type="submit">{% if form_role == "sponsor" and is_ngo_admin %}Register sponsor{% else %}Submit for review{% endif %}</button>
     <a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section={{ section }}">Cancel</a>
   </div>
 </form>
