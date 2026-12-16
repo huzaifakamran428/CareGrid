@@ -9,6 +9,8 @@ class MobileApiException implements Exception {
   const MobileApiException(this.message, [this.status = 0]);
 }
 
+typedef SignupResult = ({String reference, bool approved});
+
 class MobileApi {
   MobileApi({http.Client? client, FlutterSecureStorage? storage, String? baseUrl})
       : _client = client ?? http.Client(),
@@ -68,7 +70,7 @@ class MobileApi {
       catch (_) { throw const MobileApiException('Unable to connect to CareGrid. Check your connection.'); }
   }
 
-  Future<String> signup(Map<String,String> fields, Map<String,PlatformFile> files) async {
+  Future<SignupResult> signup(Map<String,String> fields, Map<String,PlatformFile> files) async {
     try {
       final req = http.MultipartRequest('POST', _uri('auth/signup/'));
       req.followRedirects = false;
@@ -87,7 +89,11 @@ class MobileApi {
       })().timeout(const Duration(seconds: 90));
       if (response.statusCode == 201) {
         final data = jsonDecode(response.body);
-        if (data is Map<String,dynamic> && data['reference'] is String) return data['reference'] as String;
+        if (data is Map<String, dynamic> && data['reference'] is String &&
+            const ['approved', 'pending'].contains(data['status'])) {
+          return (reference: data['reference'] as String, approved: data['status'] == 'approved');
+        }
+        throw const MobileApiException('Invalid registration response. Check your account before retrying.');
       }
       if (response.statusCode == 400) {
         final errors = jsonDecode(response.body);

@@ -106,19 +106,161 @@ class WorkflowTests(TestCase):
         self.assertRedirects(self.client.get('/workflows/?module=food'), '/account/?section=food')
         self.assertEqual(self.client.get('/api/mobile/v1/workflows/food/').status_code,200)
 
-    def test_participant_registration_and_review(self):
-        payload = dict(full_name='Fictional provider',email='new-provider@demo.test',phone='00000000000',address='Synthetic address',password='NewTestPassword!786',confirm_password='NewTestPassword!786')
-        self.call(self.ngo.user,'participants','register_sponsor',expected=403,**payload)
-        self.call(self.manager,'participants','register_sponsor',multipart=True,identity=SimpleUploadedFile('id.pdf',b'%PDF-1.4 synthetic'),**payload)
-        app=App.objects.get(user__email=payload['email'])
-        self.assertEqual(app.status,'pending')
-        self.call(self.manager,'participants','approve',app.pk)
-        app.refresh_from_db(); self.assertEqual(app.status,'approved')
-        self.assertTrue(app.user.check_password(payload['password']))
+    def sponsor_data(self, name):
+        return dict(role="sponsor", full_name="Sponsor "+name, email=name+"@demo.test",
+                    phone="00000000000", address="Synthetic address",
+                    password="NewTestPassword!786", confirm_password="NewTestPassword!786",
+                    identity=SimpleUploadedFile("id.pdf", b"%PDF-1.4 synthetic"))
+
+    def test_sponsor_self_registration_web_and_mobile(self):
+        from django.core.cache import cache
+        cache.clear()
+        for channel in ("web", "mobile"):
+            data = self.sponsor_data(channel)
+            data.update(ngo_reference=str(self.ngo.pk), action="signup")
+            if channel == "web":
+                result = self.client.post("/login/", data, format="multipart", HTTP_X_CAREGRID_SIGNUP="1")
+                self.assertIn("Sponsor registered", result.json()["message"])
+            else:
+                result = self.client.post("/api/mobile/v1/auth/signup/", data, format="multipart")
+            self.assertEqual(result.status_code, 201)
+            self.assertEqual(result.json()["status"], "approved")
+            app = App.objects.get(pk=result.json()["reference"])
+            self.assertEqual((app.requested_ngo, app.status, app.reviewed_by), (self.ngo, "approved", None))
+            self.assertEqual(app.documents.count(), 1)
+            self.assertTrue(app.user.check_password(data["password"]))
+        self.client.force_login(self.manager)
+        directory = self.client.get("/account/?section=sponsors")
+        requests = self.client.get("/account/?section=applications")
+        for name in ("Sponsor web", "Sponsor mobile"):
+            self.assertContains(directory, name)
+            self.assertNotContains(requests, name)
+        self.assertEqual(self.client.get("/account/").context["partner_counts"]["sponsors"], 3)
+
+    def test_admin_sponsor_is_registered_once_in_own_ngo(self):
+        for channel in ("form", "api"):
+            data = self.sponsor_data(channel)
+            data["ngo_reference"] = str(self.other.pk)
+            if channel == "form":
+                self.client.force_login(self.manager)
+                result = self.client.post("/ngo/partners/register/", data, format="multipart")
+                self.assertRedirects(result, "/account/?section=sponsors&status=approved")
+            else:
+                self.call(self.manager, "participants", "register_sponsor", multipart=True, **data)
+            app = App.objects.get(user__email=data["email"])
+            self.assertEqual((app.requested_ngo, app.status, app.reviewed_by), (self.ngo, "approved", self.manager))
+            self.assertTrue(app.reviewed_at)
+            self.assertEqual(app.documents.count(), 1)
+            self.assertNotContains(self.client.get("/account/?section=applications"), str(app.pk))
+            self.assertContains(self.client.get("/account/?section=sponsors"), data["email"])
+            self.call(self.manager, "participants", "approve", app.pk, expected=400)
+        self.assertEqual(self.client.get("/account/?section=reports").context["partner_counts"]["sponsors"], 3)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_owner_sponsor_needs_assigned_admin_before_mobile_services(self):
+        from django.core import mail
+        from django.core.cache import cache
+        import re
+        cache.clear()
+        self.client.force_login(self.ngo.user)
+        self.assertContains(self.client.get("/account/?section=sponsors&add=sponsor"), "Submit for review")
+        data = self.sponsor_data("owner")
+        data.update(ngo_reference=str(self.other.pk), status="approved", self_registration="1")
+        response = self.client.post("/ngo/partners/register/", data, format="multipart")
+        self.assertRedirects(response, "/account/?section=sponsors&status=pending")
+        app = App.objects.get(user__email=data["email"])
+        self.assertEqual((app.requested_ngo, app.status, app.reviewed_by), (self.ngo, "pending", None))
+        self.assertContains(self.client.get(response.url), "Sponsor owner")
+        self.assertNotContains(self.client.get("/account/?section=sponsors&status=approved"), "Sponsor owner")
+        self.assertEqual(self.client.get("/account/").context["partner_counts"]["sponsors"], 1)
+        mobile = APIClient()
+        root = "/api/mobile/v1/"
+        credentials = {"email": data["email"], "password": data["password"]}
+        self.assertEqual(mobile.post(root+"auth/login/", credentials).status_code, 401)
+        decision = f"/applications/{app.pk}/decision/"
+        self.assertEqual(self.client.post(decision, {"decision":"approve"}).status_code, 403)
+        other_admin = self.U.objects.create_user("foreign-manager")
+        NgoAdministrator.objects.create(user=other_admin, ngo=self.other)
+        self.client.force_login(other_admin)
+        self.assertNotContains(self.client.get("/account/?section=sponsors&status=pending"), "Sponsor owner")
+        self.assertNotContains(self.client.get("/account/?section=applications"), str(app.pk))
+        self.assertEqual(self.client.post(decision, {"decision":"approve"}).status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get("/account/?section=applications"), str(app.pk))
+        result = self.client.post(decision, {"decision":"approve"})
+        self.assertRedirects(result, "/account/?section=sponsors&status=approved")
+        self.assertNotContains(self.client.get("/account/?section=applications"), str(app.pk))
+        for user in (self.manager, self.ngo.user):
+            self.client.force_login(user)
+            self.assertContains(self.client.get("/account/?section=sponsors"), "Sponsor owner")
+            self.assertEqual(self.client.get("/account/").context["partner_counts"]["sponsors"], 2)
+        challenge = mobile.post(root+"auth/login/", credentials)
+        self.assertEqual(challenge.status_code, 200)
+        code = re.search(r"\b\d{6}\b", mail.outbox[-1].body).group()
+        verified = mobile.post(root+"auth/verify/", {"challenge_id":challenge.data["challenge_id"], "code":code})
+        self.assertEqual(verified.data["role"], "sponsor")
+        mobile.credentials(HTTP_AUTHORIZATION="Bearer "+verified.data["token"])
+        self.assertEqual(mobile.get(root+"beneficiary/me/").data["role"], "sponsor")
+        self.assertEqual({entry["id"] for entry in mobile.get(root+"workflows/").data["modules"]},
+                         {"donations", "assistant", "notifications"})
+        self.assertEqual(mobile.get(root+"workflows/oversight/").status_code, 403)
+
+    def test_rejected_sponsor_stays_out_of_registered_directory(self):
+        data = self.sponsor_data("rejected")
+        self.call(self.ngo.user, "participants", "register_sponsor", multipart=True, **data)
+        app = App.objects.get(user__email=data["email"])
+        self.assertEqual(app.status, "pending")
+        self.call(self.ngo.user, "participants", "approve", app.pk, expected=403)
+        self.call(self.manager, "participants", "reject", app.pk, reason="Incomplete")
+        self.client.force_authenticate(None)
+        self.client.force_login(self.ngo.user)
+        self.assertContains(self.client.get("/account/?section=sponsors&status=rejected"), "Incomplete")
+        self.assertNotContains(self.client.get("/account/?section=sponsors&status=approved"), data["email"])
+        self.assertEqual(self.client.get("/account/").context["partner_counts"]["sponsors"], 1)
+        from .roles import mobile_role
+        self.assertIsNone(mobile_role(app.user))
+
+    def test_existing_sponsor_requests_and_notes_stay_visible_in_their_ngo(self):
+        from .models import NgoWorkspaceRecord
+        self.client.force_login(self.manager)
+        NgoWorkspaceRecord.objects.create(ngo=self.ngo, kind="sponsors", title="Legacy note")
+        NgoWorkspaceRecord.objects.create(ngo=self.other, kind="sponsors", title="Unrelated note")
+        app = App.objects.get(user=self.sponsor)
+        app.status = "pending"
+        app.save(update_fields=["status"])
+        page = self.client.get("/account/?section=sponsors")
+        self.assertContains(page, "Registered (0)")
+        self.assertContains(page, "Pending (1)")
+        self.assertContains(page, "#request-" + str(app.pk))
+        self.assertContains(page, "Internal sponsor notes (1)")
+        self.assertContains(page, "Legacy note")
+        self.assertNotContains(page, "Unrelated note")
+        self.assertContains(self.client.get("/account/?section=applications"), str(app.pk))
+        self.assertEqual(self.client.get("/account/").context["partner_counts"]["sponsors"], 0)
+        self.assertEqual(App.objects.filter(requested_ngo=self.ngo, role="sponsor").count(), 1)
+
+    def test_sponsor_must_provide_documents_and_use_an_eligible_ngo(self):
+        from django.core.cache import cache
+        cache.clear()
+        data = self.sponsor_data("invalid")
+        data.pop("identity")
+        self.client.force_login(self.manager)
+        response = self.client.post("/ngo/partners/register/", data, format="multipart")
+        self.assertContains(response, "Register sponsor", status_code=400)
+        self.assertFalse(self.U.objects.filter(email=data["email"]).exists())
+        self.ngo.membership_restriction = "suspended"
+        self.ngo.save()
+        self.assertEqual(self.client.post("/ngo/partners/register/", data).status_code, 403)
+        self.client.logout()
+        data = self.sponsor_data("inactive")
+        data["ngo_reference"] = str(self.ngo.pk)
+        self.assertEqual(self.client.post("/api/mobile/v1/auth/signup/", data, format="multipart").status_code, 400)
+        self.assertFalse(self.U.objects.filter(email=data["email"]).exists())
+
     def test_owner_submits_providers_but_cannot_review_or_choose_another_ngo(self):
         owner = self.ngo.user
         actions = {f['action'] for f in self.call(owner, 'participants').data['forms']}
-        self.assertEqual(actions, {'register_restaurant', 'register_lab', 'register_pharmacy'})
+        self.assertEqual(actions, {'register_sponsor', 'register_restaurant', 'register_lab', 'register_pharmacy'})
         for role in ('restaurant', 'lab', 'pharmacy'):
             with self.subTest(role=role):
                 email = f'new-{role}@example.test'
@@ -199,7 +341,7 @@ class WorkflowTests(TestCase):
                     if section == "sponsors":
                         self.assertContains(page, "My Sponsor")
                         self.assertNotContains(page, "My Pharmacy")
-                        self.assertEqual(b"Add sponsor" in page.content, user == self.manager)
+                        self.assertContains(page, "Add sponsor")
                     if section == "reports":
                         self.assertEqual(page.context["partner_counts"], {"providers": 3, "sponsors": 1})
         for module, section in (("participants","providers"), ("donations","funds"), ("audit","activity")):
@@ -217,7 +359,7 @@ class WorkflowTests(TestCase):
         payload = dict(role="pharmacy", full_name="New Partner", email="local@pharmacy.test",
                        phone="03000000000", address="Fictional address", password="TestPartner123!xyz",
                        confirm_password="TestPartner123!xyz", ngo_reference=str(self.other.pk))
-        for role in ("sponsor", "ngo", "beneficiary"):
+        for role in ("ngo", "beneficiary"):
             self.assertEqual(self.client.post(url, {**payload, "role": role}).status_code, 403)
         bad = self.client.post(url, payload)
         self.assertContains(bad, "New Partner", status_code=400)

@@ -20,7 +20,7 @@
 
                 <h3 class="fw-bold mb-3">Unified Welfare &amp; Healthcare Gateway</h3>
                 <p class="small opacity-75 mb-4">
-                  Sign in with your CareGrid credentials or register for review. NGO applications go to Membership Admin; other applications go to their selected NGO Admin. Beneficiaries, restaurants and sponsors use the mobile app.
+                  Sign in or create your CareGrid account. Sponsors can register immediately. NGO applications go to Membership Admin. Beneficiary and provider applications go to the selected NGO Admin.
                 </p>
 
                 <div class="d-grid gap-2 small">
@@ -53,7 +53,7 @@
 <label class="cg-label" for="password">Password</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="password" name="password" type="password" autocomplete="current-password" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="password" aria-controls="password" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
 <button class="btn btn-cg-primary w-100">Sign In</button></form>
 <form method="post" action="{% url 'web_login' %}" enctype="multipart/form-data" id="signupForm" {% if not signup %}hidden{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="signup">
-<p class="small text-muted">Submit an application for administrator review. No service access until approval. Local testing: use fictional documents, not actual identity records.</p>
+<p class="small text-muted"><span id="signupPolicy">Your application requires administrator approval.</span> Use fictional documents for local testing.</p>
 <label class="cg-label" for="role">Account type</label><select class="form-select form-select-cg mb-3" id="role" name="role">{% for value,label in roles %}<option value="{{ value }}" {% if form_values.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
 
 <div id="ngoRow"><label class="cg-label" for="ngo_reference">Select registered NGO</label><select class="form-select form-select-cg mb-3" name="ngo_reference" id="ngo_reference"><option value="">Choose NGO</option>{% for ngo in signup_ngos %}<option value="{{ ngo.pk }}" data-plan="{{ ngo.membership_plan }}" data-slots="{{ ngo.beneficiary_slots_left }}" {% if form_values.ngo_reference == ngo.pk|stringformat:"s" %}selected{% endif %}>{{ ngo.full_name }}</option>{% endfor %}</select></div>
@@ -81,7 +81,12 @@ const required=JSON.parse(document.getElementById('cgRequired').textContent),opt
 const roleLabels={ngo:{identity:'NGO representative CNIC (front and back)',registration:'NGO registration certificate'},restaurant:{identity:'Restaurant owner / representative CNIC',registration:'Restaurant business registration certificate'},lab:{identity:'Laboratory representative CNIC',license:'Diagnostic laboratory license'},pharmacy:{identity:'Pharmacy representative CNIC',license:'Pharmacy / drug sale license'},sponsor:{identity:'Sponsor CNIC (front and back)'}};
 document.querySelectorAll('.doc-row').forEach(row=>row.dataset.label=row.querySelector('label').textContent);
 document.querySelectorAll('[data-cnic]').forEach(input=>input.addEventListener('input',()=>{const d=input.value.replace(/[^0-9]/g,'').slice(0,13);input.value=d.slice(0,5)+(d.length>5?'-'+d.slice(5,12):'')+(d.length>12?'-'+d.slice(12):'');}));
-function update(){const role=document.getElementById('role').value,req=required[role]||[],opt=optional[role]||[];document.querySelectorAll('.doc-row').forEach(row=>{const k=row.dataset.kind,input=row.querySelector('input'),show=req.includes(k)||opt.includes(k);row.hidden=!show;input.disabled=!show;input.required=req.includes(k);row.querySelector('label').textContent=(roleLabels[role]||{})[k]||row.dataset.label;if(!show)input.value='';});const ngo=document.getElementById('ngo_reference');document.getElementById('ngoRow').hidden=role==='ngo';ngo.disabled=role==='ngo';ngo.required=role!=='ngo';for(const option of ngo.options){if(!option.value)continue;option.disabled=role==='beneficiary'?(option.dataset.plan==='trial'&&Number(option.dataset.slots)<=0):false;option.hidden=option.disabled;}if(ngo.selectedOptions[0]?.disabled)ngo.value='';document.getElementById('cnicRow').hidden=role!=='beneficiary';document.getElementById('cnic').required=role==='beneficiary';document.getElementById('cnic').disabled=role!=='beneficiary';}
+function update(){const role=document.getElementById('role').value,req=required[role]||[],opt=optional[role]||[];
+  document.getElementById('signupSubmit').textContent = role === 'sponsor' ? 'Register sponsor' : 'Submit for Review';
+  document.getElementById('signupPolicy').textContent = role === 'sponsor'
+    ? 'Register with your selected NGO and sign in with email verification.'
+    : 'Your application requires administrator approval.';
+  document.querySelectorAll('.doc-row').forEach(row=>{const k=row.dataset.kind,input=row.querySelector('input'),show=req.includes(k)||opt.includes(k);row.hidden=!show;input.disabled=!show;input.required=req.includes(k);row.querySelector('label').textContent=(roleLabels[role]||{})[k]||row.dataset.label;if(!show)input.value='';});const ngo=document.getElementById('ngo_reference');document.getElementById('ngoRow').hidden=role==='ngo';ngo.disabled=role==='ngo';ngo.required=role!=='ngo';for(const option of ngo.options){if(!option.value)continue;option.disabled=role==='beneficiary'?(option.dataset.plan==='trial'&&Number(option.dataset.slots)<=0):false;option.hidden=option.disabled;}if(ngo.selectedOptions[0]?.disabled)ngo.value='';document.getElementById('cnicRow').hidden=role!=='beneficiary';document.getElementById('cnic').required=role==='beneficiary';document.getElementById('cnic').disabled=role!=='beneficiary';}
 document.getElementById('role').onchange=update;update();
 function showFeedback(messages,success=false){const el=document.createElement('div');el.className=success?'alert alert-success':'alert alert-danger';el.setAttribute('role',success?'status':'alert');for(const message of messages){const p=document.createElement('p');p.className='mb-1';p.textContent=message;el.appendChild(p);}feedback.replaceChildren(el);feedback.scrollIntoView({block:'nearest'});}
 s.addEventListener('submit',async event=>{

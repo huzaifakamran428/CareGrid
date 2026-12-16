@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Prefetch
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -14,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
-from .registration import submit_application, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
+from .registration import submit_application, submit_self_registration, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
 from .portal import is_system_admin, mark_workspace
 from .ngo_sections import TITLES, SERVICE_TASKS, section_data
 
@@ -73,12 +74,15 @@ def gateway(request):
             ctx["errors"] = ["Passwords do not match."]
         else:
             try:
-                app=submit_application(request.POST,request.FILES)
+                app=submit_self_registration(request.POST, request.FILES)
                 ctx["reference"]=str(app.pk)
                 ctx["signup"]=False
+                message = ("Sponsor registered. Sign in with your email and verification code."
+                           if app.status == "approved" else
+                           "Application received. Sign in to track its review status.")
                 if ajax_signup:
-                    return JsonResponse({"reference":str(app.pk),"message":"Application received. Sign in to track its review status."}, status=201)
-                messages.success(request,"Application received. Sign in to track its review status.")
+                    return JsonResponse({"reference": str(app.pk), "status": app.status, "message": message}, status=201)
+                messages.success(request, message)
             except APIValidationError as exc:
                 ctx["errors"]=signup_errors(exc.detail)
         if ajax_signup:
@@ -204,7 +208,16 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     task_data = section_data(request, app, section, is_ngo_admin, partner_role)
     template="ngo/admin_dashboard.html" if is_ngo_admin else "ngo/owner_dashboard.html"
-    applications=Application.objects.filter(requested_ngo=app).exclude(role="ngo").select_related("user","reviewed_by").prefetch_related(__import__("django.db.models",fromlist=["Prefetch"]).Prefetch("documents",queryset=Document.objects.defer("content"))).order_by("-created_at") if is_ngo_admin and section=="applications" else Application.objects.none()
+    applications = Application.objects.none()
+    if is_ngo_admin and section == "applications":
+        # Completed sponsor records are available from the sponsor directory.
+        applications = (
+            Application.objects.filter(requested_ngo=app).exclude(role="ngo")
+            .exclude(role="sponsor", status__in=("approved", "rejected"))
+            .select_related("user", "reviewed_by")
+            .prefetch_related(Prefetch("documents", queryset=Document.objects.defer("content")))
+            .order_by("-created_at")
+        )
     return render(request,template,{"participant_applications":applications,"module_title":MODULES.get(section,""),"module_records":module_records.filter(kind=section) if section in MODULES else [],**task_data,"application":app,"beneficiaries":shown if section in ("beneficiaries","digital-ids","operations") else records[:5],"is_ngo_admin":is_ngo_admin,"ngo_activities":NgoActivity.objects.filter(ngo=app).select_related("actor")[:50] if section=="operations" else [],"beneficiary_count":records.count(),"active_count":records.filter(account_status="active").count(),"card_count":records.filter(card_status="active",digital_id__isnull=False).exclude(digital_id="").count(),"errors":errors or [],"form_values":form_values or {},"can_register":app.full_access and (app.membership_plan=="annual" or app.beneficiary_slots_left>0),"section":section,"search_query":query},status=status)
 
 @never_cache
@@ -255,7 +268,8 @@ def ngo_workspace_action(request):
             else:
                 raise ValidationError("Unknown record action.")
             NgoActivity.objects.create(ngo=app,actor=request.user,action=kind+"_"+action,beneficiary_reference=str(record.pk))
-            messages.success(request,"Record saved.")
+            messages.success(request, "Internal note saved. Use Add sponsor to register an account."
+                             if kind == "sponsors" and action == "create" else "Record saved.")
         except ValidationError as exc:
             messages.error(request," ".join(exc.messages))
     return redirect(reverse("registration_account")+"?section="+kind)
@@ -386,9 +400,12 @@ def review(request,pk):
     if not can_review(request.user, app) or (app.requested_ngo_id and request.session.get("cg_membership_version",0)!=app.requested_ngo.membership_access_version):
         return HttpResponseForbidden()
     try:
-        decide(pk,request.user,request.POST.get("decision",""),request.POST.get("reason",""),
+        result = decide(pk,request.user,request.POST.get("decision",""),request.POST.get("reason",""),
                request.POST.get("ngo_name",""),request.POST.get("ngo_reference",""))
         messages.success(request,"Application decision saved.")
+        if result.role == "sponsor":
+            from django.urls import reverse
+            return redirect(reverse("registration_account") + "?section=sponsors&status=" + result.status)
     except PermissionError:
         return HttpResponseForbidden()
     except ValidationError as exc:

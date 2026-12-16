@@ -23,6 +23,17 @@ Files have a 5 MB limit and basic signatures for PDF/JPEG/PNG. No automatic
 verification of authenticity and no malware scanning; local fictional files only.
 For browser POST, include a CSRF token; credentials are same-origin.
 
+### Sponsor registration
+
+Public web sign-up and multipart POST `auth/signup/` with role `sponsor`
+return an approved registration after validating the selected NGO and identity file.
+The mobile response includes `reference` and `status`. Sign-in still requires OTP.
+For POST `workflows/participants/` with action `register_sponsor` and for
+the NGO dashboard, the session determines the NGO and submitter. An assigned
+NGO Admin registers directly. An owner creates a pending request. Only the
+assigned NGO Admin may approve or reject it. Existing pending applications
+keep their status. Other roles retain their existing review rules.
+
 New persistent models and migrations are under the corresponding existing
 backend/services folders. All added workflow apps are installed into the
 consolidated mobile Django service and use its default PostgreSQL database.

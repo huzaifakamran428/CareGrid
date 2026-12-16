@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.utils import timezone
 
-from .models import RegistrationApplication
+from .models import NgoAdministrator, RegistrationApplication
 
 
 @skipUnless(os.getenv("CAREGRID_BROWSER_TESTS") == "1", "Browser tests run in portal CI")
@@ -19,13 +19,18 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
 
         owner = get_user_model().objects.create_user("browser-owner@example.test")
         today = timezone.localdate()
-        RegistrationApplication.objects.create(
+        ngo = RegistrationApplication.objects.create(
             user=owner, role="ngo", status="approved", full_name="Fictional NGO",
             membership_plan="trial", membership_started_on=today,
             membership_expires_on=today + timedelta(days=30),
         )
-        self.client.force_login(owner)
+        manager = get_user_model().objects.create_user("browser-manager@example.test")
+        NgoAdministrator.objects.create(ngo=ngo, user=manager)
         cookie = settings.SESSION_COOKIE_NAME
+        self.client.force_login(manager)
+        admin_session = self.client.cookies[cookie].value
+        self.client = self.client_class()
+        self.client.force_login(owner)
         session = self.client.cookies[cookie].value
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
@@ -75,5 +80,54 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             page.locator("#live-ngo-toggle").click()
             select("sponsors")
             self.assertNotIn("Browser Pharmacy", page.locator("main").inner_text())
+            def add_sponsor(name, button):
+                page.get_by_role("link", name="Add sponsor", exact=True).click()
+                for field, value in {
+                    "full_name": name + " Sponsor", "email": name.lower() + "@sponsors.test",
+                    "phone": "00000000000", "address": "Synthetic street",
+                    "password": "ExamplePartner!590", "confirm_password": "ExamplePartner!590",
+                }.items():
+                    page.locator("#partner-" + field).fill(value)
+                page.locator("#partner-identity").set_input_files(
+                    {"name": "sample.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 test"}
+                )
+                page.get_by_role("button", name=button, exact=True).click()
+                page.locator(".cg-partners").get_by_text(name + " Sponsor", exact=False).wait_for()
+
+            add_sponsor("Owner", "Submit for review")
+            self.assertIn("Pending", page.locator(".cg-partners").inner_text())
+            self.assertEqual(page.get_by_role("link", name="Review", exact=True).count(), 0)
+            page.set_viewport_size({"width": 1280, "height": 800})
+            context.add_cookies([{"name": cookie, "value": admin_session, "url": self.live_server_url}])
+            page.goto(self.live_server_url + "/account/?section=applications")
+            page.locator("article").filter(has_text="Owner Sponsor").get_by_role("button", name="Approve").click()
+            page.locator(".cg-partners").get_by_text("Approved", exact=True).wait_for()
+            add_sponsor("Direct", "Register sponsor")
+            self.assertIn("Owner Sponsor", page.locator(".cg-partners").inner_text())
+            self.assertIn("Registered (2)", page.locator(".cg-partner-type").inner_text())
+            select("applications")
+            self.assertNotIn("Direct Sponsor", page.locator("main").inner_text())
+            self.assertNotIn("Owner Sponsor", page.locator("main").inner_text())
+
+            context.clear_cookies()
+            page.goto(self.live_server_url + "/login/")
+            page.locator("#signupTab").click()
+            page.locator("#role").select_option("sponsor")
+            page.locator("#ngo_reference").select_option(str(ngo.pk))
+            for key, val in {
+                "full_name": "Public Sponsor", "email": "public@sponsors.test",
+                "phone": "00000000000", "address": "Synthetic street",
+                "newPassword": "SamplePublic!987", "confirmPassword": "SamplePublic!987",
+            }.items():
+                page.locator("#" + key).fill(val)
+            page.locator("#doc_identity").set_input_files(
+                {"name": "sample.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 test"}
+            )
+            page.get_by_role("button", name="Register sponsor", exact=True).click()
+            page.locator("#gatewayFeedback").get_by_text("Sponsor registered.", exact=False).wait_for()
+            context.add_cookies([{"name": cookie, "value": session, "url": self.live_server_url}])
+            page.goto(self.live_server_url + "/account/?section=sponsors")
+            self.assertIn("Registered (3)", page.locator(".cg-partner-type").inner_text())
+            self.assertIn("Public Sponsor", page.locator(".cg-partners").inner_text())
             self.assertEqual(errors, [])
             browser.close()
