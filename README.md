@@ -10,7 +10,7 @@ Use [the local setup guide](START_HERE.md) to start the Django portal and Flutte
 - [Acceptance tests](TESTING_GUIDE.md) cover multi-role flows and database persistence.
 - [Implementation status](IMPLEMENTATION_STATUS.md) records the remaining limitations.
 
-The portal store is separate from the [canonical core, identity and audit databases](backend/database/PORTAL_POSTGRES.md). Do not point portal migrations at the core database. The shared-core adapter provides read-only access to selected records. Donations are pledges, the assistant uses rules, and the application does not process payments or provide clinical decisions.
+The portal store is separate from the [canonical core, identity and audit databases](backend/database/PORTAL_POSTGRES.md). Do not point portal migrations at the core database. The shared-core adapter provides read-only access to selected records. Donations are pledges, the assistant ranks local help topics, and the application does not process payments or provide clinical decisions.
 
 ## Preview the interface
 

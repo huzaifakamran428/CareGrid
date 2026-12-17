@@ -139,8 +139,34 @@ flutter pub get
 flutter run -d chrome --dart-define=CAREGRID_API_URL=http://127.0.0.1:8001/api/mobile/v1 --dart-define=CAREGRID_ALLOW_LOCAL_HTTP=true
 ```
 
-Use beneficiary, restaurant, or sponsor accounts in Flutter, and select
-**Open live services**. Use lab and pharmacy operator accounts on the web.
+Beneficiaries see **Home**, **Labs**, **Bookings**, **Support** and **Profile**.
+Open the Digital ID pass from Home or Profile. The bell opens notifications.
+Home also shows document and decision details, prescriptions, lab reports,
+feedback and platform help. **Open live services** still lists all permitted
+workflows for beneficiaries, restaurants and sponsors.
+
+### Check a live beneficiary account
+
+1. On upgrades, back up the portal database, keep the same database settings
+   and run `python manage.py migrate` in the mobile service. Restart both apps.
+   For a local SQLite checkout the file is `mobile.sqlite3`. Keep it private.
+2. Sign in as a Django superuser at `/django-admin/`. Open the beneficiary
+   record and set the monthly PKR limit and the lab and medicine percentages.
+   All three default to zero. This setup applies to the integrated portal.
+3. On the web, an approved lab in the same NGO publishes future test slots.
+   Search a lab or category in Flutter and confirm a booking. Open Bookings
+   to reschedule, cancel or download a report once the lab completes the test.
+   Ask the approved pharmacy to review uploaded prescriptions on the web.
+4. The monthly allowance covers both labs and medicines. A booking reserves
+   support when requested. A pharmacy quote reserves support at review.
+   Cancellation or rejection releases the corresponding reservation. Completed
+   and dispensed services count in the month the support was reserved.
+   The displayed amounts do not trigger money transfers.
+5. Optional local OCR uses Tesseract for images and Poppler for the first
+   page of PDFs (`brew install tesseract poppler` on macOS). Upload and manual
+   review work without OCR. Always check scans against the original.
+   Use fictional files. Chat searches a local set of platform help topics.
+
 No emulator necessary. For multiple web accounts use separate browser profiles
 or private windows; tabs in the same profile share a session. OTP resend
 requires at least one minute. Sign out and sign in after switching portal modes.

@@ -4,7 +4,8 @@ from .models import Beneficiary, MobileSession, EmailChallenge
 
 @admin.register(Beneficiary)
 class BeneficiaryAdmin(admin.ModelAdmin):
-    list_display = ("id", "ngo_reference", "account_status", "card_status", "updated_at")
+    list_display = ("id", "full_name", "ngo_name", "account_status", "card_status", "monthly_limit", "lab_percent", "medicine_percent")
+    search_fields = ("full_name", "user__email", "digital_id")
     list_filter = ("account_status", "card_status")
     readonly_fields = ("updated_at",)
 

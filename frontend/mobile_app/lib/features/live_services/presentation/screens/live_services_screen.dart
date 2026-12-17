@@ -16,142 +16,333 @@ class _LiveServicesScreenState extends State<LiveServicesScreen> {
   String? _error;
   bool _busy = false;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+  }
+
   Future<void> _load() async {
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final data = await widget.api.request('workflows/');
       if (mounted) setState(() => _modules = data['modules'] as List<dynamic>);
     } catch (e) {
-      if (mounted) setState(() => _error = e is MobileApiException ? e.message : 'Unable to load services.');
-    } finally { if (mounted) setState(() => _busy = false); }
+      if (mounted)
+        setState(() => _error =
+            e is MobileApiException ? e.message : 'Unable to load services.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('CareGrid services'), actions: [IconButton(onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))]),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (_busy) const LinearProgressIndicator(),
-      if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      if (!_busy && _error == null && _modules.isEmpty) const Text('No services available for this account.'),
-      for (final item in _modules) Card(child: ListTile(title: Text('${item['label']}'), trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ModuleScreen(api: widget.api, module: item['id'] as String, title: item['label'] as String))))),
-    ]),
-  );
+        appBar: AppBar(title: const Text('CareGrid services'), actions: [
+          IconButton(
+              onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))
+        ]),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Text(_error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (!_busy && _error == null && _modules.isEmpty)
+            const Text('No services available for this account.'),
+          for (final item in _modules)
+            Card(
+                child: ListTile(
+                    title: Text('${item['label']}'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => LiveModuleScreen(
+                                api: widget.api,
+                                module: item['id'] as String,
+                                title: item['label'] as String))))),
+        ]),
+      );
 }
 
-class _ModuleScreen extends StatefulWidget {
-  const _ModuleScreen({required this.api, required this.module, required this.title});
+class LiveModuleScreen extends StatefulWidget {
+  const LiveModuleScreen(
+      {required this.api,
+      required this.module,
+      required this.title,
+      this.initialAction});
+  final String? initialAction;
   final MobileApi api;
   final String module, title;
   @override
-  State<_ModuleScreen> createState() => _ModuleScreenState();
+  State<LiveModuleScreen> createState() => LiveModuleScreenState();
 }
 
-class _ModuleScreenState extends State<_ModuleScreen> {
-  Map<String,dynamic>? _page;
+class LiveModuleScreenState extends State<LiveModuleScreen> {
+  Map<String, dynamic>? _page;
+  bool _opened = false;
   String? _error;
   bool _busy = false;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+  }
+
   Future<void> _load() async {
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final data = await widget.api.request('workflows/${widget.module}/');
-      if (mounted) setState(() => _page = data);
+      if (!mounted) return;
+      setState(() => _page = data);
+      if (!_opened && widget.initialAction != null) {
+        _opened = true;
+        for (final form in data['forms'] as List) {
+          if (form['action'] == widget.initialAction) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _action(Map<String, dynamic>.from(form as Map));
+            });
+          }
+        }
+      }
     } catch (e) {
-      if (mounted) setState(() { _page = null; _error = e is MobileApiException ? e.message : 'Unable to read records.'; });
-    } finally { if (mounted) setState(() => _busy = false); }
+      if (mounted)
+        setState(() {
+          _page = null;
+          _error =
+              e is MobileApiException ? e.message : 'Unable to read records.';
+        });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
-  Future<void> _action(Map<String,dynamic> spec, [String? id]) async {
+
+  Future<void> _action(Map<String, dynamic> spec, [String? id]) async {
     if (_busy) return;
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => _ActionScreen(api: widget.api, module: widget.module, spec: spec, id: id)));
+    for (final field in spec['fields'] as List) {
+      if (field['kind'] == 'select' &&
+          field['required'] == true &&
+          (field['options'] as List).isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                'No options for ${field["label"]} yet. Contact your NGO.')));
+        return;
+      }
+    }
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => _ActionScreen(
+            api: widget.api, module: widget.module, spec: spec, id: id)));
     if (mounted && saved == true) await _load();
   }
+
   Future<void> _download(String id) async {
-    try { await widget.api.saveWorkflowDocument(widget.module,id); }
-    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is MobileApiException ? e.message : 'Download unavailable.'))); }
+    try {
+      await widget.api.saveWorkflowDocument(widget.module, id);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e is MobileApiException
+                ? e.message
+                : 'Download unavailable.')));
+    }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title), actions: [IconButton(onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))]),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (_busy) const LinearProgressIndicator(),
-      if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      if (_page != null) ...[
-        Text('${_page!['description']}'),
-        for (final spec in _page!['forms'] as List) Padding(padding: const EdgeInsets.only(top: 8),child: FilledButton(onPressed: _busy ? null : () => _action(Map<String,dynamic>.from(spec as Map)),child: Text('${spec['label']}'))),
-        const SizedBox(height: 16),
-        if ((_page!['records'] as List).isEmpty) const Text('No records yet.'),
-        for (final record in _page!['records'] as List) Card(child: Padding(padding: const EdgeInsets.all(16),child: Column(crossAxisAlignment: CrossAxisAlignment.start,children:[
-          Text('${record['title']}',style: Theme.of(context).textTheme.titleMedium),
-          for (final item in (record['details'] as Map).entries) Padding(padding: const EdgeInsets.only(top:6),child: Text('${item.key}: ${item.value}')),
-          if (record['download']==true) TextButton.icon(onPressed: _busy ? null : () => _download(record['id'] as String), icon: const Icon(Icons.download),label: const Text('Download document')),
-          for (final spec in record['actions'] as List) OutlinedButton(onPressed: _busy ? null : () => _action(Map<String,dynamic>.from(spec as Map),record['id'] as String),child: Text('${spec['label']}')),
-        ]))),
-      ],
-    ]),
-  );
+        appBar: AppBar(title: Text(widget.title), actions: [
+          IconButton(
+              onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))
+        ]),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Text(_error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (_page != null) ...[
+            Text('${_page!['description']}'),
+            for (final spec in _page!['forms'] as List)
+              Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () =>
+                              _action(Map<String, dynamic>.from(spec as Map)),
+                      child: Text('${spec['label']}'))),
+            const SizedBox(height: 16),
+            if ((_page!['records'] as List).isEmpty)
+              const Text('No records yet.'),
+            for (final record in _page!['records'] as List)
+              Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${record['title']}',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            for (final item
+                                in (record['details'] as Map).entries)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text('${item.key}: ${item.value}')),
+                            if (record['download'] == true)
+                              TextButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _download(record['id'] as String),
+                                  icon: const Icon(Icons.download),
+                                  label: const Text('Download document')),
+                            for (final spec in record['actions'] as List)
+                              OutlinedButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _action(
+                                          Map<String, dynamic>.from(
+                                              spec as Map),
+                                          record['id'] as String),
+                                  child: Text('${spec['label']}')),
+                          ]))),
+          ],
+        ]),
+      );
 }
 
 class _ActionScreen extends StatefulWidget {
-  const _ActionScreen({required this.api, required this.module, required this.spec, this.id});
+  const _ActionScreen(
+      {required this.api, required this.module, required this.spec, this.id});
   final MobileApi api;
   final String module;
-  final Map<String,dynamic> spec;
+  final Map<String, dynamic> spec;
   final String? id;
   @override
   State<_ActionScreen> createState() => _ActionScreenState();
 }
+
 class _ActionScreenState extends State<_ActionScreen> {
   final _key = GlobalKey<FormState>();
-  final _values = <String,String>{};
-  final _files = <String,PlatformFile>{};
-  bool _busy=false;
+  final _values = <String, String>{};
+  final _files = <String, PlatformFile>{};
+  bool _busy = false;
   String? _error;
   Future<void> _pick(String name) async {
     try {
-      final result = await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['pdf','png','jpg','jpeg'],withData:true);
+      final result = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+          withData: true);
       if (result != null && mounted) {
-        if (result.files.single.size > 5*1024*1024) {setState(()=>_error='Maximum file size is 5 MB.');return;}
-        setState(()=>_files[name]=result.files.single);
+        if (result.files.single.size > 5 * 1024 * 1024) {
+          setState(() => _error = 'Maximum file size is 5 MB.');
+          return;
+        }
+        setState(() => _files[name] = result.files.single);
       }
-    } catch (_) {if(mounted)setState(()=>_error='Unable to choose a file.');}
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Unable to choose a file.');
+    }
   }
+
   Future<void> _submit() async {
     if (_busy || !_key.currentState!.validate()) return;
     _key.currentState!.save();
-    for(final field in widget.spec['fields'] as List){
-      if(field['kind']=='file' && field['required']==true && !_files.containsKey(field['name'])){
-        setState(()=>_error='Please choose the required document.');return;
+    for (final field in widget.spec['fields'] as List) {
+      if (field['kind'] == 'file' &&
+          field['required'] == true &&
+          !_files.containsKey(field['name'])) {
+        setState(() => _error = 'Please choose the required document.');
+        return;
       }
     }
-    setState((){_busy=true;_error=null;});
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await widget.api.workflowAction(widget.module,{'action':widget.spec['action'] as String,if(widget.id!=null)'record_id':widget.id!,..._values},_files);
-      if(mounted) Navigator.pop(context,true);
-    } catch(e){
-      if(mounted)setState(()=>_error=e is MobileApiException?e.message:'Unable to save this record.');
-    } finally {if(mounted)setState(()=>_busy=false);}
+      await widget.api.workflowAction(
+          widget.module,
+          {
+            'action': widget.spec['action'] as String,
+            if (widget.id != null) 'record_id': widget.id!,
+            ..._values
+          },
+          _files);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted)
+        setState(() => _error = e is MobileApiException
+            ? e.message
+            : 'Unable to save this record.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
+
   Widget _field(Map f) {
-    final name=f['name'] as String;
-    final kind=f['kind'];
-    final label=f['label'] as String;
-    String? requiredValue(String? value)=>f['required']==true && (value??'').trim().isEmpty?'Required':null;
-    if(kind=='file') return OutlinedButton.icon(onPressed:_busy?null:()=>_pick(name),icon:const Icon(Icons.upload_file),label:Text(_files[name]?.name??label));
-    if(kind=='select') return DropdownButtonFormField<String>(
-      decoration:InputDecoration(labelText:label),isExpanded:true,
-      items:(f['options'] as List).map((o)=>DropdownMenuItem<String>(value:o['value'] as String,child:Text(o['label'] as String,overflow:TextOverflow.ellipsis))).toList(),
-      onChanged:_busy?null:(v)=>setState(()=>_values[name]=v??''),validator:requiredValue,onSaved:(v)=>_values[name]=v??'');
-    return TextFormField(enabled:!_busy,obscureText:kind=='password',decoration:InputDecoration(labelText:label,hintText:kind=='datetime'?'2027-01-01T12:00:00Z':null),
-      keyboardType:kind=='number'?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
-      validator:requiredValue,onSaved:(v)=>_values[name]=kind=='password'?(v??''):(v??'').trim());
+    final name = f['name'] as String;
+    final kind = f['kind'];
+    final label = f['label'] as String;
+    String? requiredValue(String? value) =>
+        f['required'] == true && (value ?? '').trim().isEmpty
+            ? 'Required'
+            : null;
+    if (kind == 'file')
+      return OutlinedButton.icon(
+          onPressed: _busy ? null : () => _pick(name),
+          icon: const Icon(Icons.upload_file),
+          label: Text(_files[name]?.name ?? label));
+    if (kind == 'select')
+      return DropdownButtonFormField<String>(
+          decoration: InputDecoration(labelText: label),
+          isExpanded: true,
+          items: (f['options'] as List)
+              .map((o) => DropdownMenuItem<String>(
+                  value: o['value'] as String,
+                  child: Text(o['label'] as String,
+                      overflow: TextOverflow.ellipsis)))
+              .toList(),
+          onChanged:
+              _busy ? null : (v) => setState(() => _values[name] = v ?? ''),
+          validator: requiredValue,
+          onSaved: (v) => _values[name] = v ?? '');
+    return TextFormField(
+        enabled: !_busy,
+        obscureText: kind == 'password',
+        decoration: InputDecoration(
+            labelText: label,
+            hintText: kind == 'datetime' ? '2027-01-01T12:00:00Z' : null),
+        keyboardType: kind == 'number'
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        validator: requiredValue,
+        onSaved: (v) =>
+            _values[name] = kind == 'password' ? (v ?? '') : (v ?? '').trim());
   }
+
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('${widget.spec['label']}')),body:Form(key:_key,child:ListView(padding:const EdgeInsets.all(18),children:[
-    if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    for(final field in widget.spec['fields'] as List)Padding(padding:const EdgeInsets.only(bottom:14),child:_field(field as Map)),
-    if((widget.spec['fields'] as List).isEmpty) const Text('Confirm this action.'),
-    FilledButton(onPressed:_busy?null:_submit,child:Text(_busy?'Saving…':'Confirm')),
-  ])));
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(title: Text('${widget.spec['label']}')),
+      body: Form(
+          key: _key,
+          child: ListView(padding: const EdgeInsets.all(18), children: [
+            if (_error != null)
+              Text(_error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            for (final field in widget.spec['fields'] as List)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _field(field as Map)),
+            if ((widget.spec['fields'] as List).isEmpty)
+              Text(widget.spec['action'] == 'delete'
+                  ? 'Delete this submitted prescription and its file permanently?'
+                  : 'Confirm this action.'),
+            FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(_busy ? 'Saving…' : 'Confirm')),
+          ])));
 }

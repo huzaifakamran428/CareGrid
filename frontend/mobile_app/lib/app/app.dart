@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme/caregrid_theme.dart';
+import '../features/beneficiary/presentation/widgets/beneficiary_navigation.dart';
 import '../features/beneficiary/presentation/screens/live_beneficiary_workspace.dart';
 import '../features/sponsor/presentation/screens/sponsor_workspace.dart';
 import '../features/chatbot/presentation/screens/chatbot_screen.dart';
@@ -118,17 +119,7 @@ class _BeneficiaryShellState extends State<BeneficiaryShell> {
     ];
     return Scaffold(
       body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.biotech_outlined), selectedIcon: Icon(Icons.biotech_rounded), label: 'Labs'),
-          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month_rounded), label: 'Bookings'),
-          NavigationDestination(icon: Icon(Icons.support_agent_outlined), selectedIcon: Icon(Icons.support_agent_rounded), label: 'Support'),
-          NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
-        ],
-      ),
+      bottomNavigationBar: BeneficiaryNavigation(index: _tab, onSelected: (i) => setState(() => _tab = i)),
     );
   }
 }

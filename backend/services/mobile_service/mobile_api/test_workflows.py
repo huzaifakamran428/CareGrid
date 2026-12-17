@@ -392,3 +392,97 @@ class WorkflowTests(TestCase):
         self.assertEqual(self.client.post(target, {"role":"lab"}).status_code, 403)
         self.client.force_login(self.restaurant)
         self.assertEqual(self.client.post(target, {"role":"restaurant"}).status_code, 403)
+
+    def test_dashboard_and_rescheduling_use_current_person_and_prices(self):
+        from .models import RegistrationDocument
+        root = '/api/mobile/v1/beneficiary/me/'
+        def overview(user):
+            self.client.force_authenticate(user)
+            return self.client.get(root).json()['dashboard']
+        beneficiary = Beneficiary.objects.get(user=self.ben)
+        beneficiary.monthly_limit = 900
+        beneficiary.lab_percent = 80
+        beneficiary.save()
+        RegistrationDocument.objects.create(application=App.objects.get(user=self.ben),
+            kind='photo', filename='photo.jpg', content_type='image/jpeg', content=b'no raw file in profile')
+        Notice.objects.create(recipient=self.ben, text='New slot')
+        own = overview(self.ben)
+        self.assertEqual(own['application']['documents'], [{'kind':'photo','filename':'photo.jpg'}])
+        self.assertEqual(own['unread'], 1)
+        self.assertEqual(overview(self.outside)['unread'], 0)
+        self.assertEqual(overview(self.outside)['application']['documents'], [])
+        for day in (1,2):
+            self.call(self.lab,'lab','create_test',name='CBC',price='1000.00',category='Blood Tests',
+                      starts_at=(timezone.now()+timedelta(days=day)).isoformat(),capacity=1)
+        one,two = LabTest.objects.order_by('starts_at')
+        offer = self.call(self.ben,'lab').json()['records'][0]['slot']
+        self.assertEqual(offer['due'], 200)
+        self.assertEqual(offer['category'], 'Blood Tests')
+        self.call(self.ben,'lab','book',one.pk,expected_due='1',expected=400)
+        self.call(self.ben,'lab','book',one.pk,expected_due='200')
+        self.assertEqual(overview(self.ben)['welfare']['balance'], 100)
+        booking = Booking.objects.get()
+        self.call(self.lab,'lab','approve',booking.pk)
+        history = self.call(self.ben,'lab').json()['records'][-1]['booking']
+        self.assertEqual(history['alternatives'][0]['due'], 200)
+        self.call(self.outside,'lab','reschedule',booking.pk,slot_id=two.pk,expected=404)
+        self.call(self.ben,'lab','reschedule',booking.pk,slot_id=two.pk,expected_due=200)
+        booking.refresh_from_db()
+        self.assertEqual((booking.test,booking.status), (two,'requested'))
+        self.assertEqual(Booking.objects.count(), 1)
+        self.call(self.ben,'lab','cancel',booking.pk)
+        self.assertEqual(overview(self.ben)['welfare']['balance'], 900)
+        self.call(self.ben,'lab','book',one.pk)
+        pk = Booking.objects.latest('pk').pk
+        self.call(self.lab,'lab','approve',pk)
+        self.call(self.lab,'lab','complete',pk,multipart=True,report=SimpleUploadedFile('test.pdf',b'%PDF-1.4 file'))
+        self.assertEqual(overview(self.ben)['report']['id'],pk)
+        self.assertIsNone(overview(self.outside)['report'])
+
+    def test_prescription_changes_and_shared_allowance(self):
+        from unittest.mock import patch
+        from mobile_api.welfare import allowance
+        person = Beneficiary.objects.get(user=self.ben)
+        person.medicine_percent, person.lab_percent, person.monthly_limit = 70, 80, 100
+        person.save()
+        self.call(self.lab,'lab','create_test',name='Test',price=100,starts_at=self.future,capacity=1)
+        self.call(self.ben,'lab','book',LabTest.objects.get().pk)
+        pharmacy = str(App.objects.get(user=self.pharmacy).pk)
+        def doc():
+            return SimpleUploadedFile('test.pdf', b'%PDF-1.4 synthetic')
+        with patch('services.pharmacy_service.apps.live_workflows.workflows.scan_document', return_value='synthetic scan'):
+            self.call(self.ben,'pharmacy','submit',multipart=True,pharmacy=pharmacy,document=doc())
+            rx = Prescription.objects.get()
+            self.call(self.outside,'pharmacy','delete',rx.pk,expected=404)
+            self.call(self.ben,'pharmacy','update',rx.pk,multipart=True,document=doc(),note='Replacement')
+            rx.refresh_from_db()
+            self.assertEqual((rx.note,rx.scan_text), ('Replacement','synthetic scan'))
+            self.call(self.ben,'pharmacy','delete',rx.pk)
+            self.assertFalse(Prescription.objects.exists())
+            self.call(self.ben,'pharmacy','submit',multipart=True,pharmacy=pharmacy,document=doc())
+        rx = Prescription.objects.get()
+        self.call(self.pharmacy,'pharmacy','review',rx.pk,quoted_amount=100,pharmacy_note='Reviewed')
+        rx.refresh_from_db()
+        self.assertEqual(rx.subsidy, 20)
+        self.assertEqual(allowance(person,self.ngo)['balance'], 0)
+        self.call(self.ben,'pharmacy','delete',rx.pk,expected=400)
+        self.call(self.ben,'pharmacy','update',rx.pk,multipart=True,document=doc(),expected=400)
+        self.call(self.ben,'assistant','ask',question='Where are my medical reports?')
+        self.assertIn('Medical Reports', self.call(self.ben,'assistant').json()['records'][0]['details']['Answer'])
+        self.assertEqual(self.call(self.outside,'assistant').json()['records'], [])
+
+    def test_platform_help_distinguishes_booking_from_changes_and_reports(self):
+        from services.feedback_service.apps.live_workflows.assistant import answer_for
+        for question, instruction in (
+            ('How do I reschedule a lab booking?', 'Reschedule'),
+            ('How can I cancel my lab test appointment?', 'Cancel'),
+            ('Book a laboratory test', 'View & Book'),
+            ('My lab report', 'Medical Reports'),
+            ('How do I replace a prescription?', 'Update prescription'),
+            ('Where are notifications?', 'bell'),
+            ('How do I update my phone?', 'Profile'),
+            ('How does booking work?', 'View & Book'),
+            ('How do I upload my prescription?', 'Upload Prescription'),
+        ):
+            with self.subTest(question=question):
+                self.assertIn(instruction, answer_for(question))
