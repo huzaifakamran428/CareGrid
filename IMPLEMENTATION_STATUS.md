@@ -14,10 +14,10 @@ Original design assets, paths and standalone services have been retained.
 | Participants | Sponsors who sign up themselves or are added by the assigned NGO Admin register immediately. Owner-submitted sponsors and provider applications require NGO Admin review. | NGO web |
 | System administration | Added account oversight, annual license activation/renewal, food oversight, audit and complaint resolution | Web |
 | Food | Listings, collection request/approval/rejection, collection, assignment of portions to eligible individuals, distribution, beneficiary allocation history | Restaurant and beneficiary mobile, NGO and System Admin web |
-| Laboratory | Slots and availability, booking, approval/rejection/cancellation, private result upload/download | Beneficiary mobile, laboratory web |
-| Pharmacy | Prescription upload/download, manual review/quote/rejection, dispensing status | Beneficiary mobile, pharmacy web |
+| Laboratory | Category search, slots, shared monthly subsidy, booking, rescheduling, approval/rejection/cancellation, private result upload/download | Beneficiary mobile, laboratory web |
+| Pharmacy | Prescription upload/download, update/delete before review, optional local OCR, manual review/quote/rejection, subsidy and dispensing status | Beneficiary mobile, pharmacy web |
 | Sponsorship | New persistent donation pledges and NGO acknowledgement/decline, admin oversight | Sponsor mobile, NGO and admin web |
-| Support | Existing beneficiary complaints, new live response/status, rule-based FAQ chat history | Mobile/web by role |
+| Support | Complaint tracking and responses, ranked local FAQ chat with saved history | Mobile/web by role |
 | Feedback | Completed-service rating, review visibility and duplicate check | Beneficiary mobile; provider/NGO/admin web |
 | Notifications | Persistent in-app notification records and mark read | Mobile/web |
 | Audit | Actor, entity, action and timestamp for new workflow actions; existing NGO activity records retained | NGO/admin web |
@@ -41,9 +41,9 @@ treated as live implementations.
   individually. Lab and pharmacy operators use web; Flutter's intended
   authenticated roles remain beneficiary, restaurant and sponsor.
 - Donations are pledges and recorded acknowledgements only. No payment
-  processing, bank transfer, refunds, reconciled balances, subsidies or
+  processing, bank transfer, refunds, reconciled balances, subsidy payouts or
   verified financial receipts. No map/geocoding/route service, real push/SMS,
-  third-party identity/CNIC verification, OCR, real-time tracking,
+  third-party identity/CNIC verification, verified medicine extraction, real-time tracking,
   clinical decision-making or connected AI model.
 - Documents are protected for authenticated roles, use size and basic
   signature checks, and are saved to the portal database. Malware scanning,

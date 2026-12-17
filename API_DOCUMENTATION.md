@@ -23,6 +23,25 @@ Files have a 5 MB limit and basic signatures for PDF/JPEG/PNG. No automatic
 verification of authenticity and no malware scanning; local fictional files only.
 For browser POST, include a CSRF token; credentials are same-origin.
 
+### Beneficiary dashboard
+
+- GET `beneficiary/me/` includes `dashboard` for a portal beneficiary. It
+  contains the unread count, linked application and document names, welfare
+  allowance, latest prescription and latest completed report when available.
+  Files are retrieved separately through authorized workflow downloads.
+- GET `workflows/lab/` includes structured `slot` or `booking` data alongside
+  the web record. Prices, subsidies and patient amounts are in PKR. Use the
+  slot record ID for `book` and the booking ID for `cancel` or `reschedule`.
+  Rescheduling also needs `slot_id` from the listed alternatives. Send
+  `expected_due` when booking or moving so a changed quote requires review.
+- POST `workflows/pharmacy/` accepts `submit` with an approved pharmacy ID
+  and a document. The owner can `update` the document, `cancel` or `delete`
+  by record ID while submitted. A pharmacy review sets the final quote.
+- GET/POST `beneficiary/me/complaints/` tracks support cases. Use
+  `workflows/feedback/` to rate eligible services, `workflows/notifications/`
+  for notices and `workflows/assistant/` for platform help and history.
+  These workflows use the signed-in account and existing role checks.
+
 ### Sponsor registration
 
 Public web sign-up and multipart POST `auth/signup/` with role `sponsor`
