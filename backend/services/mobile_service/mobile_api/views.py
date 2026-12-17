@@ -108,7 +108,8 @@ class Profile(APIView):
             return Response({"role":role,"full_name":app.full_name,"email":request.user.email,
                 "phone":app.phone,"address":app.address,"account_status":"active","application_status":app.status})
         p = current_profile(request)
-        return Response({"full_name": p.full_name, "email": request.user.email,
+        from .dashboard import overview
+        return Response({"dashboard": overview(p), "full_name": p.full_name, "email": request.user.email,
                          "cnic": p.cnic, "phone": p.phone, "address": p.address,
                          "ngo_name": p.ngo_name, "ngo_reference": p.ngo_reference,
                          "account_status": p.account_status, "role": "beneficiary",
