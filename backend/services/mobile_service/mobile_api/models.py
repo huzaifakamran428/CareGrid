@@ -1,6 +1,7 @@
 import uuid
 from django.conf import settings
 from django.db import models
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 class Beneficiary(models.Model):
     class AccountStatus(models.TextChoices):
@@ -20,6 +21,11 @@ class Beneficiary(models.Model):
     address = models.CharField(max_length=500, blank=True)
     phone = models.CharField(max_length=32, blank=True)
     account_status = models.CharField(max_length=12, choices=AccountStatus.choices, default=AccountStatus.PENDING)
+    # No allowance is promised until the administrator assigns one.
+    monthly_limit = models.DecimalField(max_digits=10, decimal_places=2, default=0,
+        validators=[MinValueValidator(0)], verbose_name="Monthly subsidy limit (PKR)")
+    lab_percent = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
+    medicine_percent = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
     digital_id = models.CharField(max_length=80, unique=True, null=True, blank=True)
     card_status = models.CharField(max_length=12, choices=CardStatus.choices, default=CardStatus.NOT_ISSUED)
     issued_at = models.DateField(null=True, blank=True)
