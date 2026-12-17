@@ -1,66 +1,177 @@
+"""Lab offers, beneficiary bookings and provider review share one workflow."""
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
-from mobile_api.workflow_common import *
+from rest_framework.exceptions import NotFound, ValidationError
+from mobile_api.workflow_common import (
+    Beneficiary, audit, beneficiary_card_required, field, form, future, get,
+    integer, money, notice, page, record, require, text, upload,
+)
+from mobile_api.welfare import allowance, discount
 from .models import LabTest, Booking
 
+CATEGORIES = ('Blood Tests', 'Diabetes', 'Liver & Kidney', 'Radiology', 'Other')
+INACTIVE = ('cancelled', 'rejected')
+
+
 def tests(ctx):
-    require(ctx,'lab','beneficiary')
-    qs=LabTest.objects.filter(ngo=ctx.ngo).select_related('lab')
-    return qs.filter(lab=ctx.user) if ctx.role=='lab' else qs.filter(enabled=True,starts_at__gt=timezone.now(),lab__is_active=True,lab__registrationapplication__status='approved')
+    require(ctx, 'lab', 'beneficiary')
+    qs = LabTest.objects.filter(ngo=ctx.ngo)
+    if ctx.role == 'lab':
+        return qs.filter(lab=ctx.user)
+    return qs.filter(enabled=True, starts_at__gt=timezone.now(), lab__is_active=True,
+                     lab__registrationapplication__role='lab',
+                     lab__registrationapplication__requested_ngo=ctx.ngo,
+                     lab__registrationapplication__status='approved')
+
 
 def bookings(ctx):
-    qs=Booking.objects.filter(ngo=ctx.ngo).select_related('test','beneficiary')
-    return qs.filter(test__lab=ctx.user) if ctx.role=='lab' else qs.filter(beneficiary=ctx.user)
+    require(ctx, 'lab', 'beneficiary')
+    qs = Booking.objects.filter(ngo=ctx.ngo, test__ngo=ctx.ngo)
+    return qs.filter(test__lab=ctx.user) if ctx.role == 'lab' else qs.filter(beneficiary=ctx.user)
+
 
 def load(ctx):
-    forms=[]
-    if ctx.role=='lab': forms=[form('create_test','Add diagnostic test and slot',[field('name','Test name'),field('instructions','Preparation instructions',required=False),field('price','Price (PKR)','number'),field('starts_at','Slot date/time (UTC)','datetime'),field('capacity','Capacity','number')])]
-    rows=[]
-    for obj in tests(ctx).order_by('starts_at')[:100]:
-        actions=[]
-        if ctx.role=='lab' and obj.enabled: actions=[form('disable','Close slot')]
-        if ctx.role=='beneficiary': actions=[form('book','Request booking')]
-        rows.append(record(obj,obj.name,{'Type':'Diagnostic slot','Lab':obj.lab.get_full_name() or obj.lab.get_username(),'Starts (UTC)':obj.starts_at,'Price (PKR)':obj.price,'Capacity':obj.capacity,'Booked':obj.bookings.exclude(status__in=['cancelled','rejected']).count(),'Status':'Open' if obj.enabled else 'Closed','Instructions':obj.instructions},actions))
-    for b in bookings(ctx).defer('report').order_by('-created_at')[:100]:
-        actions=[]
-        if ctx.role=='lab' and b.status=='requested': actions=[form('approve','Approve appointment'),form('reject','Reject appointment')]
-        if ctx.role=='lab' and b.status=='approved': actions=[form('complete','Upload report and complete',[field('report','Diagnostic report (PDF/JPEG/PNG)','file')])]
-        if ctx.role=='beneficiary' and b.status in ('requested','approved'): actions=[form('cancel','Cancel appointment')]
-        details={'Type':'Booking','Slot':b.test.starts_at,'Status':b.status,'Price (PKR)':b.price}
-        if ctx.role=='lab': details['Patient']=b.beneficiary.get_full_name() or b.beneficiary.get_username()
-        rows.append(record(b,b.test.name,details,actions,download=bool(b.report_type)))
-    return page('Laboratory and appointments',forms,rows,'Book a diagnostic slot, review requests, and exchange private reports.')
+    forms, rows = [], []
+    if ctx.role == 'lab':
+        forms.append(form('create_test', 'Add diagnostic test and slot', [
+            field('name', 'Test name'),
+            field('category', 'Category', 'select', required=False,
+                  options=[{'label': c, 'value': c} for c in CATEGORIES]),
+            field('instructions', 'Preparation instructions', required=False),
+            field('turnaround', 'Report turnaround', required=False),
+            field('price', 'Standard price (PKR)', 'number'),
+            field('starts_at', 'Slot date/time (UTC)', 'datetime'),
+            field('capacity', 'Capacity', 'number'),
+        ]))
+    else:
+        plan = allowance(Beneficiary.objects.get(user=ctx.user), ctx.ngo)
+
+    alternatives = {}
+    slots = tests(ctx).select_related('lab__registrationapplication').annotate(
+        taken=Count('bookings', filter=~Q(bookings__status__in=INACTIVE)),
+        mine=Count('bookings', filter=Q(bookings__beneficiary=ctx.user) & ~Q(bookings__status__in=INACTIVE)),
+    ).order_by('starts_at', 'pk')
+    for slot in slots:
+        left = max(0, slot.capacity - slot.taken)
+        actions = []
+        if ctx.role == 'lab' and slot.enabled:
+            actions = [form('disable', 'Close slot')]
+        elif ctx.role == 'beneficiary' and left and not slot.mine:
+            actions = [form('book', 'Request booking')]
+        lab = slot.lab.registrationapplication.full_name
+        details = {'Type': 'Diagnostic slot', 'Lab': lab, 'Category': slot.category,
+                   'Starts (UTC)': slot.starts_at, 'Price (PKR)': slot.price,
+                   'Capacity': slot.capacity, 'Booked': slot.taken,
+                   'Status': 'Open' if slot.enabled else 'Closed',
+                   'Instructions': slot.instructions, 'Turnaround': slot.turnaround}
+        row = record(slot, slot.name, details, actions)
+        if ctx.role == 'beneficiary':
+            if left and not slot.mine:
+                alternatives.setdefault((slot.lab_id, slot.name), []).append(slot)
+            credit = discount(plan, slot.price, 'lab')
+            row['slot'] = {
+                'lab': lab, 'lab_id': slot.lab_id, 'category': slot.category,
+                'starts_at': slot.starts_at, 'available': left, 'booked': bool(slot.mine),
+                'instructions': slot.instructions, 'turnaround': slot.turnaround,
+                'price': slot.price, 'subsidy': credit, 'due': slot.price - credit,
+            }
+        rows.append(row)
+
+    history = bookings(ctx).select_related('test__lab__registrationapplication', 'beneficiary').defer('report')
+    for b in history.order_by('-created_at', '-pk'):
+        actions = []
+        if ctx.role == 'lab' and b.status == 'requested':
+            actions = [form('approve', 'Approve appointment'), form('reject', 'Reject appointment')]
+        if ctx.role == 'lab' and b.status == 'approved':
+            actions = [form('complete', 'Upload report and complete', [field('report', 'Diagnostic report (PDF/JPEG/PNG)', 'file')])]
+        if ctx.role == 'beneficiary' and b.status in ('requested', 'approved'):
+            actions = [form('cancel', 'Cancel appointment')]
+        details = {'Type': 'Booking', 'Slot': b.test.starts_at, 'Status': b.status,
+                   'Price (PKR)': b.price, 'Subsidy (PKR)': b.subsidy, 'Patient share (PKR)': b.price - b.subsidy}
+        if ctx.role == 'lab':
+            details['Patient'] = b.beneficiary.get_full_name() or b.beneficiary.get_username()
+        row = record(b, b.test.name, details, actions, download=bool(b.report_type))
+        if ctx.role == 'beneficiary':
+            row['booking'] = {
+                'slot_id': b.test_id, 'lab_id': b.test.lab_id,
+                'lab': b.test.lab.registrationapplication.full_name, 'starts_at': b.test.starts_at,
+                'status': b.status, 'price': b.price, 'subsidy': b.subsidy, 'due': b.price - b.subsidy,
+                'instructions': b.test.instructions, 'turnaround': b.test.turnaround,
+            }
+            if actions:
+                released = b.subsidy if plan['month'] == b.funding_month else 0
+                revised = {**plan, 'balance': max(0, plan['limit'] - plan['used'] + released)}
+                row['booking']['alternatives'] = [
+                    {'slot_id': s.pk, 'starts_at': s.starts_at, 'due': s.price - discount(revised, s.price, 'lab')}
+                    for s in alternatives.get((b.test.lab_id, b.test.name), [])
+                ]
+        rows.append(row)
+    return page('Laboratory and appointments', forms, rows,
+                'Book a diagnostic slot, review requests, and exchange private reports.')
+
+
+def reserve(ctx, pk, data, *, move):
+    require(ctx, 'beneficiary', write=True)
+    person = Beneficiary.objects.select_for_update().get(user=ctx.user)
+    beneficiary_card_required(ctx)
+    current = get(bookings(ctx), pk, True) if move else None
+    slot = get(tests(ctx), data.get('slot_id') if move else pk, True)
+    if move and (current.status not in ('requested', 'approved') or current.test_id == slot.pk
+                 or current.test.lab_id != slot.lab_id or current.test.name != slot.name):
+        raise ValidationError('Select a different time for the same lab and test.')
+    taken = slot.bookings.exclude(status__in=INACTIVE)
+    if taken.count() >= slot.capacity or taken.filter(beneficiary=ctx.user).exists():
+        raise ValidationError('Slot is full or already booked.')
+    plan = allowance(person, ctx.ngo, exclude_booking=current.pk if move else None)
+    credit = discount(plan, slot.price, 'lab')
+    if 'expected_due' in data and money(data, 'expected_due') != slot.price - credit:
+        raise ValidationError('The price has changed. Refresh your labs and check the new amount.')
+    obj = current or Booking(beneficiary=ctx.user, ngo=ctx.ngo)
+    obj.test, obj.price, obj.status = slot, slot.price, 'requested'
+    obj.subsidy, obj.funding_month = credit, plan['month']
+    obj.save()
+    notice(slot.lab, ('Rescheduled booking: ' if move else 'New booking: ') + slot.name)
+    return obj
+
 
 @transaction.atomic
-def perform(ctx,action,pk,data,files):
-    require(ctx,'beneficiary','lab',write=True)
-    if action=='create_test':
-        require(ctx,'lab',write=True)
-        obj=LabTest.objects.create(lab=ctx.user,ngo=ctx.ngo,name=text(data,'name',160),instructions=text(data,'instructions',500,False),price=money(data,'price'),starts_at=future(data,'starts_at'),capacity=integer(data,'capacity',1,500))
-    elif action=='disable':
-        require(ctx,'lab',write=True); obj=get(tests(ctx).select_related(None),pk,True); obj.enabled=False; obj.save(update_fields=['enabled'])
-    elif action=='book':
-        require(ctx,'beneficiary',write=True); beneficiary_card_required(ctx)
-        t=get(tests(ctx).select_related(None),pk,True)
-        if t.bookings.exclude(status__in=['cancelled','rejected']).count()>=t.capacity or t.bookings.filter(beneficiary=ctx.user).exclude(status__in=['cancelled','rejected']).exists():
-            raise ValidationError('Slot is full or already booked.')
-        obj=Booking.objects.create(test=t,beneficiary=ctx.user,ngo=ctx.ngo,price=t.price)
-        notice(t.lab,f'New booking: {t.name}')
+def perform(ctx, action, pk, data, files):
+    require(ctx, 'beneficiary', 'lab', write=True)
+    if action == 'create_test':
+        require(ctx, 'lab', write=True)
+        category = text(data, 'category', 32, False) or 'Other'
+        if category not in CATEGORIES:
+            raise ValidationError('Choose a valid category.')
+        obj = LabTest.objects.create(
+            lab=ctx.user, ngo=ctx.ngo, name=text(data, 'name', 160), category=category,
+            turnaround=text(data, 'turnaround', 80, False), instructions=text(data, 'instructions', 500, False),
+            price=money(data, 'price'), starts_at=future(data, 'starts_at'), capacity=integer(data, 'capacity', 1, 500))
+    elif action == 'disable':
+        require(ctx, 'lab', write=True)
+        obj = get(tests(ctx), pk, True)
+        obj.enabled = False
+        obj.save(update_fields=['enabled'])
+    elif action in ('book', 'reschedule'):
+        obj = reserve(ctx, pk, data, move=action == 'reschedule')
     else:
-        obj=get(bookings(ctx).select_related(None),pk,True)
-        if action in ('approve','reject') and ctx.role=='lab' and obj.status=='requested':
-            obj.status='approved' if action=='approve' else 'rejected'
-        elif action=='complete' and ctx.role=='lab' and obj.status=='approved':
-            obj.report,obj.report_type=upload(files,'report'); obj.status='completed'
-        elif action=='cancel' and ctx.role=='beneficiary' and obj.status in ('requested','approved'):
-            obj.status='cancelled'
-        else: raise ValidationError('Invalid booking action or status.')
-        obj.save(); notice(obj.beneficiary if ctx.role=='lab' else obj.test.lab,f'Booking {obj.status}: {obj.test.name}')
-    audit(ctx,'lab.'+action,obj)
+        obj = get(bookings(ctx), pk, True)
+        if action in ('approve', 'reject') and ctx.role == 'lab' and obj.status == 'requested':
+            obj.status = 'approved' if action == 'approve' else 'rejected'
+        elif action == 'complete' and ctx.role == 'lab' and obj.status == 'approved':
+            obj.report, obj.report_type = upload(files, 'report')
+            obj.status = 'completed'
+        elif action == 'cancel' and ctx.role == 'beneficiary' and obj.status in ('requested', 'approved'):
+            obj.status = 'cancelled'
+        else:
+            raise ValidationError('Invalid booking action or status.')
+        obj.save()
+        notice(obj.beneficiary if ctx.role == 'lab' else obj.test.lab, f'Booking {obj.status}: {obj.test.name}')
+    audit(ctx, 'lab.' + action, obj)
 
-def download(ctx,pk):
-    require(ctx,'beneficiary','lab')
-    b=get(bookings(ctx),pk)
-    if not b.report_type: raise NotFound('No report available.')
-    return bytes(b.report),b.report_type,'diagnostic-report'
+
+def download(ctx, pk):
+    b = get(bookings(ctx), pk)
+    if not b.report_type:
+        raise NotFound()
+    return bytes(b.report), b.report_type, 'diagnostic-report'
