@@ -470,3 +470,19 @@ class WorkflowTests(TestCase):
         self.call(self.ben,'assistant','ask',question='Where are my medical reports?')
         self.assertIn('Medical Reports', self.call(self.ben,'assistant').json()['records'][0]['details']['Answer'])
         self.assertEqual(self.call(self.outside,'assistant').json()['records'], [])
+
+    def test_platform_help_distinguishes_booking_from_changes_and_reports(self):
+        from services.feedback_service.apps.live_workflows.assistant import answer_for
+        for question, instruction in (
+            ('How do I reschedule a lab booking?', 'Reschedule'),
+            ('How can I cancel my lab test appointment?', 'Cancel'),
+            ('Book a laboratory test', 'View & Book'),
+            ('My lab report', 'Medical Reports'),
+            ('How do I replace a prescription?', 'Update prescription'),
+            ('Where are notifications?', 'bell'),
+            ('How do I update my phone?', 'Profile'),
+            ('How does booking work?', 'View & Book'),
+            ('How do I upload my prescription?', 'Upload Prescription'),
+        ):
+            with self.subTest(question=question):
+                self.assertIn(instruction, answer_for(question))

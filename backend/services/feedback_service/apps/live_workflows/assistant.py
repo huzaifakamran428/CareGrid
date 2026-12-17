@@ -12,14 +12,20 @@ from .models import AssistantMessage
 TOPICS = {
     'digital id card blocked expired pass identity':
         'Open Digital ID Pass on Home. Your NGO administrator issues cards and reviews blocked or expired IDs.',
-    'booking appointment schedule laboratory lab test labs slots':
+    'book booking bookings appointment schedule laboratory lab test labs slots':
         'Open Labs, search for a test or lab, select View & Book and confirm a slot. The lab reviews your request.',
     'cancel reschedule move change time':
         'In Bookings, choose an upcoming appointment. Select Cancel or use Reschedule when the same lab offers another time.',
     'medical report reports results pdf download':
         'Open Medical Reports on Home. Once the lab uploads a report, select Download report on the completed booking.',
-    'prescription upload medicine pharmacy medicines meds':
+    'prescription prescriptions upload medicine pharmacy medicines meds':
         'Choose Upload Prescription, select an approved pharmacy and attach a PDF, JPEG or PNG. The pharmacy reviews it.',
+    'update replace delete withdraw':
+        'Open Subsidy & Meds and find your submitted prescription. Choose Update prescription or Delete before pharmacy review.',
+    'profile name address phone email cnic change update':
+        'Check Profile for your registered details. Ask your NGO administrator to correct your beneficiary record.',
+    'notifications notification unread alerts bell':
+        'Open the bell at the top of the dashboard to check your notifications and mark them as read.',
     'subsidy subsidies welfare allowance monthly balance cost':
         'Welfare overview shows your available monthly support. Bookings and pharmacy quotes reserve support. Ask your NGO about changes.',
     'donation sponsor pledge donations':
@@ -42,11 +48,16 @@ WEIGHT = {w: 1 + log(len(WORDS) / n) for w, n in FREQUENCY.items()}
 
 def answer_for(question):
     query = set(re.findall(r'[a-z]+', question.lower())) & WEIGHT.keys()
+    # Prefer a specific action or document over general service names.
+    # A question about rescheduling a lab booking should not start a new one.
+    context_words = {'lab', 'laboratory', 'test', 'labs', 'booking', 'bookings',
+                     'appointment', 'prescription', 'prescriptions', 'pharmacy'}
     if not query:
         return 'I can help with CareGrid services. Try asking about a booking, subsidy or Digital ID, or contact your NGO.'
     def score(words):
         # The query norm is constant across candidates.
-        return sum(WEIGHT[w] ** 2 for w in words & query) / sqrt(sum(WEIGHT[w] ** 2 for w in words))
+        match = sum(WEIGHT[w] ** 2 * (0.15 if w in context_words else 1) for w in words & query)
+        return match / sqrt(sum(WEIGHT[w] ** 2 for w in words))
     return list(TOPICS.values())[max(range(len(WORDS)), key=lambda i: score(WORDS[i]))]
 
 
