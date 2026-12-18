@@ -110,7 +110,7 @@ if CAREGRID_INTEGRATED_ADMIN:
     STATICFILES_DIRS = [PORTAL_ROOT / "static"]
     MIDDLEWARE += [
         "django.middleware.clickjacking.XFrameOptionsMiddleware",
-        "mobile_api.portal.AdminWorkspaceMiddleware",
+        "mobile_service.cloud_previews.CloudWorkspaceMiddleware",
     ]
 
 # Limit multipart form shape; the reverse proxy must also enforce a total body limit.

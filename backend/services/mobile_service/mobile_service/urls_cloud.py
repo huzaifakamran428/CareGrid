@@ -38,3 +38,8 @@ def health(request):
     return HttpResponse("ok", content_type="text/plain")
 
 urlpatterns.insert(0, path("healthz/", health))
+
+if settings.CAREGRID_INTEGRATED_ADMIN:
+    from .cloud_previews import admin_preview
+
+    urlpatterns.append(path("preview-files/<path:file_path>", admin_preview, name="preview_file"))
