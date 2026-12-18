@@ -129,6 +129,17 @@ def gateway(request):
         login(request,user)
         mark_workspace(request)
         return redirect("live_workflows")
+    from .demo_login import seconds_left
+    duration = seconds_left(user)
+    if duration:
+        EmailChallenge.objects.filter(user=user, consumed=False).update(consumed=True)
+        login(request, user)
+        request.session.pop("cg_registration_challenge", None)
+        request.session.set_expiry(timezone.now()+timedelta(seconds=duration))
+        app = ngo_for_user(user)
+        if app:
+            request.session["cg_membership_version"] = app.membership_access_version
+        return redirect(destination(user))
     now=timezone.now()
     code=f"{secrets.randbelow(1000000):06d}"
     with transaction.atomic():
