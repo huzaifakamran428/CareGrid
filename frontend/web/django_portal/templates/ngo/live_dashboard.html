@@ -42,6 +42,10 @@
   {% include "ngo/task_link.html" with key="register" label="Beneficiary registration" icon="person-plus" %}
   {% include "ngo/task_link.html" with key="beneficiaries" label="Beneficiary records" icon="people" unlocked=True %}
   {% include "ngo/task_link.html" with key="digital-ids" label="Digital ID cards" icon="person-vcard" %}
+  {% if is_ngo_admin and aid_enabled %}
+    {% include "ngo/task_link.html" with key="eligibility" label="Eligibility reviews" icon="clipboard-check" %}
+    {% include "ngo/task_link.html" with key="planner" label="Food allocation" icon="diagram-3" %}
+  {% endif %}
   <div class="cg-nav-group">Service monitoring</div>
   {% for key, label, icon, module in service_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
   <div class="cg-nav-group">Insights &amp; support</div>
@@ -55,6 +59,8 @@
       <h1 class="h4 fw-bold mb-0">
         {% if form_role == "sponsor" %}Add sponsor{% elif form_role %}Add service provider
         {% elif task_title %}{{ task_title }}
+        {% elif section == "eligibility" %}Eligibility reviews
+        {% elif section == "planner" %}Food allocation
         {% elif section == "applications" %}Registration requests
         {% elif section == "register" %}Beneficiary registration
         {% elif section == "beneficiaries" %}Beneficiary records
@@ -85,7 +91,7 @@
 <div class="row g-3 mb-4">
 <div class="col-md-6"><div class="cg-card p-3 cg-metric"><span class="cg-metric-icon"><i class="bi bi-people"></i></span><div><div class="cg-label">Active beneficiaries</div><h3 class="fw-bold mb-0">{{ active_count }}</h3></div></div></div>
 <div class="col-md-6"><div class="cg-card p-3 cg-metric"><span class="cg-metric-icon"><i class="bi bi-person-plus"></i></span><div><div class="cg-label">Available subsidy pool</div><h3 class="fw-bold mb-0">—</h3><small>Not connected</small></div></div></div>
-<div class="col-md-6"><div class="cg-card p-3 cg-metric"><span class="cg-metric-icon cg-metric-gold"><i class="bi bi-person-vcard"></i></span><div><div class="cg-label">Pending KYC reviews</div><h3 class="fw-bold mb-0">—</h3><small>Not connected</small></div></div></div>
+<div class="col-md-6"><div class="cg-card p-3 cg-metric"><span class="cg-metric-icon cg-metric-gold"><i class="bi bi-person-vcard"></i></span><div><div class="cg-label">Eligibility reviews</div>{% if is_ngo_admin and application.full_access and aid_enabled %}<h3 class="fw-bold mb-0">{{ pending_reviews }}</h3><a href="?section=eligibility">Need review</a>{% else %}<small>NGO administrator access required</small>{% endif %}</div></div></div>
 <div class="col-md-6"><div class="cg-card p-3 cg-metric"><span class="cg-metric-icon"><i class="bi bi-list-check"></i></span><div><div class="cg-label">Approved service providers</div><h3 class="fw-bold mb-0">{{ partner_counts.providers }}</h3><small>NGO registry</small></div></div></div>
 </div>
 <div class="d-flex gap-2 flex-wrap mb-4">
@@ -94,7 +100,9 @@
   {% if application.full_access %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=providers">View service providers</a>{% endif %}
 </div>
 {% endif %}
-{% if section == 'applications' %}{% include 'ngo/participant_applications.html' %}
+{% if section == 'eligibility' %}{% include 'ngo/eligibility.html' %}
+{% elif section == 'planner' %}{% include 'ngo/planner.html' %}
+{% elif section == 'applications' %}{% include 'ngo/participant_applications.html' %}
 {% elif section == 'register' %}
   <div class="cg-card p-4 mb-4">
     <h2 class="h5 fw-bold"><i class="bi bi-person-plus me-2" aria-hidden="true"></i>Register beneficiary</h2>
