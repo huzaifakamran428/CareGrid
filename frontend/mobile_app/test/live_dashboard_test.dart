@@ -15,6 +15,10 @@ const profile = {
   'email': 'portal@example.test',
   'dashboard': {
     'unread': 3,
+    'eligibility': {
+      'status': 'Clarification requested',
+      'message': 'Bring the missing bill to your NGO.'
+    },
     'application': {
       'id': 'APP-10',
       'status': 'approved',
@@ -159,6 +163,8 @@ void main() {
       }
       await press('Application Status');
       expect(find.text('identity.pdf'), findsOneWidget);
+      expect(find.text('Clarification requested'), findsOneWidget);
+      expect(find.text('Bring the missing bill to your NGO.'), findsOneWidget);
       await tester.tapAt(const Offset(6, 6));
       await tester.pumpAndSettle();
       await press('Medical Reports');
