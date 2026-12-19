@@ -47,7 +47,12 @@ class WorkflowTests(TestCase):
         else: res=self.client.get(url)
         self.assertEqual(res.status_code,expected,getattr(res,'data',None))
         return res
+    def confirm_welfare(self):
+        from .test_aid import confirm_fixture
+        confirm_fixture(self.ngo, self.manager, Beneficiary.objects.get(user=self.ben))
+
     def test_food_workflow(self):
+        self.confirm_welfare()
         self.call(self.restaurant,'food','create',title='Bread',quantity=12,unit='portions',pickup_address='Test pickup',expires_at=self.future)
         r=FoodListing.objects.get()
         self.call(self.manager,'food','request',r.pk,note='Test')
@@ -409,6 +414,7 @@ class WorkflowTests(TestCase):
         own = overview(self.ben)
         self.assertEqual(own['application']['documents'], [{'kind':'photo','filename':'photo.jpg'}])
         self.assertEqual(own['unread'], 1)
+        self.confirm_welfare()
         self.assertEqual(overview(self.outside)['unread'], 0)
         self.assertEqual(overview(self.outside)['application']['documents'], [])
         for day in (1,2):
@@ -442,6 +448,7 @@ class WorkflowTests(TestCase):
     def test_prescription_changes_and_shared_allowance(self):
         from unittest.mock import patch
         from mobile_api.welfare import allowance
+        self.confirm_welfare()
         person = Beneficiary.objects.get(user=self.ben)
         person.medicine_percent, person.lab_percent, person.monthly_limit = 70, 80, 100
         person.save()

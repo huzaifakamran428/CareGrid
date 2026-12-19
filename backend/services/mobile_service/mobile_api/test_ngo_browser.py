@@ -131,3 +131,57 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             self.assertIn("Public Sponsor", page.locator(".cg-partners").inner_text())
             self.assertEqual(errors, [])
             browser.close()
+
+    def test_confirm_request_and_allocate(self):
+        from playwright.sync_api import sync_playwright
+        from .models import Beneficiary
+        from .test_aid import evidence
+        from services.food_service.apps.live_workflows.models import FoodAllocation, FoodListing
+
+        users = get_user_model().objects
+        day = timezone.localdate()
+        ngo = RegistrationApplication.objects.create(user=users.create_user("owner"), role="ngo",
+            status="approved", full_name="Sample NGO", membership_plan="annual",
+            membership_started_on=day, membership_expires_on=day+timedelta(days=30))
+        manager = users.create_user("reviewer")
+        NgoAdministrator.objects.create(ngo=ngo, user=manager)
+        applicant = users.create_user("applicant")
+        RegistrationApplication.objects.create(user=applicant, role="beneficiary", status="approved",
+                                                requested_ngo=ngo, full_name="Demo applicant")
+        person = Beneficiary.objects.create(user=applicant, ngo_reference=str(ngo.pk),
+            full_name="Demo applicant", account_status="active", digital_id="DEMO-1",
+            card_status="active", issued_at=day, expires_at=day+timedelta(days=30))
+        evidence(person)
+        FoodListing.objects.create(ngo=ngo, restaurant=users.create_user("kitchen"),
+            title="Meal packs", quantity=5, unit="portions", status="collected",
+            expires_at=timezone.now()+timedelta(days=1))
+        self.client.force_login(manager)
+        cookie = settings.SESSION_COOKIE_NAME
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.set_default_timeout(8000)
+            page.context.add_cookies([{"name": cookie, "value": self.client.cookies[cookie].value,
+                                       "url": self.live_server_url}])
+            page.route("https://**/*", lambda route: route.abort())
+            page.goto(self.live_server_url+"/account/")
+            page.locator('#live-ngo-nav a[href$="section=eligibility"]').click()
+            page.locator("details summary").first.click()
+            page.locator('input[name="policy"]').fill("Demo policy")
+            page.locator('input[name="message"]').fill("Evidence checked.")
+            for key in ("identity", "bills", "need"):
+                page.locator(f'input[name="{key}"]').check()
+            page.locator('select[name="basis"]').select_option("interview")
+            page.locator('input[name="until"]').fill((day+timedelta(days=7)).isoformat())
+            page.get_by_role("button", name="Confirm eligibility").click()
+            page.get_by_text("Confirmed", exact=True).wait_for()
+            page.locator("details summary").first.click()
+            page.locator('input[name="portions"]').fill("3")
+            page.locator('input[name="ready"]').fill("00:01")
+            page.get_by_role("button", name="Save daily request").click()
+            page.get_by_text("3 requested today").wait_for()
+            page.locator('#live-ngo-nav a[href$="section=planner"]').click()
+            page.get_by_role("button", name="Confirm 3 portions").click()
+            page.get_by_text("Assigned 3 portions.", exact=False).wait_for()
+            browser.close()
+        self.assertEqual(FoodAllocation.objects.get().quantity, 3)

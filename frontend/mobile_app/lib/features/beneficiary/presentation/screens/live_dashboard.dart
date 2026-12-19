@@ -291,6 +291,7 @@ class _LiveDashboardState extends State<LiveDashboard> {
 
   Widget _decision() {
     final app = _summary['application'] as Data?;
+    final eligibility = _summary['eligibility'] as Data?;
     return Panel(children: [
       Text('Application Status',
           style: Theme.of(context).textTheme.titleMedium),
@@ -306,6 +307,16 @@ class _LiveDashboardState extends State<LiveDashboard> {
           Text('Reviewed  ${dateText(app['reviewed'])}'),
         if ((app['decision'] ?? '') != '') Text('${app['decision']}'),
         const Divider(height: 24),
+        if (eligibility != null) ...[
+          Text('Welfare eligibility',
+              style: Theme.of(context).textTheme.titleSmall),
+          Text('${eligibility['status']}'),
+          if (eligibility['valid_through'] != null)
+            Text('Valid through ${eligibility['valid_through']}'),
+          if (eligibility['message'] != null)
+            Text('${eligibility['message']}'),
+          const Divider(height: 24),
+        ],
         Text('Verification documents',
             style: Theme.of(context).textTheme.titleSmall),
         if ((app['documents'] as List).isEmpty)

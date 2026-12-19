@@ -173,3 +173,7 @@ requires at least one minute. Sign out and sign in after switching portal modes.
 
 See TESTING_GUIDE.md for ordered cross-role testing steps, API_DOCUMENTATION.md
 for routes and authorization, and CHANGELOG.md for exact files.
+
+### Upgrade eligibility and allocation
+
+After backing up the integrated portal database, run `python manage.py migrate` from `backend/services/mobile_service` with the existing portal environment, then restart Django and Flutter. As an NGO administrator, open **Eligibility reviews**. Confirm a synthetic beneficiary under your test policy and ensure the Digital ID is active before requesting a subsidy or food. Old approved accounts do not receive a fabricated review. See [the demonstration](docs/ELIGIBILITY_AND_ALLOCATION.md).

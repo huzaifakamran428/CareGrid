@@ -1,0 +1,69 @@
+<div class="cg-card p-4 mb-3">
+  <h2 class="h5 fw-bold">Check evidence before assigning support</h2>
+  <p>Registration creates an account. Review each applicant’s documents and financial need under your NGO’s policy. CareGrid checks the records for consistency. It cannot authenticate a CNIC or prove income.</p>
+  <p class="mb-0">A confirmed review and a current Digital ID allow assistance. Record today’s food requests below, then <a href="?section=planner">preview the allocation</a>.</p>
+</div>
+{% for case in reviews %}
+<details class="cg-card p-3 mb-3">
+  <summary class="d-flex flex-wrap align-items-center gap-2">
+    <strong>{{ case.person.full_name }}</strong><span class="text-muted">#{{ case.person.pk }}</span>
+    <span class="badge {% if case.eligible %}badge-active{% else %}badge-suspended{% endif %}">{{ case.status }}</span>
+    {% if not case.card_active %}<span class="small">Digital ID inactive</span>{% endif %}
+    {% if case.request %}<span class="small">{{ case.request.portions }} requested today</span>{% endif %}
+    <span class="ms-auto text-decoration-underline">Review</span>
+  </summary>
+  {% if case.latest %}
+  <p class="mt-3">Last review on {{ case.latest.created_at|date:"d M Y" }} under {{ case.latest.policy }}{% if case.latest.valid_through %}, valid through {{ case.latest.valid_through|date:"d M Y" }}{% endif %}. {{ case.latest.message }}</p>
+  {% endif %}
+  {% if case.issues %}<ul class="alert alert-warning ps-5 mt-3">{% for issue in case.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
+  {% if case.eligible %}
+  <form action="{% url 'live_ngo_aid' %}" method="post" class="cg-mint-box p-3 mt-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="need"><input type="hidden" name="person" value="{{ case.person.pk }}">
+    <input type="hidden" name="token" value="{{ case.token }}">
+    <h3 class="h6 fw-bold">Food request for {{ local_day|date:"d M Y" }}</h3>
+    <div class="d-flex gap-3 flex-wrap align-items-end">
+      <label>Total portions today <input class="form-control" name="portions" type="number" min="1" max="100" required value="{{ case.request.portions }}"></label>
+      <label>Earliest pickup (Pakistan time) <input class="form-control" name="ready" type="time" required value="{{ case.ready }}"></label>
+      <button type="submit" class="btn btn-cg-primary">Save daily request</button>
+    </div>
+    <p class="small mt-2 mb-0">Include any portions already assigned today. A new value replaces the previous request.</p>
+  </form>
+  {% endif %}
+  <div class="mt-3">
+    <h3 class="h6 fw-bold">Review the application</h3>
+    <p>Current record &nbsp; {{ case.person.cnic }} &nbsp; {{ case.person.address }}</p>
+    {% for kind, pk in case.documents.items %}
+    <a href="{% url 'registration_document' pk %}" class="btn btn-cg-outline btn-sm mb-2">Download {{ kind }}</a>
+    {% endfor %}
+  </div>
+  <form method="post" action="{% url 'live_ngo_aid' %}" class="mt-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="review"><input type="hidden" name="person" value="{{ case.person.pk }}">
+    <input type="hidden" name="token" value="{{ case.token }}">
+    <label class="d-block mb-2">NGO policy name or version <input name="policy" maxlength="80" required class="form-control"></label>
+    <label class="d-block mb-3">Message to the beneficiary <input name="message" maxlength="250" required class="form-control" placeholder="Explain the decision or what to correct. Leave out private details."></label>
+    {% if not case.issues %}
+    <fieldset class="border rounded p-3">
+      <legend class="h6 fw-bold">Required for confirmation</legend>
+      <label class="d-block mb-2"><input type="checkbox" name="identity" value="yes"> I matched the applicant’s photo and identity to the CNIC.</label>
+      <label class="d-block mb-2"><input type="checkbox" name="bills" value="yes"> I reviewed three months of utility bills and checked the address.</label>
+      <label class="d-block mb-2"><input type="checkbox" name="need" value="yes"> I confirmed financial need under the stated NGO policy.</label>
+      <div class="d-flex flex-wrap gap-3">
+        <label>Evidence of need
+          <select name="basis" class="form-select">
+            <option value="">Choose evidence</option>
+            {% if "income_proof" in case.documents %}<option value="document">Income document</option>{% endif %}
+            <option value="interview">Completed NGO interview</option>
+          </select>
+        </label>
+        <label>Valid through <input name="until" type="date" min="{{ local_day|date:'Y-m-d' }}" class="form-control"></label>
+      </div>
+    </fieldset>
+    <button name="decision" value="confirmed" class="btn btn-cg-primary mt-3">Confirm eligibility</button>
+    {% endif %}
+    <button name="decision" value="clarify" class="btn btn-cg-outline mt-3">Request clarification</button>
+    <p class="small mt-2 mb-0">Requesting clarification pauses new assistance until a fresh confirmation. The account stays open.</p>
+  </form>
+</details>
+{% empty %}<p class="cg-card p-4">No beneficiary records yet. Review registration requests first.</p>{% endfor %}

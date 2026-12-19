@@ -173,7 +173,7 @@ def account(request):
     return render(request,"registration/account.html",{"application":app,"membership":membership,"signup_ngos":eligible_ngos(app.role) if app.role != "ngo" and app.status=="pending" and not app.requested_ngo_id else []})
 
 MODULES = {key: title for key, title, _, _ in SERVICE_TASKS}
-PREMIUM = set(TITLES) | {"operations", "digital-ids"}
+PREMIUM = set(TITLES) | {"operations", "digital-ids", "eligibility", "planner"}
 
 
 def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_role=None):
@@ -186,7 +186,7 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
     if section in (PREMIUM|{"register","applications"}) and not app.full_access:
         return HttpResponseForbidden("Full access requires the first five trial days or an active annual license.")
-    if section in ("operations","applications") and not is_ngo_admin:
+    if section in ("operations","applications","eligibility","planner") and not is_ngo_admin:
         return HttpResponseForbidden("NGO administrator required.")
     if section not in ({"overview","register","beneficiaries","license","applications"}|PREMIUM):
         section="overview"
@@ -207,6 +207,13 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
                 person.display_card_status="Expired"
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     task_data = section_data(request, app, section, is_ngo_admin, partner_role)
+    task_data["aid_enabled"] = True
+    if section == "overview" and is_ngo_admin and app.full_access:
+        from .eligibility import cases
+        task_data["pending_reviews"] = sum(c.status != "Confirmed" for c in cases(app, records).values())
+    if section in ("eligibility", "planner"):
+        from .aid_portal import section_context
+        task_data.update(section_context(app, section))
     template="ngo/admin_dashboard.html" if is_ngo_admin else "ngo/owner_dashboard.html"
     applications = Application.objects.none()
     if is_ngo_admin and section == "applications":

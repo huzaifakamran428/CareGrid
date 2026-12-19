@@ -3,6 +3,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
+from mobile_api.eligibility import require_eligible
 from mobile_api.workflow_common import (
     Beneficiary, audit, beneficiary_card_required, field, form, future, get,
     integer, money, notice, page, record, require, text, upload,
@@ -125,6 +126,8 @@ def reserve(ctx, pk, data, *, move):
         raise ValidationError('Slot is full or already booked.')
     plan = allowance(person, ctx.ngo, exclude_booking=current.pk if move else None)
     credit = discount(plan, slot.price, 'lab')
+    if credit:
+        require_eligible(person, ctx.ngo)
     if 'expected_due' in data and money(data, 'expected_due') != slot.price - credit:
         raise ValidationError('The price has changed. Refresh your labs and check the new amount.')
     obj = current or Booking(beneficiary=ctx.user, ngo=ctx.ngo)
@@ -157,6 +160,12 @@ def perform(ctx, action, pk, data, files):
     else:
         obj = get(bookings(ctx), pk, True)
         if action in ('approve', 'reject') and ctx.role == 'lab' and obj.status == 'requested':
+            if action == 'approve' and obj.subsidy:
+                person = Beneficiary.objects.select_for_update().filter(
+                    user=obj.beneficiary, ngo_reference=str(ctx.ngo.pk)).first()
+                if not person:
+                    raise ValidationError("Beneficiary record is no longer active.")
+                require_eligible(person, ctx.ngo)
             obj.status = 'approved' if action == 'approve' else 'rejected'
         elif action == 'complete' and ctx.role == 'lab' and obj.status == 'approved':
             obj.report, obj.report_type = upload(files, 'report')
