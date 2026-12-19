@@ -28,6 +28,8 @@ def overview(beneficiary):
         return data
     if ctx.role != 'beneficiary':
         return data
+    from .eligibility import cases
+    data['eligibility'] = cases(ctx.ngo, [beneficiary])[beneficiary.pk].summary()
     data['welfare'] = allowance(beneficiary, ctx.ngo)
     scope = dict(beneficiary=user, ngo=ctx.ngo)
     data['prescription'] = Prescription.objects.filter(**scope).exclude(

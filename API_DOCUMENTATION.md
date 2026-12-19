@@ -57,3 +57,9 @@ New persistent models and migrations are under the corresponding existing
 backend/services folders. All added workflow apps are installed into the
 consolidated mobile Django service and use its default PostgreSQL database.
 Separate canonical services' contracts are not replaced or silently mirrored.
+
+## NGO eligibility and food planning
+
+In the integrated portal, the beneficiary profile includes `dashboard.eligibility` with a human-readable `status`, a boolean `eligible`, a beneficiary-facing `message` and an optional `valid_through` date. It excludes the reviewer, policy and supporting documents from this object. An application approval alone does not confirm eligibility. Displayed pricing is indicative until the server authorizes the subsidy.
+
+An NGO administrator uses `/account/?section=eligibility` and `/account/?section=planner`. Session-authenticated POST requests to `/ngo/aid/` require the CSRF token and the current server-issued preview or case token. The actions are `review`, `need` and `commit`. The server derives the tenant from the session. Success and validation errors redirect to the corresponding page with a message. An unauthorized role returns 403. Use [the operator guide](docs/ELIGIBILITY_AND_ALLOCATION.md) for the evidence and deadline rules.
