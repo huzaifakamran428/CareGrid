@@ -204,3 +204,44 @@ class SupportComplaint(models.Model):
     status = models.CharField(max_length=20, choices=[('submitted', 'Submitted'), ('in_progress', 'In progress'), ('resolved', 'Resolved')], default='submitted')
     admin_response = models.TextField(blank=True, max_length=2000)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class EligibilityReview(models.Model):
+    """An append-only NGO decision. The latest review supersedes all older decisions."""
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.PROTECT, related_name="reviews")
+    ngo = models.ForeignKey(RegistrationApplication, on_delete=models.PROTECT, related_name="+")
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decision = models.CharField(max_length=16, choices=[
+        ("confirmed", "Confirmed"), ("clarify", "Needs clarification")])
+    policy = models.CharField(max_length=80)
+    basis = models.CharField(max_length=16, choices=[
+        ("document", "Income document"), ("interview", "NGO interview"), ("pending", "Pending")])
+    message = models.CharField(max_length=250)
+    valid_through = models.DateField(null=True)
+    evidence_version = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(decision="confirmed", valid_through__isnull=False,
+                                basis__in=["document", "interview"]) |
+                       models.Q(decision="clarify", valid_through__isnull=True, basis="pending")),
+            name="caregrid_review_valid_decision")]
+
+
+class FoodNeed(models.Model):
+    """One daily portion request per beneficiary record, entered by the NGO."""
+    ngo = models.ForeignKey(RegistrationApplication, on_delete=models.PROTECT, related_name="+")
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.PROTECT, related_name="food_needs")
+    day = models.DateField()
+    portions = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100)])
+    ready_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["ngo", "day", "beneficiary"], name="caregrid_daily_need"),
+            models.CheckConstraint(condition=models.Q(portions__range=(1, 100)), name="caregrid_portion_range"),
+        ]
