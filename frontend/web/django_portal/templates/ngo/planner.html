@@ -1,0 +1,38 @@
+{% load tz %}
+<div class="cg-card p-4 mb-3">
+  <h2 class="h5 fw-bold">Distribution preview for {{ local_day|date:"d M Y" }}</h2>
+  <p>We match verified requests to collected lots measured in portions. Pickups must be possible before the deadline. The plan assigns as many portions as possible, reaches more people when totals tie, then uses earlier deadlines first.</p>
+  <a class="btn btn-cg-outline btn-sm" href="?section=eligibility">Review requests</a>
+  <a class="btn btn-cg-outline btn-sm" href="?section=food">Check food stock</a>
+  <a class="btn btn-cg-outline btn-sm" href="?section=planner">Refresh preview</a>
+</div>
+{% if planner_error %}<p class="alert alert-warning">{{ planner_error }}</p>{% else %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-4"><div class="cg-card p-3"><div class="cg-label">Portions assigned in preview</div><strong class="fs-4">{{ proposal.assigned }} / {{ proposal.stock }}</strong></div></div>
+  <div class="col-sm-4"><div class="cg-card p-3"><div class="cg-label">Requests reached</div><strong class="fs-4">{{ proposal.reached }} / {{ proposal.open_requests }}</strong></div></div>
+  <div class="col-sm-4"><div class="cg-card p-3"><div class="cg-label">Portions still available</div><strong class="fs-4">{{ proposal.remaining }}</strong></div></div>
+</div>
+{% if proposal.excluded %}<p class="alert alert-warning">{{ proposal.excluded }} request(s) need a current eligibility review or active ID. <a href="?section=eligibility">Check records</a></p>{% endif %}
+<div class="cg-card p-4 mb-3">
+  {% if proposal.rows %}
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>Beneficiary</th><th>Collected lot</th><th>Deadline (Pakistan time)</th><th class="text-end">Portions</th></tr></thead>
+      <tbody>{% for lot, person, qty in proposal.rows %}
+      <tr><td>{{ person.full_name }} #{{ person.pk }}</td><td>{{ lot.title }} #{{ lot.pk }}</td><td>{{ lot.expires_at|timezone:"Asia/Karachi"|date:"d M, H:i" }}</td><td class="text-end">{{ qty }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  <form method="post" action="{% url 'live_ngo_aid' %}">
+    {% csrf_token %}<input name="token" type="hidden" value="{{ proposal.token }}">
+    <p>Verify food suitability and pickup arrangements with each recipient. Saving records these assignments and sends in-app notices. Confirm physical distribution separately.</p>
+    <button class="btn btn-cg-primary" name="action" value="commit">Confirm {{ proposal.assigned }} portions</button>
+  </form>
+  {% else %}<p class="mb-0">No new assignments are possible. Check outstanding requests, collection status, units and deadlines.</p>{% endif %}
+</div>
+{% if proposal.unmet %}
+<div class="cg-card p-4"><h2 class="h5 fw-bold">Remaining needs</h2>
+  {% for person, left, reason in proposal.unmet %}<p>{{ person.full_name }} #{{ person.pk }} needs {{ left }} more. {{ reason }}.</p>{% endfor %}
+</div>
+{% endif %}
+{% endif %}
