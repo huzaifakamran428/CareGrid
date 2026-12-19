@@ -2,6 +2,7 @@
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
+from mobile_api.eligibility import require_eligible
 from mobile_api.workflow_common import (Beneficiary, audit, beneficiary_card_required,
     choice_options, field, form, get, money, notice, page, participants, record, require, text, upload)
 from mobile_api.welfare import allowance, discount
@@ -90,6 +91,8 @@ def perform(ctx, action, pk, data, files):
             plan = allowance(person, ctx.ngo)
             obj.quoted_amount = money(data, 'quoted_amount')
             obj.subsidy = discount(plan, obj.quoted_amount, 'medicine')
+            if obj.subsidy:
+                require_eligible(person, ctx.ngo)
             obj.funding_month = plan['month']
             obj.pharmacy_note = text(data, 'pharmacy_note', 500)
             obj.status = 'reviewed'
@@ -97,12 +100,14 @@ def perform(ctx, action, pk, data, files):
             obj.pharmacy_note = text(data, 'pharmacy_note', 500)
             obj.status = 'rejected'
         elif action == 'dispense' and ctx.role == 'pharmacy' and obj.status == 'reviewed':
-            active = Beneficiary.objects.filter(user=obj.beneficiary, ngo_reference=str(ctx.ngo.pk),
+            active = Beneficiary.objects.select_for_update().filter(user=obj.beneficiary, ngo_reference=str(ctx.ngo.pk),
                 account_status='active', card_status='active', issued_at__isnull=False,
-                expires_at__gte=timezone.localdate()).exclude(digital_id__isnull=True).exclude(digital_id='').exists()
+                expires_at__gte=timezone.localdate()).exclude(digital_id__isnull=True).exclude(digital_id='').first()
             if not active:
                 raise ValidationError('Beneficiary eligibility is no longer active.')
             obj.pharmacy_note = text(data, 'pharmacy_note', 500)
+            if obj.subsidy:
+                require_eligible(active, ctx.ngo)
             obj.status = 'dispensed'
         else:
             raise ValidationError('Invalid prescription action or status.')

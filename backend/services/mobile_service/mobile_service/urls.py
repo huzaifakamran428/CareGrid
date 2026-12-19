@@ -4,7 +4,7 @@ from django.urls import include, path
 
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
-    from mobile_api import portal, registration_portal
+    from mobile_api import portal, registration_portal, aid_portal
     from mobile_api.workflow_api import workspace
     from mobile_api.ngo_sections import register_partner
     urlpatterns += [
@@ -14,6 +14,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("login/", registration_portal.gateway, name="web_login"),
         path("account/", registration_portal.account, name="registration_account"),
         path("account/select-ngo/", registration_portal.select_ngo, name="registration_select_ngo"),
+        path("ngo/aid/", aid_portal.submit, name="live_ngo_aid"),
         path("ngo/partners/register/", register_partner, name="ngo_register_partner"),
         path("ngo/beneficiaries/register/", registration_portal.ngo_register_beneficiary, name="live_ngo_register_beneficiary"),
         path("ngo/beneficiaries/<int:pk>/action/", registration_portal.ngo_beneficiary_action, name="live_ngo_beneficiary_action"),

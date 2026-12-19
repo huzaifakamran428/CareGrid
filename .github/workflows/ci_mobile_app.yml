@@ -100,7 +100,7 @@ jobs:
             mobile_api.test_registration.RegistrationTests.test_independent_browser_sessions \
             mobile_api.test_registration.RegistrationTests.test_real_upload_pending_and_approval \
             mobile_api.test_registration.RegistrationTests.test_beneficiary_corrections_and_issuer_prefix \
-            mobile_api.test_workflows mobile_api.test_support -v 2
+            mobile_api.test_workflows mobile_api.test_support mobile_api.test_aid -v 2
       - name: Check NGO navigation and partner submission in Chrome
         working-directory: backend/services/mobile_service
         env:
