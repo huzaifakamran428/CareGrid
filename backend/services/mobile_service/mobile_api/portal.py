@@ -36,6 +36,16 @@ class AdminWorkspaceMiddleware:
             return HttpResponseForbidden("Legacy System Admin workspace retired. Use your NGO Admin or Membership Admin account.")
         return self.get_response(request)
 
+def landing(request):
+    if request.user.is_authenticated:
+        return home(request)
+    from django.urls import reverse
+    login_url = reverse("web_login")
+    return render(request, "home.html", {
+        "login_url": login_url, "signup_url": login_url + "?signup=1",
+    })
+
+
 def home(request):
     return redirect("live_workflows" if is_system_admin(request.user) else "web_login")
 

@@ -8,7 +8,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
     from mobile_api.workflow_api import workspace
     from mobile_api.ngo_sections import register_partner
     urlpatterns += [
-        path("", portal.home, name="home"),
+        path("", portal.landing, name="home"),
         path("workflows/", workspace, name="live_workflows"),
         path("django-admin/", admin.site.urls),
         path("login/", registration_portal.gateway, name="web_login"),

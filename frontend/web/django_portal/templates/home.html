@@ -1,0 +1,100 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CareGrid | Food and healthcare support in Pakistan</title>
+  <meta name="description" content="Connect with NGOs in Pakistan for food, medicine and lab tests. Learn how to apply for support or join CareGrid as a community partner.">
+  <link rel="stylesheet" href="{% static 'css/home.css' %}">
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><span class="mark"><img alt="" src="{% static 'img/caregrid_logo.png' %}"></span>Care<span>Grid</span></a>
+    <nav id="menu" aria-label="Main">
+      <a href="#top" aria-current="location">Home</a><a href="#services">Services</a><a href="#process">How it works</a><a href="#goals">Our goals</a><a href="#faq">FAQ</a>
+    </nav>
+    <div class="account"><a class="login" href="{{ login_url }}">Log in</a><a class="btn" href="{{ signup_url }}">Sign up</a>
+    <button hidden type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="menu">☰</button></div>
+  </div>
+</header>
+<main id="main">
+  <section class="wrap hero" aria-labelledby="headline">
+    <div>
+      <p class="label">Community welfare in Pakistan</p>
+      <h1 id="headline">Care that brings<br><em>us together.</em></h1>
+      <p class="intro">Find food, medicines and lab tests through local NGOs. CareGrid connects families with the people and organizations ready to help.</p>
+      <div class="actions"><a class="btn arrow" href="{{ signup_url }}">Get support</a><a class="outline" href="#partners">Become a partner</a></div>
+    </div>
+    <figure>
+      <img src="{% static 'img/community.webp' %}" width="1200" height="900" fetchpriority="high" alt="Illustration of a volunteer sharing a box of fresh groceries with a woman in a courtyard">
+      <figcaption><span aria-hidden="true">♥</span>Community support<br> <small>Food &amp; healthcare</small></figcaption>
+    </figure>
+  </section>
+  <section id="services" class="tint">
+    <div class="wrap block">
+      <p class="label">Our services</p><h2>How we can help</h2>
+      <div class="cards">
+        <article><span class="symbol" aria-hidden="true">🍲</span><h3>Food assistance</h3><p>Tell your NGO how many portions you need and when you can collect them. Your NGO matches requests with available meals.</p><a href="#process">How to apply →</a></article>
+        <article><span class="symbol" aria-hidden="true">💊</span><h3>Medicine support</h3><p>Share a prescription with a participating pharmacy. Review the quoted cost, your approved subsidy and the amount you pay.</p><a href="#eligibility">Check eligibility →</a></article>
+        <article><span class="symbol" aria-hidden="true">🔬</span><h3>Lab tests</h3><p>Choose an available appointment at a partner lab, check your share of the fee and access reports through your account.</p><a href="{{ login_url }}">Log in to CareGrid →</a></article>
+      </div>
+    </div>
+  </section>
+  <section class="wrap block split" id="process">
+    <div><p class="label">How it works</p><h2>From application<br>to assistance</h2><a class="btn arrow" href="{{ signup_url }}">Get started</a></div>
+    <ol>
+      <li><h3>Register with an NGO</h3><p>Choose the beneficiary role and a registered NGO. Submit your details, photo, identity document and utility bills.</p></li>
+      <li><h3>Complete your review</h3><p>Your NGO checks your application and financial need. Check Application Status for corrections and your review expiry date.</p></li>
+      <li><h3>Use your Digital ID</h3><p>Once your ID is active and eligibility is confirmed, contact your NGO for food or use the beneficiary app for prescriptions and tests.</p></li>
+    </ol>
+  </section>
+  <section class="tint" id="goals">
+    <div class="wrap block">
+      <p class="label">Our goals</p><h2>Sustainable Development Goals</h2>
+      <p class="intro">Sharing surplus food and helping families afford healthcare connects our work to six global goals.</p>
+      <div class="goals">
+      <a href="https://sdgs.un.org/goals/goal1"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-1.png' %}" alt="Goal 1 — No Poverty"></a>
+      <a href="https://sdgs.un.org/goals/goal2"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-2.png' %}" alt="Goal 2 — Zero Hunger"></a>
+      <a href="https://sdgs.un.org/goals/goal3"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-3.png' %}" alt="Goal 3 — Good Health and Well-being"></a>
+      <a href="https://sdgs.un.org/goals/goal10"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-10.png' %}" alt="Goal 10 — Reduced Inequalities"></a>
+      <a href="https://sdgs.un.org/goals/goal12"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-12.png' %}" alt="Goal 12 — Responsible Consumption and Production"></a>
+      <a href="https://sdgs.un.org/goals/goal17"><img loading="lazy" width="250" height="250" src="{% static 'img/goal-17.png' %}" alt="Goal 17 — Partnerships for the Goals"></a>
+      </div>
+      <small>Source: <a href="https://sdgs.un.org/goals">United Nations Sustainable Development Goals</a>. CareGrid is an independent project. The United Nations has not approved this content or endorsed CareGrid.</small>
+    </div>
+  </section>
+  <section class="wrap block" id="partners">
+    <div class="join"><div><p class="label">Community partners</p><h2>Join the care network</h2>
+    <p>NGOs review applications and coordinate assistance. Restaurants can share surplus meals, pharmacies and labs can provide care, and sponsors can support an NGO.</p></div><a class="btn arrow" href="{{ signup_url }}">Sign up as a partner</a></div>
+  </section>
+  <section class="wrap split block" id="faq">
+    <div><p class="label">FAQ</p><h2>Common questions</h2></div>
+    <div>
+      <details id="eligibility"><summary>Who qualifies for assistance?</summary><p>Each NGO applies its own criteria. Approval of your account is the first step. Food and subsidies also require a current welfare review and an active Digital ID.</p></details>
+      <details><summary>Are medicines and tests free?</summary><p>Your share depends on the service price, the subsidy percentage and your remaining monthly allowance. Check the amount shown before booking.</p></details>
+      <details><summary>What if I have no income document?</summary><p>Ask your NGO about an interview. An administrator can record a completed interview as evidence when assessing your needs.</p></details>
+      <details><summary>How do I follow up on my application?</summary><p><a href="{{ login_url }}">Log in</a> and open Application Status. If clarification is requested, follow the instructions from your NGO.</p></details>
+    </div>
+  </section>
+  {% if demo %}
+  <section class="wrap" id="registration">
+    <h2>Registration in the demo</h2><p>This preview uses fictional accounts. To apply, open your NGO’s connected CareGrid portal and select Sign up. Do not enter personal documents in the demo.</p>
+    <a class="btn" href="{{ login_url }}">Try a sample account</a>
+  </section>
+  {% endif %}
+</main>
+<footer><div class="wrap">
+  <div class="links">
+    <div><a class="brand" href="#top">Care<span>Grid</span></a><p>Connecting families, NGOs and care providers across Pakistan.</p></div>
+    <div><strong>Discover</strong><a href="#services">Services</a><a href="#process">How it works</a><a href="#goals">Our goals</a></div>
+    <div><strong>Get involved</strong><a href="#partners">Partners</a><a href="{{ signup_url }}">Sign up</a><a href="{{ login_url }}">Log in</a></div>
+    <div><strong>Help</strong><a href="#faq">Common questions</a><a href="#eligibility">Eligibility</a>{% if pages %}<a href="mobile/">Mobile app demo</a>{% endif %}</div>
+  </div>
+  <div class="bottom"><span>© {% now "Y" %} CareGrid</span><a href="#top">Back to top ↑</a></div>
+</div></footer>
+<script src="{% static 'js/home.js' %}"></script>
+</body>
+</html>
