@@ -114,7 +114,12 @@ with tempfile.TemporaryDirectory(prefix="caregrid-pages-") as temp:
                    '<p class="small text-muted mt-2 mb-0">Beneficiary, restaurant and sponsor previews. Use fictional information only.</p>'
                    '</aside>')
     html = html.replace("</body>", mobile_link + "</body>", 1)
-    write_page("index.html", html)
+    write_page("login.html", html)
+    from django.template.loader import render_to_string
+    landing = render_to_string("home.html", {
+        "login_url": "login.html", "signup_url": "#registration", "demo": True, "pages": True,
+    })
+    write_page("index.html", landing)
 
     shutil.copytree(DJANGO / "static", OUT / "static")
     accounts = {email: {"password": password, "role": role} for role, (_, email, password, _) in PAGES.items()}
