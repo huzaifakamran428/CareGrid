@@ -14,6 +14,7 @@ from .models import (
 )
 from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
+from .locations import pickup_coordinates
 
 def listings(ctx):
     require(ctx,'restaurant','ngo','admin')
@@ -57,7 +58,7 @@ def perform(ctx,action,pk,data,files):
     require(ctx,'restaurant','ngo',write=True)
     if action=='create':
         require(ctx,'restaurant',write=True)
-        obj=FoodListing.objects.create(restaurant=ctx.user,ngo=ctx.ngo,title=text(data,'title',160),quantity=integer(data,'quantity'),unit=text(data,'unit',30),pickup_address=text(data,'pickup_address',300),expires_at=future(data,'expires_at'))
+        obj=FoodListing.objects.create(restaurant=ctx.user,ngo=ctx.ngo,title=text(data,'title',160),quantity=integer(data,'quantity'),unit=text(data,'unit',30),pickup_address=text(data,'pickup_address',300),expires_at=future(data,'expires_at'), **pickup_coordinates(data))
     else:
         if action == 'allocate' and ctx.role == 'ngo':
             ngo = Application.objects.select_for_update().get(pk=ctx.ngo.pk)
@@ -68,7 +69,17 @@ def perform(ctx,action,pk,data,files):
         if action in ('cancel','edit') and ctx.role=='restaurant' and obj.status=='available':
             if action=='cancel': obj.status='cancelled'
             else:
-                obj.quantity=integer(data,'quantity'); obj.expires_at=future(data,'expires_at')
+                obj.quantity = integer(data, 'quantity')
+                obj.expires_at = future(data, 'expires_at')
+
+                if (
+                    'pickup_latitude' in data or
+                    'pickup_longitude' in data
+                ):
+                    coordinates = pickup_coordinates(data)
+
+                    obj.pickup_latitude = coordinates['pickup_latitude']
+                    obj.pickup_longitude = coordinates['pickup_longitude']
         elif action=='request' and ctx.role=='ngo' and obj.status=='available' and active:
             CollectionRequest.objects.create(
                 listing=obj,

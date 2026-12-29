@@ -11,6 +11,20 @@ class FoodListing(models.Model):
     quantity = models.PositiveIntegerField()
     unit = models.CharField(max_length=30)
     pickup_address = models.CharField(max_length=300)
+
+    pickup_latitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True,
+    )
+
+    pickup_longitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True,
+    )
     expires_at = models.DateTimeField()
     status = models.CharField(max_length=20, default='available')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -20,6 +34,23 @@ class FoodListing(models.Model):
             models.CheckConstraint(
                 condition=models.Q(quantity__gt=0),
                 name='food_listing_positive_quantity',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        pickup_latitude__isnull=True,
+                        pickup_longitude__isnull=True,
+                    ) |
+                    models.Q(
+                        pickup_latitude__isnull=False,
+                        pickup_longitude__isnull=False,
+                        pickup_latitude__gte=-90,
+                        pickup_latitude__lte=90,
+                        pickup_longitude__gte=-180,
+                        pickup_longitude__lte=180,
+                    )
+                ),
+                name='food_pickup_valid_coordinates',
             ),
         ]
 
@@ -248,5 +279,55 @@ class FoodHandover(models.Model):
                     )
                 ),
                 name='food_handover_exactly_one_target',
+            ),
+        ]
+
+
+
+class FoodServiceArea(models.Model):
+    ngo = tenant_field()
+
+    name = models.CharField(max_length=160)
+
+    center_latitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+    )
+
+    center_longitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+    )
+
+    radius_km = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+    )
+
+    active = models.BooleanField(default=True)
+    created_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    center_latitude__gte=-90,
+                    center_latitude__lte=90,
+                    center_longitude__gte=-180,
+                    center_longitude__lte=180,
+                ),
+                name='food_area_valid_coordinates',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(radius_km__gt=0),
+                name='food_area_positive_radius',
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=['ngo', 'active'],
+                name='food_area_ngo_active_idx',
             ),
         ]
