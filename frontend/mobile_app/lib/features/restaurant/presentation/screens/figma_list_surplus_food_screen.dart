@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -520,7 +520,7 @@ class _ListSurplusFoodScreenState extends State<ListSurplusFoodScreen> {
                             ),
                             Switch(
                               value: _notifyEligibleNgos,
-                              activeColor: Colors.white,
+                              activeThumbColor: Colors.white,
                               activeTrackColor: CareGridPalette.primary,
                               onChanged: (value) {
                                 setState(() {

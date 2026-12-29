@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -585,7 +585,7 @@ class _ManageFoodListingsScreenState extends State<ManageFoodListingsScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: CareGridPalette.goldTint.withOpacity(0.65),
+                          color: CareGridPalette.goldTint.withValues(alpha: 0.65),
                           border: Border.all(
                             color: CareGridPalette.gold,
                             width: 1.1,

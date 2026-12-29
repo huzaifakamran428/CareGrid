@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'brand_tokens.dart';
 
 /// One Material 3 theme for the entire CareGrid mobile application.

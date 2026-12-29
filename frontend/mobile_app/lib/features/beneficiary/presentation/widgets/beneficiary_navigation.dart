@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shared destinations for the signed-in dashboard and offline design preview.
 class BeneficiaryNavigation extends StatelessWidget {

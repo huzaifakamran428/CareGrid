@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/complaint_demo_store.dart';
 import '../widgets/complaint_components.dart';
@@ -69,7 +69,7 @@ class _SubmitComplaintScreenState extends State<SubmitComplaintScreen> {
             const SizedBox(height: 23),
             _label('Complaint category *'),
             DropdownButtonFormField<String>(
-              value: _category,
+              initialValue: _category,
               isExpanded: true,
               hint: const Text('Select an issue type', style: TextStyle(color: CgColors.secondary, fontSize: 13)),
               items: categories.map((category) => DropdownMenuItem(value: category, child: Text(category))).toList(),
