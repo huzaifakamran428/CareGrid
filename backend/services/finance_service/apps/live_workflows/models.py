@@ -139,3 +139,199 @@ class MonthlySubsidyBudget(models.Model):
             models.UniqueConstraint(fields=["ngo","month"],name="finance_ngo_month_budget_unique"),
             models.CheckConstraint(condition=models.Q(amount__gte=0),name="finance_budget_nonnegative"),
         ]
+
+
+
+class VerifiedFundingNeed(models.Model):
+    """Monthly financial requirement attested by an NGO administrator."""
+
+    ngo = tenant_field()
+
+    month = models.DateField()
+
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    evidence_reference = models.CharField(max_length=200)
+
+    verified_by = user_field()
+
+    verified_at = models.DateTimeField(auto_now_add=True)
+
+    request_key = models.UUIDField()
+
+    class Meta:
+        ordering = ["-verified_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0),
+                name="fundraising_need_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(month__day=1),
+                name="fundraising_need_month_start",
+            ),
+            models.UniqueConstraint(
+                fields=["ngo", "request_key"],
+                name="fundraising_need_retry_unique",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["ngo", "month"],
+                name="fundraising_need_month_idx",
+            ),
+        ]
+
+
+class FundingGap(models.Model):
+    """Historical comparison of verified demand and authorized funding."""
+
+    need = models.ForeignKey(
+        VerifiedFundingNeed,
+        on_delete=models.PROTECT,
+        related_name="funding_gaps",
+    )
+
+    budget = models.ForeignKey(
+        MonthlySubsidyBudget,
+        on_delete=models.PROTECT,
+        related_name="funding_gaps",
+    )
+
+    verified_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    authorized_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    shortfall = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    budget_approved_at = models.DateTimeField()
+
+    calculated_by = user_field()
+
+    calculated_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-calculated_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    verified_amount__gte=0,
+                    authorized_amount__gte=0,
+                    shortfall__gte=0,
+                    shortfall__lte=models.F("verified_amount"),
+                ),
+                name="fundraising_gap_valid_amounts",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        verified_amount__lte=models.F("authorized_amount"),
+                        shortfall=0,
+                    )
+                    |
+                    models.Q(
+                        verified_amount__gt=models.F("authorized_amount"),
+                        shortfall=(
+                            models.F("verified_amount")
+                            - models.F("authorized_amount")
+                        ),
+                    )
+                ),
+                name="fundraising_gap_correct_amount",
+            ),
+            models.UniqueConstraint(
+                fields=["need", "budget", "budget_approved_at"],
+                name="fundraising_gap_version_unique",
+            ),
+        ]
+
+
+
+class FundraisingCampaign(models.Model):
+    """A proposed campaign; creation never authorizes publication."""
+
+    gap = models.ForeignKey(
+        FundingGap,
+        on_delete=models.PROTECT,
+        related_name="campaigns",
+    )
+
+    target_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    strategy = models.CharField(max_length=40)
+
+    content = models.JSONField()
+
+    facts = models.JSONField()
+
+    generation_provider = models.CharField(max_length=30)
+
+    generation_model = models.CharField(max_length=120)
+
+    status = models.CharField(max_length=20, default="draft")
+
+    request_key = models.UUIDField()
+
+    created_by = user_field()
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(target_amount__gt=0),
+                name="fundraising_campaign_target_positive",
+            ),
+            models.UniqueConstraint(
+                fields=["gap", "request_key"],
+                name="fundraising_campaign_retry_unique",
+            ),
+        ]
+
+# CAR-310 A3: versioned media bundles (approval is a separate milestone).
+class CampaignAsset(models.Model):
+    """Append-only through the fundraising service; contains draft media only."""
+
+    campaign = models.ForeignKey(
+        FundraisingCampaign, on_delete=models.PROTECT, related_name="assets",
+    )
+    version = models.PositiveIntegerField()
+    request_key = models.UUIDField()
+    source_digest = models.CharField(max_length=64)
+    content_digest = models.CharField(max_length=64)
+    payload = models.JSONField()
+    created_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="fundraising_asset_positive_version"),
+            models.UniqueConstraint(fields=["campaign", "version"], name="fundraising_asset_unique_version"),
+            models.UniqueConstraint(fields=["campaign", "request_key"], name="fundraising_asset_unique_request"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Campaign assets are immutable; create a new version.")
+        return super().save(*args, **kwargs)
