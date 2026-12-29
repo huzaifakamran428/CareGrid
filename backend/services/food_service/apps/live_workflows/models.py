@@ -67,6 +67,17 @@ class CollectionRequest(models.Model):
     request_key = models.UUIDField(null=True, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
     collected_at = models.DateTimeField(null=True, blank=True)
+    proposed_pickup_at = models.DateTimeField(null=True, blank=True)
+    discrepancy_reason = models.CharField(max_length=500, blank=True)
+    close_reason = models.CharField(max_length=500, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
     requester = user_field()
     ngo = tenant_field()
     status = models.CharField(max_length=20, default='requested')
