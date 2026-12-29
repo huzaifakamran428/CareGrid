@@ -285,6 +285,8 @@ class FundraisingCampaign(models.Model):
     generation_provider = models.CharField(max_length=30)
 
     generation_model = models.CharField(max_length=120)
+    # Historical rows are unknown, not zero. New rows record provider call duration.
+    generation_duration_ms = models.PositiveIntegerField(null=True, blank=True)
 
     status = models.CharField(max_length=20, default="draft")
 
@@ -422,4 +424,80 @@ class PublicationAttempt(models.Model):
     def save(self, *args, **kwargs):
         if not self._state.adding:
             raise ValueError("Publication attempts are immutable.")
+        return super().save(*args, **kwargs)
+
+# CAR-310 A6/A7: approved FAQ sources, privacy-minimized exchanges and evaluation.
+class DonorFAQ(models.Model):
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="donor_faqs")
+    code = models.CharField(max_length=24)
+    content_digest = models.CharField(max_length=64)
+    content = models.JSONField()
+    approved_by = user_field()
+    approved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["approval", "code"], name="fundraising_faq_unique_code")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Approved FAQ records are immutable.")
+        return super().save(*args, **kwargs)
+
+
+class DonorExchange(models.Model):
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="donor_exchanges")
+    faq = models.ForeignKey(DonorFAQ, null=True, blank=True, on_delete=models.PROTECT, related_name="exchanges")
+    actor = user_field()
+    request_key = models.UUIDField()
+    question_digest = models.CharField(max_length=64)
+    language = models.CharField(max_length=2)
+    outcome = models.CharField(max_length=12)
+    answer = models.CharField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["approval", "actor", "request_key"], name="fundraising_exchange_retry_unique"),
+            models.CheckConstraint(condition=models.Q(language__in=["en", "ur"]), name="fundraising_exchange_language"),
+            models.CheckConstraint(condition=models.Q(outcome="answered", faq__isnull=False) | models.Q(outcome="escalated", faq__isnull=True), name="fundraising_exchange_source_valid"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Donor exchange history is immutable.")
+        return super().save(*args, **kwargs)
+
+
+class CampaignManualBaseline(models.Model):
+    """Human-attested elapsed milliseconds for equivalent draft generation."""
+    campaign = models.OneToOneField(FundraisingCampaign, on_delete=models.PROTECT, related_name="manual_baseline")
+    duration_ms = models.PositiveIntegerField()
+    evidence_reference = models.CharField(max_length=200)
+    recorded_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(duration_ms__gt=0), name="fundraising_baseline_positive")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Evaluation baseline is immutable.")
+        return super().save(*args, **kwargs)
+
+
+class CampaignMetric(models.Model):
+    """Snapshot of actual internal observations, not external reach or donations."""
+    campaign = models.ForeignKey(FundraisingCampaign, on_delete=models.PROTECT, related_name="metric_snapshots")
+    request_key = models.UUIDField()
+    observations = models.JSONField()
+    recorded_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["campaign", "request_key"], name="fundraising_metric_retry_unique")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Metric snapshots are immutable.")
         return super().save(*args, **kwargs)

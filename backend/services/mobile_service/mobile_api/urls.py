@@ -30,3 +30,14 @@ urlpatterns += [
     path("fundraising/approvals/<int:approval_id>/publications/", SchedulePublicationAPI.as_view()),
     path("fundraising/publications/<int:job_id>/", PublicationStatusAPI.as_view()),
 ]
+
+# CAR-310 A6/A7: approved donor FAQ retrieval and observed campaign analytics.
+from .fundraising_insights_api import CampaignFAQAPI, DonorCampaignsAPI, DonorAssistantAPI, CampaignBaselineAPI, CampaignAnalyticsAPI, FundraisingRecommendationsAPI
+urlpatterns += [
+    path("fundraising/approvals/<int:approval_id>/faqs/", CampaignFAQAPI.as_view()),
+    path("fundraising/donor/campaigns/", DonorCampaignsAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/ask/", DonorAssistantAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/baseline/", CampaignBaselineAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/analytics/", CampaignAnalyticsAPI.as_view()),
+    path("fundraising/recommendations/", FundraisingRecommendationsAPI.as_view()),
+]
