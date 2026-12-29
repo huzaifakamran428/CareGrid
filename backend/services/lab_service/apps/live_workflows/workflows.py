@@ -8,7 +8,7 @@ from mobile_api.workflow_common import (
     Beneficiary, audit, beneficiary_card_required, field, form, future, get,
     integer, money, notice, page, record, require, text, upload,
 )
-from mobile_api.welfare import allowance, discount
+from mobile_api.welfare import allowance, discount, lock_scope, record_quote, confirm_quote, release_unused
 from .models import LabTest, Booking
 
 CATEGORIES = ('Blood Tests', 'Diabetes', 'Liver & Kidney', 'Radiology', 'Other')
@@ -89,7 +89,7 @@ def load(ctx):
         if ctx.role == 'beneficiary' and b.status in ('requested', 'approved'):
             actions = [form('cancel', 'Cancel appointment')]
         details = {'Type': 'Booking', 'Slot': b.test.starts_at, 'Status': b.status,
-                   'Price (PKR)': b.price, 'Subsidy (PKR)': b.subsidy, 'Patient share (PKR)': b.price - b.subsidy}
+                   'Price (PKR)': b.price, 'Subsidy (PKR)': b.subsidy, 'Patient share (PKR)': b.price - b.subsidy, 'Subsidy cap': b.subsidy_cap_reason}
         if ctx.role == 'lab':
             details['Patient'] = b.beneficiary.get_full_name() or b.beneficiary.get_username()
         row = record(b, b.test.name, details, actions, download=bool(b.report_type))
@@ -102,7 +102,7 @@ def load(ctx):
             }
             if actions:
                 released = b.subsidy if plan['month'] == b.funding_month else 0
-                revised = {**plan, 'balance': max(0, plan['limit'] - plan['used'] + released)}
+                revised = {**plan, 'balance': max(0, plan['limit'] - plan['used'] + released), 'funds': plan['funds'] + released}
                 row['booking']['alternatives'] = [
                     {'slot_id': s.pk, 'starts_at': s.starts_at, 'due': s.price - discount(revised, s.price, 'lab')}
                     for s in alternatives.get((b.test.lab_id, b.test.name), [])
@@ -112,10 +112,25 @@ def load(ctx):
                 'Book a diagnostic slot, review requests, and exchange private reports.')
 
 
+@transaction.atomic
 def reserve(ctx, pk, data, *, move):
     require(ctx, 'beneficiary', write=True)
+    lock_scope(ctx)
     person = Beneficiary.objects.select_for_update().get(user=ctx.user)
+    if person.ngo_reference != str(ctx.ngo.pk): raise ValidationError('Incorrect NGO.')
     beneficiary_card_required(ctx)
+    from uuid import UUID
+    key = None
+    if data.get('request_key'):
+        try: key = UUID(str(data['request_key']))
+        except (TypeError, ValueError): raise ValidationError('Invalid request key.')
+        prior = Booking.objects.filter(request_key=key).first()
+        if prior:
+            if (prior.ngo_id != ctx.ngo.pk or prior.beneficiary_id != ctx.user.pk
+                    or str(prior.test_id) != str(data.get('slot_id') if move else pk)):
+                raise ValidationError('Request key payload mismatch.')
+            prior._s3_retry = True
+            return prior
     current = get(bookings(ctx), pk, True) if move else None
     slot = get(tests(ctx), data.get('slot_id') if move else pk, True)
     if move and (current.status not in ('requested', 'approved') or current.test_id == slot.pk
@@ -130,9 +145,14 @@ def reserve(ctx, pk, data, *, move):
         require_eligible(person, ctx.ngo)
     if 'expected_due' in data and money(data, 'expected_due') != slot.price - credit:
         raise ValidationError('The price has changed. Refresh your labs and check the new amount.')
-    obj = current or Booking(beneficiary=ctx.user, ngo=ctx.ngo)
+    if current:
+        current.status = 'cancelled'
+        release_unused(current)
+        current.save(update_fields=['status','subsidy_released_at'])
+        audit(ctx,'lab.reschedule.release',current)
+    obj = Booking(beneficiary=ctx.user, ngo=ctx.ngo, request_key=key)
     obj.test, obj.price, obj.status = slot, slot.price, 'requested'
-    obj.subsidy, obj.funding_month = credit, plan['month']
+    record_quote(obj,plan,slot.price,'lab')
     obj.save()
     notice(slot.lab, ('Rescheduled booking: ' if move else 'New booking: ') + slot.name)
     return obj
@@ -141,6 +161,7 @@ def reserve(ctx, pk, data, *, move):
 @transaction.atomic
 def perform(ctx, action, pk, data, files):
     require(ctx, 'beneficiary', 'lab', write=True)
+    lock_scope(ctx)
     if action == 'create_test':
         require(ctx, 'lab', write=True)
         category = text(data, 'category', 32, False) or 'Other'
@@ -157,21 +178,29 @@ def perform(ctx, action, pk, data, files):
         obj.save(update_fields=['enabled'])
     elif action in ('book', 'reschedule'):
         obj = reserve(ctx, pk, data, move=action == 'reschedule')
+        if getattr(obj,'_s3_retry',False): return
     else:
         obj = get(bookings(ctx), pk, True)
+        if action == 'cancel' and ctx.role == 'beneficiary' and obj.status == 'cancelled':
+            return
+        if action == 'reject' and ctx.role == 'lab' and obj.status == 'rejected':
+            return
         if action in ('approve', 'reject') and ctx.role == 'lab' and obj.status == 'requested':
-            if action == 'approve' and obj.subsidy:
+            if action == 'approve':
                 person = Beneficiary.objects.select_for_update().filter(
                     user=obj.beneficiary, ngo_reference=str(ctx.ngo.pk)).first()
                 if not person:
                     raise ValidationError("Beneficiary record is no longer active.")
-                require_eligible(person, ctx.ngo)
+                if obj.subsidy: require_eligible(person, ctx.ngo)
+                confirm_quote(obj,person,ctx.ngo,'lab',obj.price)
             obj.status = 'approved' if action == 'approve' else 'rejected'
+            if action == 'reject': release_unused(obj)
         elif action == 'complete' and ctx.role == 'lab' and obj.status == 'approved':
             obj.report, obj.report_type = upload(files, 'report')
             obj.status = 'completed'
         elif action == 'cancel' and ctx.role == 'beneficiary' and obj.status in ('requested', 'approved'):
             obj.status = 'cancelled'
+            release_unused(obj)
         else:
             raise ValidationError('Invalid booking action or status.')
         obj.save()

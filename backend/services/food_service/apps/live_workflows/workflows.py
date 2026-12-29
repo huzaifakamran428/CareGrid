@@ -15,6 +15,7 @@ from .models import (
 from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
 from .locations import pickup_coordinates
+from .manual_allocation import assign as assign_lot
 from .stock import (
     STOCK_ACTIONS,
     stock_snapshot,
@@ -135,13 +136,19 @@ def load(ctx):
                 field('reason', 'Missed pickup reason'),
             ]))
 
-        if ctx.role=='ngo' and ctx.can_manage and obj.status=='collected':
-            actions=[form('deliver','Confirm distribution')]
-            if active:
+        if ctx.role=='ngo' and ctx.can_manage:
+            if obj.status=='collected' and obj.collection_requests.filter(status='collected').count()==1:
+                actions.append(form('deliver','Confirm distribution'))
+            lots = FoodCollectionLot.objects.filter(collection_request__listing=obj,
+                collection_request__status='collected', closed_at__isnull=True, expires_at__gt=timezone.now())
+            if active and lots.exists():
                 if eligible is None:
                     people = Beneficiary.objects.filter(ngo_reference=str(ctx.ngo.pk)).order_by("pk")
                     eligible = [c.person for c in cases(ctx.ngo, people).values() if c.eligible]
-                actions.insert(0,form('allocate','Assign portions to beneficiary',[field('beneficiary','Beneficiary','select',options=choice_options(eligible,lambda b:b.full_name)),field('quantity','Quantity','number')]))
+                actions.insert(0,form('allocate','Assign collected portions',[
+                    field('lot_id','Collection lot','select',options=choice_options(lots,lambda lot:f'#{lot.pk} - {lot.quantity} portions')),
+                    field('beneficiary','Beneficiary','select',options=choice_options(eligible,lambda b:b.full_name)),
+                    field('quantity','Quantity','number')]))
         rows.append(record(obj,obj.title,{'Quantity':f'{obj.quantity} {obj.unit}',
             'Offered portions':totals['offered'],
             'Pending requests':totals['pending'],
@@ -183,33 +190,15 @@ def perform(ctx,action,pk,data,files):
                     obj.pickup_longitude = coordinates['pickup_longitude']
         elif action in STOCK_ACTIONS:
             return execute_stock_action(ctx, action, obj, data)
-        elif action=='allocate' and ctx.role=='ngo' and obj.status=='collected' and active:
-            p=get(Beneficiary.objects.filter(ngo_reference=str(ctx.ngo.pk),account_status='active',card_status='active',issued_at__isnull=False,expires_at__gte=timezone.localdate(),user__is_active=True).exclude(digital_id__isnull=True).exclude(digital_id=''),data.get('beneficiary'),lock=True)
-            require_eligible(p, ctx.ngo)
-            qty=integer(data,'quantity')
-            need = None
-            if obj.unit.strip().lower() in UNITS:
-                need = FoodNeed.objects.filter(ngo=ctx.ngo, day=today(), beneficiary=p).first()
-                if need and (qty + day_totals(ctx.ngo).get(p.user_id, 0) > need.portions
-                             or need.ready_at >= obj.expires_at):
-                    raise ValidationError('Check the remaining daily request and pickup deadline.')
-            if qty+(obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0)>stock_snapshot(obj)['collected']:
-                raise ValidationError('Requested allocation exceeds available quantity.')
-            try:
-                lot = lot_for_listing(obj)
-            except ModelValidationError as exc:
-                raise ValidationError(exc.messages)
-
-            allocation = FoodAllocation.objects.create(
-                listing=obj,
-                collection_lot=lot,
-                food_need=need,
-                beneficiary=p.user,
-                quantity=qty,
-                assigned_by=ctx.user,
-            )
-            audit(ctx,'food.allocate',allocation);notice(p.user,'Your NGO assigned food assistance: '+obj.title)
-            return
+        elif action=='allocate' and ctx.role=='ngo':
+            lot_id = data.get('lot_id')
+            if not lot_id:
+                lots = list(FoodCollectionLot.objects.filter(collection_request__listing=obj,
+                    collection_request__status='collected').values_list('pk',flat=True)[:2])
+                if len(lots) != 1:
+                    raise ValidationError('Select the collection lot.')
+                lot_id = lots[0]
+            return assign_lot(ctx, obj.pk, lot_id, data.get('beneficiary'), integer(data,'quantity'))
         elif action=='deliver' and ctx.role=='ngo' and obj.status=='collected':
             requests = obj.collection_requests.filter(status='collected')
             if requests.count() != 1:

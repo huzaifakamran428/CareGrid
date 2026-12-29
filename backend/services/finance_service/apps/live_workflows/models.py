@@ -124,3 +124,18 @@ class PersonalSubsidyRate(models.Model):
                 name='finance_rate_lookup_idx',
             ),
         ]
+
+
+class MonthlySubsidyBudget(models.Model):
+    """Explicitly authorized funds; donation pledges never become verified cash."""
+    ngo = tenant_field()
+    month = models.DateField()
+    amount = models.DecimalField(max_digits=12,decimal_places=2)
+    approved_by = user_field()
+    approved_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["ngo","month"],name="finance_ngo_month_budget_unique"),
+            models.CheckConstraint(condition=models.Q(amount__gte=0),name="finance_budget_nonnegative"),
+        ]

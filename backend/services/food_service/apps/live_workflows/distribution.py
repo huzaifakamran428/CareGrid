@@ -1,6 +1,8 @@
 """Read-only food allocation planning using actual collected lots."""
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, PermissionDenied
+from django.db import transaction
+from mobile_api.models import RegistrationApplication, NgoAdministrator
 from django.utils import timezone
 
 from mobile_api.eligibility import version
@@ -175,6 +177,7 @@ def preview(ngo, *, lock=False):
     }
 
 
+@transaction.atomic
 def commit_plan(ctx, token):
     """Preserve the existing confirmation workflow with actual lot references.
 
@@ -187,10 +190,13 @@ def commit_plan(ctx, token):
     from mobile_api.eligibility import today
     from mobile_api.models import FoodNeed
 
-    result = preview(
-        ctx.ngo,
-        lock=True,
-    )
+    if ctx.role != "ngo" or not ctx.can_manage or not ctx.user.is_active:
+        raise PermissionDenied("NGO planner permission required.")
+    ngo = RegistrationApplication.objects.select_for_update().get(pk=ctx.ngo.pk)
+    if (not ngo.full_access or ngo.membership_access_version != ctx.ngo.membership_access_version
+            or not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists()):
+        raise PermissionDenied("Active NGO administrator required.")
+    result = preview(ngo, lock=True)
 
     if (
         not result["lot_rows"]
@@ -202,6 +208,8 @@ def commit_plan(ctx, token):
         )
 
     for lot, person, quantity in result["lot_rows"]:
+        if quantity <= 0:
+            raise ValidationError("Invalid plan quantity.")
 
         listing = lot.collection_request.listing
 
