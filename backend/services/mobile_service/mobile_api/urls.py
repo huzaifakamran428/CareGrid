@@ -14,3 +14,45 @@ urlpatterns += [path('beneficiary/me/complaints/', Complaints.as_view())]
 
 from .workflow_api import WorkflowAPI
 urlpatterns += [path("workflows/", WorkflowAPI.as_view()),path("workflows/<str:module>/", WorkflowAPI.as_view()),path("workflows/<str:module>/<int:pk>/download/", WorkflowAPI.as_view())]
+
+# CAR-310 A3: authenticated draft campaign assets.
+from .fundraising_assets_api import CampaignAssetsAPI, CampaignAssetAPI
+urlpatterns += [
+    path("fundraising/campaigns/<int:campaign_id>/assets/", CampaignAssetsAPI.as_view()),
+    path("fundraising/assets/<int:asset_id>/", CampaignAssetAPI.as_view()),
+]
+
+# CAR-310 A4/A5: human decision, manual export and sandbox queue endpoints.
+from .fundraising_review_api import CampaignReviewAPI, ApprovedExportAPI, SchedulePublicationAPI, PublicationStatusAPI
+urlpatterns += [
+    path("fundraising/assets/<int:asset_id>/review/", CampaignReviewAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/export/", ApprovedExportAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/publications/", SchedulePublicationAPI.as_view()),
+    path("fundraising/publications/<int:job_id>/", PublicationStatusAPI.as_view()),
+]
+
+# CAR-310 A6/A7: approved donor FAQ retrieval and observed campaign analytics.
+from .fundraising_insights_api import CampaignFAQAPI, DonorCampaignsAPI, DonorAssistantAPI, CampaignBaselineAPI, CampaignAnalyticsAPI, FundraisingRecommendationsAPI
+urlpatterns += [
+    path("fundraising/approvals/<int:approval_id>/faqs/", CampaignFAQAPI.as_view()),
+    path("fundraising/donor/campaigns/", DonorCampaignsAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/ask/", DonorAssistantAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/baseline/", CampaignBaselineAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/analytics/", CampaignAnalyticsAPI.as_view()),
+    path("fundraising/recommendations/", FundraisingRecommendationsAPI.as_view()),
+]
+
+# CAR-310 A1/A2 and workspace discovery.
+from .fundraising_workspace import (
+    AuthorizedBudgetAPI, VerifiedNeedAPI, FundingGapAPI, FundingGapDetailAPI,
+    CampaignCreateAPI, CampaignDetailAPI, FundraisingWorkspaceAPI,
+)
+urlpatterns += [
+    path("fundraising/workspace/", FundraisingWorkspaceAPI.as_view()),
+    path("fundraising/budgets/", AuthorizedBudgetAPI.as_view()),
+    path("fundraising/needs/", VerifiedNeedAPI.as_view()),
+    path("fundraising/needs/<int:need_id>/gap/", FundingGapAPI.as_view()),
+    path("fundraising/gaps/<int:gap_id>/", FundingGapDetailAPI.as_view()),
+    path("fundraising/gaps/<int:gap_id>/campaigns/", CampaignCreateAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/", CampaignDetailAPI.as_view()),
+]

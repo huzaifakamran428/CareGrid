@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../sponsor/presentation/screens/fundraising_donor_screen.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'live_dashboard.dart';
 import 'package:material_ui/material_ui.dart';
@@ -313,6 +314,12 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
                         MaterialPageRoute<void>(
                             builder: (_) => LiveServicesScreen(api: _api))),
                     child: const Text('Open live services')),
+                if (_profile?['role'] == 'sponsor')
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => FundraisingDonorScreen(api: _api))),
+                    child: const Text('Donor assistant'),
+                  ),
               ],
             )),
       );

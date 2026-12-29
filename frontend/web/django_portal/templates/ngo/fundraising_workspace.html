@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}CareGrid — Fundraising{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/fundraising_workspace.css' %}">
+{% endblock %}
+{% block content %}
+<main class="container py-4 cg-fundraising">
+  <a href="{% url 'registration_account' %}" class="btn btn-cg-outline mb-3">Back to account</a>
+  <h1 class="h3 fw-bold">Fundraising &amp; donor engagement</h1>
+  {% if denied %}
+  <div class="alert alert-danger">This workspace requires an active authorized NGO administrator or sponsor account.</div>
+  {% else %}
+  <p class="text-muted">Verified financial information, human-reviewed campaigns and approved donor answers.</p>
+  <div class="cg-amber-box p-3 mb-3">Sandbox only. No external social posts or payments are initiated here.</div>
+  <form hidden id="fundraising-csrf">{% csrf_token %}</form>
+  <div id="fundraising-root" data-role="{{ fundraising_role }}" data-api="/api/mobile/v1/fundraising/" aria-busy="false">
+    <p>Loading fundraising workspace…</p>
+  </div>
+  <noscript>Enable JavaScript to use the fundraising workspace.</noscript>
+  {% endif %}
+</main>
+{% endblock %}
+{% block extra_js %}
+{% if not denied %}<script defer src="{% static 'js/fundraising_workspace.js' %}"></script>{% endif %}
+{% endblock %}

@@ -139,3 +139,365 @@ class MonthlySubsidyBudget(models.Model):
             models.UniqueConstraint(fields=["ngo","month"],name="finance_ngo_month_budget_unique"),
             models.CheckConstraint(condition=models.Q(amount__gte=0),name="finance_budget_nonnegative"),
         ]
+
+
+
+class VerifiedFundingNeed(models.Model):
+    """Monthly financial requirement attested by an NGO administrator."""
+
+    ngo = tenant_field()
+
+    month = models.DateField()
+
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    evidence_reference = models.CharField(max_length=200)
+
+    verified_by = user_field()
+
+    verified_at = models.DateTimeField(auto_now_add=True)
+
+    request_key = models.UUIDField()
+
+    class Meta:
+        ordering = ["-verified_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0),
+                name="fundraising_need_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(month__day=1),
+                name="fundraising_need_month_start",
+            ),
+            models.UniqueConstraint(
+                fields=["ngo", "request_key"],
+                name="fundraising_need_retry_unique",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["ngo", "month"],
+                name="fundraising_need_month_idx",
+            ),
+        ]
+
+
+class FundingGap(models.Model):
+    """Historical comparison of verified demand and authorized funding."""
+
+    need = models.ForeignKey(
+        VerifiedFundingNeed,
+        on_delete=models.PROTECT,
+        related_name="funding_gaps",
+    )
+
+    budget = models.ForeignKey(
+        MonthlySubsidyBudget,
+        on_delete=models.PROTECT,
+        related_name="funding_gaps",
+    )
+
+    verified_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    authorized_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    shortfall = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    budget_approved_at = models.DateTimeField()
+
+    calculated_by = user_field()
+
+    calculated_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-calculated_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    verified_amount__gte=0,
+                    authorized_amount__gte=0,
+                    shortfall__gte=0,
+                    shortfall__lte=models.F("verified_amount"),
+                ),
+                name="fundraising_gap_valid_amounts",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        verified_amount__lte=models.F("authorized_amount"),
+                        shortfall=0,
+                    )
+                    |
+                    models.Q(
+                        verified_amount__gt=models.F("authorized_amount"),
+                        shortfall=(
+                            models.F("verified_amount")
+                            - models.F("authorized_amount")
+                        ),
+                    )
+                ),
+                name="fundraising_gap_correct_amount",
+            ),
+            models.UniqueConstraint(
+                fields=["need", "budget", "budget_approved_at"],
+                name="fundraising_gap_version_unique",
+            ),
+        ]
+
+
+
+class FundraisingCampaign(models.Model):
+    """A proposed campaign; creation never authorizes publication."""
+
+    gap = models.ForeignKey(
+        FundingGap,
+        on_delete=models.PROTECT,
+        related_name="campaigns",
+    )
+
+    target_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+    )
+
+    strategy = models.CharField(max_length=40)
+
+    content = models.JSONField()
+
+    facts = models.JSONField()
+
+    generation_provider = models.CharField(max_length=30)
+
+    generation_model = models.CharField(max_length=120)
+    # Historical rows are unknown, not zero. New rows record provider call duration.
+    generation_duration_ms = models.PositiveIntegerField(null=True, blank=True)
+
+    status = models.CharField(max_length=20, default="draft")
+
+    request_key = models.UUIDField()
+
+    created_by = user_field()
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(target_amount__gt=0),
+                name="fundraising_campaign_target_positive",
+            ),
+            models.UniqueConstraint(
+                fields=["gap", "request_key"],
+                name="fundraising_campaign_retry_unique",
+            ),
+        ]
+
+# CAR-310 A3: versioned media bundles (approval is a separate milestone).
+class CampaignAsset(models.Model):
+    """Append-only through the fundraising service; contains draft media only."""
+
+    campaign = models.ForeignKey(
+        FundraisingCampaign, on_delete=models.PROTECT, related_name="assets",
+    )
+    version = models.PositiveIntegerField()
+    request_key = models.UUIDField()
+    source_digest = models.CharField(max_length=64)
+    content_digest = models.CharField(max_length=64)
+    payload = models.JSONField()
+    created_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="fundraising_asset_positive_version"),
+            models.UniqueConstraint(fields=["campaign", "version"], name="fundraising_asset_unique_version"),
+            models.UniqueConstraint(fields=["campaign", "request_key"], name="fundraising_asset_unique_request"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Campaign assets are immutable; create a new version.")
+        return super().save(*args, **kwargs)
+
+# CAR-310 A4/A5: human decisions and scheduled sandbox publications.
+class CampaignApproval(models.Model):
+    """One immutable human decision for one exact asset version."""
+    class Decision(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    asset = models.OneToOneField(CampaignAsset, on_delete=models.PROTECT, related_name="approval")
+    content_digest = models.CharField(max_length=64)
+    decision = models.CharField(max_length=12, choices=Decision.choices)
+    reason = models.CharField(max_length=500, blank=True)
+    reviewed_by = user_field()
+    reviewed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(decision__in=["approved", "rejected"]), name="fundraising_review_decision_valid"),
+            models.CheckConstraint(condition=models.Q(decision="approved") | ~models.Q(reason=""), name="fundraising_review_reason_required"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Review decisions are immutable; create a new asset version.")
+        return super().save(*args, **kwargs)
+
+
+class PublicationJob(models.Model):
+    class Platform(models.TextChoices):
+        FACEBOOK = "facebook", "Facebook"
+        INSTAGRAM = "instagram", "Instagram"
+        TIKTOK = "tiktok", "TikTok"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        RETRY = "retry", "Retry scheduled"
+        SIMULATED = "simulated", "Simulated (not published)"
+        FAILED = "failed", "Failed"
+        BLOCKED = "blocked", "Blocked"
+
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="publication_jobs")
+    content_digest = models.CharField(max_length=64)
+    platform = models.CharField(max_length=12, choices=Platform.choices)
+    mode = models.CharField(max_length=12, default="sandbox")
+    request_key = models.UUIDField()
+    scheduled_for = models.DateTimeField()
+    next_attempt_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SCHEDULED)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=3)
+    receipt_id = models.CharField(max_length=100, blank=True)
+    last_error = models.CharField(max_length=80, blank=True)
+    scheduled_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["approval", "request_key"], name="fundraising_job_request_unique"),
+            models.UniqueConstraint(fields=["approval", "platform"], name="fundraising_job_platform_unique"),
+            models.CheckConstraint(condition=models.Q(mode="sandbox"), name="fundraising_job_sandbox_only"),
+            models.CheckConstraint(condition=models.Q(platform__in=["facebook", "instagram", "tiktok"]), name="fundraising_job_platform_valid"),
+            models.CheckConstraint(condition=models.Q(status__in=["scheduled", "retry", "simulated", "failed", "blocked"]), name="fundraising_job_status_valid"),
+            models.CheckConstraint(condition=models.Q(attempts__lte=models.F("max_attempts"), max_attempts__gte=1, max_attempts__lte=5), name="fundraising_job_attempts_valid"),
+        ]
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="fundraising_job_due_idx")]
+
+
+class PublicationAttempt(models.Model):
+    """Append-only record of sandbox dispatch attempts."""
+    job = models.ForeignKey(PublicationJob, on_delete=models.PROTECT, related_name="attempt_log")
+    number = models.PositiveSmallIntegerField()
+    outcome = models.CharField(max_length=12)
+    detail = models.CharField(max_length=80, blank=True)
+    receipt_id = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["job", "number"], name="fundraising_attempt_unique"),
+            models.CheckConstraint(condition=models.Q(number__gte=1, outcome__in=["simulated", "retry", "failed"]), name="fundraising_attempt_valid"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Publication attempts are immutable.")
+        return super().save(*args, **kwargs)
+
+# CAR-310 A6/A7: approved FAQ sources, privacy-minimized exchanges and evaluation.
+class DonorFAQ(models.Model):
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="donor_faqs")
+    code = models.CharField(max_length=24)
+    content_digest = models.CharField(max_length=64)
+    content = models.JSONField()
+    approved_by = user_field()
+    approved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["approval", "code"], name="fundraising_faq_unique_code")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Approved FAQ records are immutable.")
+        return super().save(*args, **kwargs)
+
+
+class DonorExchange(models.Model):
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="donor_exchanges")
+    faq = models.ForeignKey(DonorFAQ, null=True, blank=True, on_delete=models.PROTECT, related_name="exchanges")
+    actor = user_field()
+    request_key = models.UUIDField()
+    question_digest = models.CharField(max_length=64)
+    language = models.CharField(max_length=2)
+    outcome = models.CharField(max_length=12)
+    answer = models.CharField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["approval", "actor", "request_key"], name="fundraising_exchange_retry_unique"),
+            models.CheckConstraint(condition=models.Q(language__in=["en", "ur"]), name="fundraising_exchange_language"),
+            models.CheckConstraint(condition=models.Q(outcome="answered", faq__isnull=False) | models.Q(outcome="escalated", faq__isnull=True), name="fundraising_exchange_source_valid"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Donor exchange history is immutable.")
+        return super().save(*args, **kwargs)
+
+
+class CampaignManualBaseline(models.Model):
+    """Human-attested elapsed milliseconds for equivalent draft generation."""
+    campaign = models.OneToOneField(FundraisingCampaign, on_delete=models.PROTECT, related_name="manual_baseline")
+    duration_ms = models.PositiveIntegerField()
+    evidence_reference = models.CharField(max_length=200)
+    recorded_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(duration_ms__gt=0), name="fundraising_baseline_positive")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Evaluation baseline is immutable.")
+        return super().save(*args, **kwargs)
+
+
+class CampaignMetric(models.Model):
+    """Snapshot of actual internal observations, not external reach or donations."""
+    campaign = models.ForeignKey(FundraisingCampaign, on_delete=models.PROTECT, related_name="metric_snapshots")
+    request_key = models.UUIDField()
+    observations = models.JSONField()
+    recorded_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["campaign", "request_key"], name="fundraising_metric_retry_unique")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Metric snapshots are immutable.")
+        return super().save(*args, **kwargs)
