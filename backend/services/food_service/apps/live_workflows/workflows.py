@@ -5,12 +5,12 @@ from mobile_api.workflow_common import *
 from mobile_api.eligibility import cases, require_eligible, today
 from mobile_api.models import FoodNeed
 from .distribution import day_totals, UNITS
-from .models import FoodListing, CollectionRequest, FoodAllocation
+from .models import FoodListing, CollectionRequest, FoodAllocation, FoodStockEvent
 from django.db.models import Sum
 
 def listings(ctx):
     require(ctx,'restaurant','ngo','admin')
-    qs=FoodListing.objects.select_related('restaurant','collection')
+    qs=FoodListing.objects.select_related('restaurant')
     if ctx.role=='admin': return qs
     qs=qs.filter(ngo=ctx.ngo)
     return qs.filter(restaurant=ctx.user) if ctx.role=='restaurant' else qs
@@ -63,12 +63,41 @@ def perform(ctx,action,pk,data,files):
             else:
                 obj.quantity=integer(data,'quantity'); obj.expires_at=future(data,'expires_at')
         elif action=='request' and ctx.role=='ngo' and obj.status=='available' and active:
-            CollectionRequest.objects.create(listing=obj,requester=ctx.user,ngo=ctx.ngo,note=text(data,'note',500,False))
+            CollectionRequest.objects.create(
+                listing=obj,
+                requester=ctx.user,
+                ngo=ctx.ngo,
+                requested_quantity=obj.quantity,
+                note=text(data,'note',500,False),
+            )
             obj.status='requested'; notice(obj.restaurant,f'Collection requested: {obj.title}')
         elif action in ('approve','reject') and ctx.role=='restaurant' and obj.status=='requested' and (action=='reject' or active):
-            req=obj.collection; obj.status=req.status='approved' if action=='approve' else 'rejected'; req.save(update_fields=['status']); notice(req.requester,f'{obj.title}: collection {obj.status}')
+            req = obj.collection_requests.select_for_update().get()
+            obj.status = req.status = 'approved' if action == 'approve' else 'rejected'
+            if action == 'approve':
+                req.approved_quantity = req.requested_quantity
+                req.approved_at = timezone.now()
+                FoodStockEvent.objects.create(
+                    collection_request=req,
+                    actor=ctx.user,
+                    kind=FoodStockEvent.Kind.RESERVED,
+                    quantity=req.approved_quantity,
+                )
+            req.save(update_fields=['status', 'approved_quantity', 'approved_at'])
+            notice(req.requester, f'{obj.title}: collection {obj.status}')
         elif action=='collect' and ctx.role=='ngo' and obj.status=='approved' and active:
-            req=obj.collection; obj.status=req.status='collected'; req.save(update_fields=['status']); notice(obj.restaurant,f'{obj.title}: collected')
+            req = obj.collection_requests.select_for_update().get()
+            obj.status = req.status = 'collected'
+            req.collected_quantity = req.approved_quantity
+            req.collected_at = timezone.now()
+            req.save(update_fields=['status', 'collected_quantity', 'collected_at'])
+            FoodStockEvent.objects.create(
+                collection_request=req,
+                actor=ctx.user,
+                kind=FoodStockEvent.Kind.COLLECTED,
+                quantity=req.collected_quantity,
+            )
+            notice(obj.restaurant, f'{obj.title}: collected')
         elif action=='allocate' and ctx.role=='ngo' and obj.status=='collected' and active:
             p=get(Beneficiary.objects.filter(ngo_reference=str(ctx.ngo.pk),account_status='active',card_status='active',issued_at__isnull=False,expires_at__gte=timezone.localdate(),user__is_active=True).exclude(digital_id__isnull=True).exclude(digital_id=''),data.get('beneficiary'),lock=True)
             require_eligible(p, ctx.ngo)
@@ -84,7 +113,10 @@ def perform(ctx,action,pk,data,files):
             audit(ctx,'food.allocate',allocation);notice(p.user,'Your NGO assigned food assistance: '+obj.title)
             return
         elif action=='deliver' and ctx.role=='ngo' and obj.status=='collected':
-            req=obj.collection; obj.status=req.status='distributed'; req.save(update_fields=['status']); notice(obj.restaurant,f'{obj.title}: distributed')
+            req = obj.collection_requests.select_for_update().get()
+            obj.status = req.status = 'distributed'
+            req.save(update_fields=['status'])
+            notice(obj.restaurant, f'{obj.title}: distributed')
         else: raise ValidationError('Invalid listing action or status.')
         obj.save()
     audit(ctx,'food.'+action,obj)
