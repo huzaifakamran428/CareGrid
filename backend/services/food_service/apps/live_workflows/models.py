@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from mobile_api.workflow_fields import tenant_field, user_field
@@ -62,12 +63,35 @@ class CollectionRequest(models.Model):
 
 
 class FoodAllocation(models.Model):
+    collection_lot = models.ForeignKey(
+        'FoodCollectionLot',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='allocations',
+    )
+    food_need = models.ForeignKey(
+        'mobile_api.FoodNeed',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='allocations',
+    )
     listing = models.ForeignKey(FoodListing, on_delete=models.PROTECT, related_name='allocations')
     beneficiary = user_field()
     quantity = models.PositiveIntegerField()
     assigned_by = user_field()
     created_at = models.DateTimeField(auto_now_add=True)
 
+
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name='food_allocation_positive_quantity',
+            ),
+        ]
 
 
 class FoodStockEvent(models.Model):
@@ -96,5 +120,133 @@ class FoodStockEvent(models.Model):
             models.UniqueConstraint(
                 fields=['collection_request', 'kind'],
                 name='food_stock_event_unique_transition',
+            ),
+        ]
+
+
+
+class FoodCollectionLot(models.Model):
+    collection_request = models.OneToOneField(
+        CollectionRequest,
+        on_delete=models.PROTECT,
+        related_name='collection_lot',
+    )
+
+    quantity = models.PositiveIntegerField()
+    expires_at = models.DateTimeField()
+    received_at = models.DateTimeField(null=True, blank=True)
+
+    closed_unused_quantity = models.PositiveIntegerField(default=0)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    legacy_imported = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name='food_lot_positive_quantity',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    closed_unused_quantity__lte=models.F('quantity')
+                ),
+                name='food_lot_closed_within_quantity',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(closed_unused_quantity=0) |
+                    models.Q(closed_at__isnull=False)
+                ),
+                name='food_lot_closure_required',
+            ),
+        ]
+
+
+class ShelterDestination(models.Model):
+    ngo = tenant_field()
+    name = models.CharField(max_length=200)
+    address = models.CharField(max_length=300)
+    active = models.BooleanField(default=True)
+
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        approved_by__isnull=True,
+                        approved_at__isnull=True,
+                    ) |
+                    models.Q(
+                        approved_by__isnull=False,
+                        approved_at__isnull=False,
+                    )
+                ),
+                name='food_shelter_approval_pair',
+            ),
+        ]
+
+
+class FoodHandover(models.Model):
+    collection_lot = models.ForeignKey(
+        FoodCollectionLot,
+        on_delete=models.PROTECT,
+        related_name='handovers',
+    )
+
+    allocation = models.ForeignKey(
+        FoodAllocation,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='handovers',
+    )
+
+    shelter = models.ForeignKey(
+        ShelterDestination,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='handovers',
+    )
+
+    officer = user_field()
+    quantity = models.PositiveIntegerField()
+    receipt_key = models.UUIDField(unique=True)
+    delivered_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['delivered_at', 'pk']
+
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name='food_handover_positive_quantity',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        allocation__isnull=False,
+                        shelter__isnull=True,
+                    ) |
+                    models.Q(
+                        allocation__isnull=True,
+                        shelter__isnull=False,
+                    )
+                ),
+                name='food_handover_exactly_one_target',
             ),
         ]

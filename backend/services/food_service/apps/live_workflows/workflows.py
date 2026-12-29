@@ -4,8 +4,15 @@ from rest_framework.exceptions import ValidationError
 from mobile_api.workflow_common import *
 from mobile_api.eligibility import cases, require_eligible, today
 from mobile_api.models import FoodNeed
-from .distribution import day_totals, UNITS
-from .models import FoodListing, CollectionRequest, FoodAllocation, FoodStockEvent
+from .distribution import day_totals, UNITS, lot_for_listing
+from .models import (
+    FoodListing,
+    CollectionRequest,
+    FoodAllocation,
+    FoodStockEvent,
+    FoodCollectionLot,
+)
+from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
 
 def listings(ctx):
@@ -97,11 +104,18 @@ def perform(ctx,action,pk,data,files):
                 kind=FoodStockEvent.Kind.COLLECTED,
                 quantity=req.collected_quantity,
             )
+            FoodCollectionLot.objects.create(
+                collection_request=req,
+                quantity=req.collected_quantity,
+                expires_at=obj.expires_at,
+                received_at=req.collected_at,
+            )
             notice(obj.restaurant, f'{obj.title}: collected')
         elif action=='allocate' and ctx.role=='ngo' and obj.status=='collected' and active:
             p=get(Beneficiary.objects.filter(ngo_reference=str(ctx.ngo.pk),account_status='active',card_status='active',issued_at__isnull=False,expires_at__gte=timezone.localdate(),user__is_active=True).exclude(digital_id__isnull=True).exclude(digital_id=''),data.get('beneficiary'),lock=True)
             require_eligible(p, ctx.ngo)
             qty=integer(data,'quantity')
+            need = None
             if obj.unit.strip().lower() in UNITS:
                 need = FoodNeed.objects.filter(ngo=ctx.ngo, day=today(), beneficiary=p).first()
                 if need and (qty + day_totals(ctx.ngo).get(p.user_id, 0) > need.portions
@@ -109,7 +123,19 @@ def perform(ctx,action,pk,data,files):
                     raise ValidationError('Check the remaining daily request and pickup deadline.')
             if qty+(obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0)>obj.quantity:
                 raise ValidationError('Requested allocation exceeds available quantity.')
-            allocation=FoodAllocation.objects.create(listing=obj,beneficiary=p.user,quantity=qty,assigned_by=ctx.user)
+            try:
+                lot = lot_for_listing(obj)
+            except ModelValidationError as exc:
+                raise ValidationError(exc.messages)
+
+            allocation = FoodAllocation.objects.create(
+                listing=obj,
+                collection_lot=lot,
+                food_need=need,
+                beneficiary=p.user,
+                quantity=qty,
+                assigned_by=ctx.user,
+            )
             audit(ctx,'food.allocate',allocation);notice(p.user,'Your NGO assigned food assistance: '+obj.title)
             return
         elif action=='deliver' and ctx.role=='ngo' and obj.status=='collected':

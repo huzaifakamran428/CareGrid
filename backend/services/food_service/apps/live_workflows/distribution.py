@@ -10,10 +10,25 @@ from mobile_api.eligibility import LOCAL, cases, today, version
 from mobile_api.models import Beneficiary, FoodNeed
 from mobile_api.workflow_common import audit, notice
 
-from .models import FoodAllocation, FoodListing
+from .models import FoodAllocation, FoodListing, FoodCollectionLot
 from .optimizer import plan
 
 UNITS = ("portion", "portions")
+
+
+def lot_for_listing(listing):
+    lots = list(
+        FoodCollectionLot.objects.filter(
+            collection_request__listing=listing
+        ).order_by('pk')[:2]
+    )
+
+    if len(lots) > 1:
+        raise ValidationError(
+            'Select a specific collection lot before allocating.'
+        )
+
+    return lots[0] if lots else None
 
 
 def day_totals(ngo):
@@ -80,8 +95,20 @@ def commit_plan(ctx, token):
     for listing, person, qty in result["rows"]:
         if listing.expires_at <= timezone.now():
             raise ValidationError("A deadline passed. Review the updated plan.")
-        allocation = FoodAllocation.objects.create(listing=listing, beneficiary_id=person.user_id,
-                                                  assigned_by=ctx.user, quantity=qty)
+        need = FoodNeed.objects.get(
+            ngo=ctx.ngo,
+            beneficiary=person,
+            day=today(),
+        )
+
+        allocation = FoodAllocation.objects.create(
+            listing=listing,
+            collection_lot=lot_for_listing(listing),
+            food_need=need,
+            beneficiary_id=person.user_id,
+            assigned_by=ctx.user,
+            quantity=qty,
+        )
         audit(ctx, "food.plan.allocate", allocation)
         notice(person.user, f"Your NGO assigned {qty} portions of {listing.title}. Contact them for pickup.")
     return result["assigned"]
