@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -455,7 +455,7 @@ class _SurplusFoodQuantityScreenState extends State<SurplusFoodQuantityScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: CareGridPalette.goldTint.withOpacity(0.55),
+                          color: CareGridPalette.goldTint.withValues(alpha: 0.55),
                           border: Border.all(
                             color: CareGridPalette.gold,
                             width: 1.1,

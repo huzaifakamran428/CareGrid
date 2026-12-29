@@ -2,7 +2,7 @@
 // Flow: Donate (NGO + cause) -> Amount -> Secure Checkout -> Success -> History
 // The logo is loaded from the shared CareGrid asset.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/caregrid_theme.dart';
 import 'package:flutter/services.dart';
 import '../../../../app/theme/brand_tokens.dart';
