@@ -55,6 +55,7 @@ def gateway(request):
             return redirect(target)
     ctx=context()
     if request.method=="GET":
+        ctx["signup"] = request.GET.get("signup") == "1"
         return render(request,"registration/gateway.html",ctx)
     action=request.POST.get("action","login")
     if ajax_signup and action != "signup":

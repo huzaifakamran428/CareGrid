@@ -39,7 +39,10 @@ MOBILE_ONLY_EMAILS = {"sponsor@caregrid.example", "ops@lahorekitchen.pk", "ayesh
 
 
 def home_redirect(request):
-    return redirect("web_login")
+    from django.urls import reverse
+    return render(request, "home.html", {
+        "login_url": reverse("web_login"), "signup_url": "#registration", "demo": True,
+    })
 
 def web_login_view(request):
     if request.method == "POST":
