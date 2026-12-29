@@ -1,6 +1,7 @@
 """Create review-only campaigns using current verified funding gaps."""
 
 from uuid import UUID
+from time import perf_counter_ns
 
 from django.db import transaction
 
@@ -46,7 +47,7 @@ def prepare(ctx, gap_id, key):
 
 
 @transaction.atomic
-def save_draft(ctx, gap_id, key, generated):
+def save_draft(ctx, gap_id, key, generated, generation_duration_ms=None):
 
     ngo = require_officer(ctx)
 
@@ -94,6 +95,7 @@ def save_draft(ctx, gap_id, key, generated):
         },
         generation_provider=generated["provider"],
         generation_model=generated["model"],
+        generation_duration_ms=generation_duration_ms,
         status="draft",
         request_key=key,
         created_by=ctx.user,
@@ -114,10 +116,12 @@ def create_campaign(ctx, *, gap_id, request_key):
         return existing
 
     # Network generation occurs outside the write transaction.
+    start_ns = perf_counter_ns()
     generated = request_draft()
+    generation_duration_ms = (perf_counter_ns() - start_ns) // 1000000
 
     # Recheck the funding gap immediately before saving.
-    return save_draft(ctx, gap_id, key, generated)
+    return save_draft(ctx, gap_id, key, generated, generation_duration_ms)
 
 
 @transaction.atomic
@@ -144,6 +148,7 @@ def campaign_summary(ctx, campaign_id):
         "target_amount": str(campaign.target_amount),
         "provider": campaign.generation_provider,
         "model": campaign.generation_model,
+        "generation_duration_ms": campaign.generation_duration_ms,
         "status": campaign.status,
         "publication_authorized": False,
         "human_review_required": True,
