@@ -1,5 +1,5 @@
 import 'dart:ui' show ImageFilter;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/theme/brand_tokens.dart';
 
 /// The real CareGrid logo (not a generic medical icon) and the same wordmark

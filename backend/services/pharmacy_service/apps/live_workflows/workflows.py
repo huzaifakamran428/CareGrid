@@ -5,7 +5,7 @@ from rest_framework.exceptions import ValidationError
 from mobile_api.eligibility import require_eligible
 from mobile_api.workflow_common import (Beneficiary, audit, beneficiary_card_required,
     choice_options, field, form, get, money, notice, page, participants, record, require, text, upload)
-from mobile_api.welfare import allowance, discount
+from mobile_api.welfare import allowance, discount, lock_scope, record_quote, confirm_quote, release_unused
 from .models import Prescription
 from .scan import scan_document
 
@@ -35,11 +35,13 @@ def load(ctx):
         if ctx.role == 'beneficiary' and p.status == 'submitted':
             actions = [form('update', 'Update prescription', [document]),
                        form('cancel', 'Cancel'), form('delete', 'Delete')]
+        if ctx.role == 'beneficiary' and p.status == 'reviewed':
+            actions = [form('cancel','Cancel unused prescription')]
         details = {'Status': p.status, 'Pharmacy': p.pharmacy.registrationapplication.full_name,
                    'Note': p.note, 'Review': p.pharmacy_note, 'Submitted': p.created_at}
         if p.quoted_amount is not None:
             details.update({'Quoted price (PKR)': p.quoted_amount, 'Subsidy (PKR)': p.subsidy,
-                            'You pay (PKR)': p.quoted_amount - p.subsidy})
+                            'You pay (PKR)': p.quoted_amount - p.subsidy, 'Subsidy cap': p.subsidy_cap_reason})
         if p.scan_text:
             details['Unverified scan (first page)'] = p.scan_text
         if ctx.role == 'pharmacy':
@@ -57,6 +59,7 @@ def save_document(obj, files):
 @transaction.atomic
 def perform(ctx, action, pk, data, files):
     require(ctx, 'beneficiary', 'pharmacy', write=True)
+    lock_scope(ctx)
     if action == 'submit':
         require(ctx, 'beneficiary', write=True)
         beneficiary_card_required(ctx)
@@ -68,7 +71,12 @@ def perform(ctx, action, pk, data, files):
         notice(provider.user, 'A new prescription is awaiting review.')
     else:
         obj = get(rows(ctx).select_related(None), pk, True)
-        if ctx.role == 'beneficiary' and obj.status == 'submitted':
+        if action == 'cancel' and ctx.role == 'beneficiary' and obj.status == 'cancelled':
+            return
+        if action == 'cancel' and ctx.role == 'beneficiary' and obj.status == 'reviewed':
+            obj.status = 'cancelled'
+            release_unused(obj)
+        elif ctx.role == 'beneficiary' and obj.status == 'submitted':
             if action == 'delete':
                 audit(ctx, 'pharmacy.delete', obj)
                 notice(obj.pharmacy, f'Prescription {obj.pk} was withdrawn.')
@@ -90,10 +98,9 @@ def perform(ctx, action, pk, data, files):
                 raise ValidationError('Beneficiary eligibility is no longer active.')
             plan = allowance(person, ctx.ngo)
             obj.quoted_amount = money(data, 'quoted_amount')
-            obj.subsidy = discount(plan, obj.quoted_amount, 'medicine')
+            record_quote(obj, plan, obj.quoted_amount, 'medicine')
             if obj.subsidy:
                 require_eligible(person, ctx.ngo)
-            obj.funding_month = plan['month']
             obj.pharmacy_note = text(data, 'pharmacy_note', 500)
             obj.status = 'reviewed'
         elif action == 'reject' and ctx.role == 'pharmacy' and obj.status == 'submitted':
@@ -108,6 +115,7 @@ def perform(ctx, action, pk, data, files):
             obj.pharmacy_note = text(data, 'pharmacy_note', 500)
             if obj.subsidy:
                 require_eligible(active, ctx.ngo)
+            confirm_quote(obj,active,ctx.ngo,'medicine',obj.quoted_amount)
             obj.status = 'dispensed'
         else:
             raise ValidationError('Invalid prescription action or status.')

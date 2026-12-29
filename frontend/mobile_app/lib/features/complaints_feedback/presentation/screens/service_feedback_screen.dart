@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/feedback_demo_store.dart';
@@ -68,7 +68,7 @@ class _ServiceFeedbackScreenState extends State<ServiceFeedbackScreen> {
             )),
             const SizedBox(height: 9),
             DropdownButtonFormField<String>(
-              value: _provider,
+              initialValue: _provider,
               isExpanded: true,
               hint: const Text('Select a provider'),
               items: _providers.map((name) => DropdownMenuItem(

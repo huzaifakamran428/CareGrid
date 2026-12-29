@@ -1,87 +1,259 @@
-"""Build an NGO's preview from current stock and today's recorded pickup needs."""
-from datetime import datetime, time, timedelta
+"""Read-only food allocation planning using actual collected lots."""
 
-from django.core.exceptions import ValidationError
-from django.db.models import Sum
-from django.db.models.functions import Lower, Trim
+from django.core.exceptions import ValidationError, PermissionDenied
+from django.db import transaction
+from mobile_api.models import RegistrationApplication, NgoAdministrator
 from django.utils import timezone
 
-from mobile_api.eligibility import LOCAL, cases, today, version
-from mobile_api.models import Beneficiary, FoodNeed
+from mobile_api.eligibility import version
 from mobile_api.workflow_common import audit, notice
 
-from .models import FoodAllocation, FoodListing
+from .models import (
+    FoodAllocation,
+    FoodCollectionLot,
+)
+
 from .optimizer import plan
 
-UNITS = ("portion", "portions")
+from .planner_inputs import (
+    UNITS,
+    assigned_today,
+    build_inputs,
+)
+
+
+INPUT_VERSION = "collection-lot-inputs-v1"
+SOLVER_VERSION = "min-cost-max-flow-v1"
+
+
+def lot_for_listing(listing):
+    """Compatibility helper for the existing manual allocation workflow."""
+
+    lots = list(
+        FoodCollectionLot.objects.filter(
+            collection_request__listing=listing
+        ).order_by("pk")[:2]
+    )
+
+    if len(lots) > 1:
+        raise ValidationError(
+            "Select a specific collection lot before allocating."
+        )
+
+    return lots[0] if lots else None
 
 
 def day_totals(ngo):
-    start = datetime.combine(today(), time.min, LOCAL)
-    return dict(FoodAllocation.objects.filter(
-        listing__ngo=ngo, created_at__gte=start, created_at__lt=start + timedelta(days=1)
-    ).annotate(unit_name=Lower(Trim("listing__unit"))).filter(unit_name__in=UNITS)
-        .values("beneficiary_id").annotate(qty=Sum("quantity")).values_list("beneficiary_id", "qty"))
+    return assigned_today(ngo)
 
 
 def preview(ngo, *, lock=False):
-    now = timezone.now()
-    stock = FoodListing.objects.filter(ngo=ngo, status="collected", expires_at__gt=now).annotate(
-        unit_name=Lower(Trim("unit"))).filter(unit_name__in=UNITS).order_by("pk")
-    needs = FoodNeed.objects.filter(ngo=ngo, day=today()).order_by("beneficiary_id")
-    if lock:
-        stock, needs = stock.select_for_update(), needs.select_for_update()
-    listings = {s.pk: s for s in stock}
-    used = dict(FoodAllocation.objects.filter(listing_id__in=listings.keys()).values("listing_id")
-                .annotate(qty=Sum("quantity")).values_list("listing_id", "qty"))
-    batches = [(s.pk, s.quantity - used.get(s.pk, 0), s.expires_at) for s in listings.values()
-               if s.quantity > used.get(s.pk, 0)]
-    needs = list(needs)
-    people = Beneficiary.objects.filter(ngo_reference=str(ngo.pk),
-        pk__in=[r.beneficiary_id for r in needs]).order_by("pk")
-    checks = cases(ngo, people.select_for_update() if lock else people)
-    totals = day_totals(ngo)
-    demands, excluded, revisions = [], [], []
-    for request in needs:
-        case = checks.get(request.beneficiary_id)
-        if not case or not case.eligible:
-            excluded.append(request.beneficiary_id)
-            continue
-        prior = totals.get(case.person.user_id, 0)
-        if request.portions > prior:
-            demands.append((case.person.pk, request.portions - prior, request.ready_at, bool(prior)))
-            revisions.append((case.latest.pk, request.updated_at))
-    if len(demands) > 150 or len(batches) > 60:
-        raise ValidationError("This demo supports 150 open requests and 60 available lots per plan. "
-                              "No records were omitted. Use individual allocations.")
-    matches = plan(batches, demands)
-    rows = [(listings[b], checks[p].person, qty) for (b, p), qty in matches.items()]
+    inputs = build_inputs(
+        ngo,
+        lock=lock,
+    )
+
+    batches = inputs.batches
+    demands = inputs.demands
+
+    matches = plan(
+        batches,
+        demands,
+    )
+
+    # Keep the existing portal row format.
+    # Also retain the precise collection lot for later confirmation.
+
+    rows = []
+    lot_rows = []
+
+    for (lot_id, person_id), quantity in sorted(
+        matches.items()
+    ):
+        lot = inputs.lots[lot_id]
+        person = inputs.people[person_id]
+
+        rows.append(
+            (
+                lot.collection_request.listing,
+                person,
+                quantity,
+            )
+        )
+
+        lot_rows.append(
+            (
+                lot,
+                person,
+                quantity,
+            )
+        )
+
     assigned = sum(matches.values())
-    reached = {p for _, p in matches}
-    stock_total = sum(x[1] for x in batches)
-    requested = sum(x[1] for x in demands)
+
+    reached = {
+        person_id
+        for _, person_id in matches
+    }
+
+    newly_served = sum(
+        person_id in reached and not served
+        for person_id, _, _, served in demands
+    )
+
+    stock_total = sum(
+        batch[1]
+        for batch in batches
+    )
+
+    requested = sum(
+        demand[1]
+        for demand in demands
+    )
+
     unmet = []
-    for p, amount, ready, _ in demands:
-        left = amount - sum(q for (_, i), q in matches.items() if i == p)
-        if left:
-            reason = "Insufficient portions" if any(ready < end for _, _, end in batches) else "No matching deadline"
-            unmet.append((checks[p].person, left, reason))
-    return dict(rows=rows, assigned=assigned, reached=len(reached), stock=stock_total,
-                open_requests=len(demands), remaining=stock_total - assigned, requested=requested,
-                unmet=unmet, excluded=len(excluded),
-                token=version([ngo.pk, today(), batches, demands, revisions, sorted(matches.items())]))
+
+    for person_id, amount, ready_at, _ in demands:
+
+        assigned_to_person = sum(
+            quantity
+            for (_, recipient), quantity in matches.items()
+            if recipient == person_id
+        )
+
+        remaining = amount - assigned_to_person
+
+        if remaining <= 0:
+            continue
+
+        if not batches:
+            reason = "No available collected portions"
+
+        elif not any(
+            ready_at < deadline
+            for _, _, deadline in batches
+        ):
+            reason = "Pickup does not precede any lot deadline"
+
+        else:
+            reason = "Insufficient compatible portions"
+
+        unmet.append(
+            (
+                inputs.people[person_id],
+                remaining,
+                reason,
+            )
+        )
+
+    token = version([
+        INPUT_VERSION,
+        SOLVER_VERSION,
+        ngo.pk,
+        inputs.day,
+        batches,
+        demands,
+        inputs.revisions,
+        sorted(matches.items()),
+    ])
+
+    return {
+        "rows": rows,
+        "lot_rows": lot_rows,
+        "assigned": assigned,
+        "reached": len(reached),
+        "newly_served": newly_served,
+        "stock": stock_total,
+        "open_requests": len(demands),
+        "remaining": stock_total - assigned,
+        "requested": requested,
+        "unmet": unmet,
+        "unmet_total": requested - assigned,
+        "excluded": len(inputs.excluded_beneficiaries),
+        "excluded_stock": inputs.excluded_stock,
+        "input_version": INPUT_VERSION,
+        "solver_version": SOLVER_VERSION,
+        "token": token,
+    }
 
 
+@transaction.atomic
 def commit_plan(ctx, token):
-    """The caller holds the NGO lock inside the review transaction."""
-    result = preview(ctx.ngo, lock=True)
-    if not result["rows"] or result["token"] != token:
-        raise ValidationError("The plan has changed or was already saved. Review the new preview.")
-    for listing, person, qty in result["rows"]:
-        if listing.expires_at <= timezone.now():
-            raise ValidationError("A deadline passed. Review the updated plan.")
-        allocation = FoodAllocation.objects.create(listing=listing, beneficiary_id=person.user_id,
-                                                  assigned_by=ctx.user, quantity=qty)
-        audit(ctx, "food.plan.allocate", allocation)
-        notice(person.user, f"Your NGO assigned {qty} portions of {listing.title}. Contact them for pickup.")
+    """Preserve the existing confirmation workflow with actual lot references.
+
+    Full stale-token, authorization, manual allocation and concurrency
+    hardening will be implemented under U07 and U09.
+
+    The existing caller must hold the NGO lock in its transaction.
+    """
+
+    from mobile_api.eligibility import today
+    from mobile_api.models import FoodNeed
+
+    if ctx.role != "ngo" or not ctx.can_manage or not ctx.user.is_active:
+        raise PermissionDenied("NGO planner permission required.")
+    ngo = RegistrationApplication.objects.select_for_update().get(pk=ctx.ngo.pk)
+    if (not ngo.full_access or ngo.membership_access_version != ctx.ngo.membership_access_version
+            or not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists()):
+        raise PermissionDenied("Active NGO administrator required.")
+    result = preview(ngo, lock=True)
+
+    if (
+        not result["lot_rows"]
+        or result["token"] != token
+    ):
+        raise ValidationError(
+            "The plan changed or was already saved. "
+            "Review the new preview."
+        )
+
+    for lot, person, quantity in result["lot_rows"]:
+        if quantity <= 0:
+            raise ValidationError("Invalid plan quantity.")
+
+        listing = lot.collection_request.listing
+
+        deadline = min(
+            lot.expires_at,
+            listing.expires_at,
+        )
+
+        if deadline <= timezone.now():
+            raise ValidationError(
+                "A collection lot expired. "
+                "Review the updated plan."
+            )
+
+        need = FoodNeed.objects.get(
+            ngo=ctx.ngo,
+            beneficiary=person,
+            day=today(),
+        )
+
+        if need.ready_at >= deadline:
+            raise ValidationError(
+                "Pickup no longer precedes the deadline."
+            )
+
+        allocation = FoodAllocation.objects.create(
+            listing=listing,
+            collection_lot=lot,
+            food_need=need,
+            beneficiary_id=person.user_id,
+            assigned_by=ctx.user,
+            quantity=quantity,
+        )
+
+        audit(
+            ctx,
+            "food.plan.allocate",
+            allocation,
+        )
+
+        notice(
+            person.user,
+            f"Your NGO assigned {quantity} portions of "
+            f"{listing.title}. Contact them for pickup.",
+        )
+
     return result["assigned"]
