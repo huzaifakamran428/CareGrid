@@ -21,3 +21,12 @@ urlpatterns += [
     path("fundraising/campaigns/<int:campaign_id>/assets/", CampaignAssetsAPI.as_view()),
     path("fundraising/assets/<int:asset_id>/", CampaignAssetAPI.as_view()),
 ]
+
+# CAR-310 A4/A5: human decision, manual export and sandbox queue endpoints.
+from .fundraising_review_api import CampaignReviewAPI, ApprovedExportAPI, SchedulePublicationAPI, PublicationStatusAPI
+urlpatterns += [
+    path("fundraising/assets/<int:asset_id>/review/", CampaignReviewAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/export/", ApprovedExportAPI.as_view()),
+    path("fundraising/approvals/<int:approval_id>/publications/", SchedulePublicationAPI.as_view()),
+    path("fundraising/publications/<int:job_id>/", PublicationStatusAPI.as_view()),
+]
