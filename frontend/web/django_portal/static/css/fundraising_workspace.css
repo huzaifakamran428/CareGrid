@@ -1,0 +1,12 @@
+.cg-fundraising .fund-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem;align-items:start}
+.cg-fundraising .fund-card {padding:1.25rem;min-width:0}
+.cg-fundraising .fund-card h2 {font-size:1.1rem;font-weight:700;margin-bottom:1rem}
+.cg-fundraising .fund-card label {display:block;font-weight:600;font-size:.9rem;margin:.7rem 0 .25rem}
+.cg-fundraising .fund-card button {margin:.6rem .3rem .1rem 0}
+.cg-fundraising .fund-output {background:#f5f8f6;border-radius:.6rem;padding:.8rem;margin-top:.8rem;overflow-wrap:anywhere}
+.cg-fundraising .fund-output dl {margin:0}
+.cg-fundraising .fund-output dt {font-size:.83rem;color:#41645e}
+.cg-fundraising .fund-output dd {margin-bottom:.5rem;white-space:pre-wrap}
+.cg-fundraising .poster-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.5rem}
+.cg-fundraising .poster-grid img {width:100%;border-radius:.5rem}
+.cg-fundraising .fund-status {min-height:1.5rem}

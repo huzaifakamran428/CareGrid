@@ -48,6 +48,9 @@
   {% endif %}
   <div class="cg-nav-group">Service monitoring</div>
   {% for key, label, icon, module in service_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
+  {% if is_ngo_admin and application.full_access %}
+    <a class="btn btn-cg-outline w-100 text-start mb-2" href="{% url 'fundraising_workspace' %}"><i class="bi bi-heart me-2"></i>Fundraising &amp; donor engagement</a>
+  {% endif %}
   <div class="cg-nav-group">Insights &amp; support</div>
   {% for key, label, icon, module in insight_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
 </nav>

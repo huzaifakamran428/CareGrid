@@ -40,3 +40,8 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
     ]
 else:
     urlpatterns += [path("admin/", admin.site.urls)]
+
+# CAR-310 live fundraising page.
+if settings.CAREGRID_INTEGRATED_ADMIN:
+    from mobile_api.fundraising_workspace import fundraising_page
+    urlpatterns += [path("fundraising/", fundraising_page, name="fundraising_workspace")]
