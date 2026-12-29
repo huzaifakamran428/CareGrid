@@ -50,7 +50,7 @@ class MobileApi {
       })().timeout(const Duration(seconds: 15));
       if (response.statusCode == 204) return {};
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        if (path.startsWith('workflows/')) {
+        if (path.startsWith('workflows/') || path.startsWith('fundraising/')) {
           throw MobileApiException(_workflowError(response), response.statusCode);
         }
         throw MobileApiException(

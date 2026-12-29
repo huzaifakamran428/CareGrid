@@ -41,3 +41,18 @@ urlpatterns += [
     path("fundraising/campaigns/<int:campaign_id>/analytics/", CampaignAnalyticsAPI.as_view()),
     path("fundraising/recommendations/", FundraisingRecommendationsAPI.as_view()),
 ]
+
+# CAR-310 A1/A2 and workspace discovery.
+from .fundraising_workspace import (
+    AuthorizedBudgetAPI, VerifiedNeedAPI, FundingGapAPI, FundingGapDetailAPI,
+    CampaignCreateAPI, CampaignDetailAPI, FundraisingWorkspaceAPI,
+)
+urlpatterns += [
+    path("fundraising/workspace/", FundraisingWorkspaceAPI.as_view()),
+    path("fundraising/budgets/", AuthorizedBudgetAPI.as_view()),
+    path("fundraising/needs/", VerifiedNeedAPI.as_view()),
+    path("fundraising/needs/<int:need_id>/gap/", FundingGapAPI.as_view()),
+    path("fundraising/gaps/<int:gap_id>/", FundingGapDetailAPI.as_view()),
+    path("fundraising/gaps/<int:gap_id>/campaigns/", CampaignCreateAPI.as_view()),
+    path("fundraising/campaigns/<int:campaign_id>/", CampaignDetailAPI.as_view()),
+]
