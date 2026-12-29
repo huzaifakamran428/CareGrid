@@ -53,12 +53,15 @@ jobs:
           test -s _site/mobile/main.dart.js
           grep -q "/${GITHUB_REPOSITORY#*/}/mobile/" _site/mobile/index.html
           grep -q 'href="mobile/"' _site/index.html
+          grep -q 'href="login.html"' _site/index.html
+          test -s _site/static/img/community.webp
+          node --check _site/static/js/home.js
           node --check _site/static/js/workspace.js
           node --check _site/static/js/pages-login.js
           node --check _site/static/js/pages-signout.js
-          grep -q 'id="cg-pages-login"' _site/index.html
-          grep -q 'id="loginEmailInput"' _site/index.html
-          grep -q 'id="loginPassInput"' _site/index.html
+          grep -q 'id="cg-pages-login"' _site/login.html
+          grep -q 'id="loginEmailInput"' _site/login.html
+          grep -q 'id="loginPassInput"' _site/login.html
           if grep -q 'Explore CareGrid' _site/index.html; then exit 1; fi
           if grep -riEn --include='*.html' 'Public static FYP demonstration|No secure login, backend, real payment or medical service|Choose a workspace|Public frontend demo · fictional data only' _site; then
             echo 'Unexpected legacy announcement text in generated pages'

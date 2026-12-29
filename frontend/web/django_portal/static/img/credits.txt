@@ -1,0 +1,4 @@
+community.webp — AI-generated illustration for the CareGrid homepage. No actual beneficiaries are depicted.
+goal-*.png — United Nations Sustainable Development Goal icons, English, via https://github.com/open-sdg/sdg-translations/tree/master/www/assets/img/goals/en
+https://sdgs.un.org/goals
+CareGrid is independent and is not endorsed by the United Nations.
