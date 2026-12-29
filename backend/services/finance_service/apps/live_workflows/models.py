@@ -335,3 +335,91 @@ class CampaignAsset(models.Model):
         if not self._state.adding:
             raise ValueError("Campaign assets are immutable; create a new version.")
         return super().save(*args, **kwargs)
+
+# CAR-310 A4/A5: human decisions and scheduled sandbox publications.
+class CampaignApproval(models.Model):
+    """One immutable human decision for one exact asset version."""
+    class Decision(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    asset = models.OneToOneField(CampaignAsset, on_delete=models.PROTECT, related_name="approval")
+    content_digest = models.CharField(max_length=64)
+    decision = models.CharField(max_length=12, choices=Decision.choices)
+    reason = models.CharField(max_length=500, blank=True)
+    reviewed_by = user_field()
+    reviewed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(decision__in=["approved", "rejected"]), name="fundraising_review_decision_valid"),
+            models.CheckConstraint(condition=models.Q(decision="approved") | ~models.Q(reason=""), name="fundraising_review_reason_required"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Review decisions are immutable; create a new asset version.")
+        return super().save(*args, **kwargs)
+
+
+class PublicationJob(models.Model):
+    class Platform(models.TextChoices):
+        FACEBOOK = "facebook", "Facebook"
+        INSTAGRAM = "instagram", "Instagram"
+        TIKTOK = "tiktok", "TikTok"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        RETRY = "retry", "Retry scheduled"
+        SIMULATED = "simulated", "Simulated (not published)"
+        FAILED = "failed", "Failed"
+        BLOCKED = "blocked", "Blocked"
+
+    approval = models.ForeignKey(CampaignApproval, on_delete=models.PROTECT, related_name="publication_jobs")
+    content_digest = models.CharField(max_length=64)
+    platform = models.CharField(max_length=12, choices=Platform.choices)
+    mode = models.CharField(max_length=12, default="sandbox")
+    request_key = models.UUIDField()
+    scheduled_for = models.DateTimeField()
+    next_attempt_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SCHEDULED)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=3)
+    receipt_id = models.CharField(max_length=100, blank=True)
+    last_error = models.CharField(max_length=80, blank=True)
+    scheduled_by = user_field()
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["approval", "request_key"], name="fundraising_job_request_unique"),
+            models.UniqueConstraint(fields=["approval", "platform"], name="fundraising_job_platform_unique"),
+            models.CheckConstraint(condition=models.Q(mode="sandbox"), name="fundraising_job_sandbox_only"),
+            models.CheckConstraint(condition=models.Q(platform__in=["facebook", "instagram", "tiktok"]), name="fundraising_job_platform_valid"),
+            models.CheckConstraint(condition=models.Q(status__in=["scheduled", "retry", "simulated", "failed", "blocked"]), name="fundraising_job_status_valid"),
+            models.CheckConstraint(condition=models.Q(attempts__lte=models.F("max_attempts"), max_attempts__gte=1, max_attempts__lte=5), name="fundraising_job_attempts_valid"),
+        ]
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="fundraising_job_due_idx")]
+
+
+class PublicationAttempt(models.Model):
+    """Append-only record of sandbox dispatch attempts."""
+    job = models.ForeignKey(PublicationJob, on_delete=models.PROTECT, related_name="attempt_log")
+    number = models.PositiveSmallIntegerField()
+    outcome = models.CharField(max_length=12)
+    detail = models.CharField(max_length=80, blank=True)
+    receipt_id = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["job", "number"], name="fundraising_attempt_unique"),
+            models.CheckConstraint(condition=models.Q(number__gte=1, outcome__in=["simulated", "retry", "failed"]), name="fundraising_attempt_valid"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Publication attempts are immutable.")
+        return super().save(*args, **kwargs)
