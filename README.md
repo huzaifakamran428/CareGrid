@@ -6,6 +6,7 @@ CareGrid coordinates food redistribution and subsidized healthcare for a univers
 
 Use [the local setup guide](START_HERE.md) to start the Django portal and Flutter against one local PostgreSQL portal database. Use fictional data only. The integrated server supports registration, membership, Digital IDs, food collection, lab bookings, prescriptions, donation pledges, complaints, feedback and in-app notifications.
 
+- [SMTP setup](docs/SMTP_SETUP.md) configures real sign-in verification emails for the web portal and Flutter.
 - [Workflow API](API_DOCUMENTATION.md) describes the web and mobile contract.
 - [Acceptance tests](TESTING_GUIDE.md) cover multi-role flows and database persistence.
 - [Implementation status](IMPLEMENTATION_STATUS.md) records the remaining limitations.

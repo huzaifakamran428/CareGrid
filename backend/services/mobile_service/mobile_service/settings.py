@@ -86,13 +86,20 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 EMAIL_BACKEND = ("django.core.mail.backends.console.EmailBackend" if (DEBUG or CAREGRID_PRIVATE_PILOT) and
     os.getenv("CAREGRID_CONSOLE_EMAIL") == "1" else "django.core.mail.backends.smtp.EmailBackend")
-EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+# SMTP credentials come from the server environment (backend/.env in local
+# development). Never send them to Flutter, browser code or source control.
+EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost").strip()
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "0" if EMAIL_USE_SSL else "1") == "1"
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    raise ImproperlyConfigured("Enable either EMAIL_USE_TLS or EMAIL_USE_SSL, not both.")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "465" if EMAIL_USE_SSL else "587"))
 EMAIL_TIMEOUT = 10
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "CareGrid <no-reply@caregrid.example>")
+DEFAULT_FROM_EMAIL = os.getenv(
+    "DEFAULT_FROM_EMAIL", f"CareGrid <{EMAIL_HOST_USER or 'no-reply@caregrid.example'}>"
+)
 SECURE_SSL_REDIRECT = not DEBUG
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 SESSION_COOKIE_NAME = 'caregrid_portal_session'
