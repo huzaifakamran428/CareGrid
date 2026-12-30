@@ -77,3 +77,9 @@ urlpatterns += [
     path("fundraising/social/exchanges/", VideoSocialExchangesAPI.as_view()),
     path("fundraising/social/webhook/", meta_webhook),
 ]
+
+from .fundraising_evaluation_api import SocialEvaluationAPI, SocialDonationEvidenceAPI
+urlpatterns += [
+    path("fundraising/social/runs/<int:run_id>/evaluation/", SocialEvaluationAPI.as_view()),
+    path("fundraising/social/publications/<int:publication_id>/donation-evidence/", SocialDonationEvidenceAPI.as_view()),
+]

@@ -186,3 +186,23 @@ class Facebook:
         if result.get("recipient_id") != recipient or not safe_id(result.get("message_id")):
             raise SocialRemoteError("No confirmed message ID.")
         return result["message_id"]
+
+    def lifetime_video_views(self, video_id):
+        """Only documented lifetime play metric; unknown on unavailable/invalid data."""
+        if os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE") != "1" or not numeric_id(video_id):
+            raise SocialConfigError("Live insights disabled or invalid video ID.")
+        result = self._request("GET", video_id + "/video_insights",
+                               params={"metric": "total_video_views", "period": "lifetime"})
+        data = result.get("data")
+        if not isinstance(data, list) or len(data) != 1:
+            raise SocialRemoteError("Video insights unavailable.")
+        entry = data[0]
+        if not isinstance(entry, dict) or entry.get("name") != "total_video_views" or entry.get("period") != "lifetime":
+            raise SocialRemoteError("Unexpected video insights.")
+        values = entry.get("values")
+        if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+            raise SocialRemoteError("Video insights unavailable.")
+        value = values[0].get("value")
+        if type(value) is not int or not 0 <= value <= 10**15:
+            raise SocialRemoteError("Invalid video insight count.")
+        return value

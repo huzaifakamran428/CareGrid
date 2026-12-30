@@ -45,3 +45,7 @@ else:
 if settings.CAREGRID_INTEGRATED_ADMIN:
     from mobile_api.fundraising_workspace import fundraising_page
     urlpatterns += [path("fundraising/", fundraising_page, name="fundraising_workspace")]
+
+if settings.CAREGRID_PRIVATE_PILOT:
+    from mobile_api.agentic_health import readiness
+    urlpatterns += [path("_agentic_ready/", readiness)]
