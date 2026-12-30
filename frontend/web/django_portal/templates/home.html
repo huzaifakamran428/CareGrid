@@ -7,6 +7,8 @@
   <title>CareGrid | Food and healthcare support in Pakistan</title>
   <meta name="description" content="Connect with NGOs in Pakistan for food, medicine and lab tests. Learn how to apply for support or join CareGrid as a community partner.">
   <link rel="stylesheet" href="{% static 'css/home.css' %}">
+<link rel="stylesheet" href="{% static 'css/motion.css' %}">
+  <script defer src="{% static 'js/motion.js' %}"></script>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
@@ -14,32 +16,38 @@
   <div class="wrap bar">
     <a class="brand" href="#top"><span class="mark"><img alt="" src="{% static 'img/caregrid_logo.png' %}"></span>Care<span>Grid</span></a>
     <nav id="menu" aria-label="Main">
-      <a href="#top" aria-current="location">Home</a><a href="#services">Services</a><a href="#process">How it works</a><a href="#goals">Our goals</a><a href="#faq">FAQ</a>
+      <a href="#top" aria-current="location">Home</a><a href="#services">Services</a><a href="#process">How it works</a><a href="#plans">Plans</a><a href="#faq">FAQ</a>
     </nav>
     <div class="account"><a class="login" href="{{ login_url }}">Log in</a><a class="btn" href="{{ signup_url }}">Sign up</a>
     <button hidden type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="menu">☰</button></div>
   </div>
 </header>
 <main id="main">
-  <section class="wrap hero" aria-labelledby="headline">
+  <div class="cg-cover"><section class="wrap hero" aria-labelledby="headline">
     <div>
       <p class="label">Community welfare in Pakistan</p>
       <h1 id="headline">Care that brings<br><em>us together.</em></h1>
       <p class="intro">Find food, medicines and lab tests through local NGOs. CareGrid connects families with the people and organizations ready to help.</p>
-      <div class="actions"><a class="btn arrow" href="{{ signup_url }}">Get support</a><a class="outline" href="#partners">Become a partner</a></div>
+      <div class="actions"><a class="btn arrow" href="{{ signup_url }}">Get support</a><a class="outline" href="#partners">Become a partner</a></div><a class="sponsor-link" href="{{ signup_url }}&amp;role=sponsor">Sign up as a sponsor <span>&#8599;</span></a>
     </div>
     <figure>
+      <svg class="cg-trail" viewBox="0 0 500 400" preserveAspectRatio="none" aria-hidden="true" fill="none">
+        <defs><linearGradient id="cgSpectrum" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#13b294"/><stop offset=".48" stop-color="#31b7d9"/><stop offset=".76" stop-color="#6c99dd"/><stop offset="1" stop-color="#efad36"/></linearGradient></defs>
+        <rect x="5" y="5" width="490" height="390" rx="70" pathLength="100" stroke="url(#cgSpectrum)" opacity=".26"/>
+        <rect x="5" y="5" width="490" height="390" rx="70" pathLength="100" stroke="url(#cgSpectrum)" stroke-width="3" stroke-linecap="round" stroke-dasharray="9 41"/>
+      </svg>
       <img src="{% static 'img/community.webp' %}" width="1200" height="900" fetchpriority="high" alt="Illustration of a volunteer sharing a box of fresh groceries with a woman in a courtyard">
+      <div class="cg-satellite" aria-hidden="true"><svg viewBox="0 0 44 44"><path d="M22 38L6 22C-5 8 13 -1 22 12C31 -1 49 8 38 22Z"/><path d="M3 22H16L20 16L24 28L28 22H41" style="stroke:#dd982b"/></svg></div>
       <figcaption><span aria-hidden="true">♥</span>Community support<br> <small>Food &amp; healthcare</small></figcaption>
     </figure>
-  </section>
+  </section></div>
   <section id="services" class="tint">
     <div class="wrap block">
       <p class="label">Our services</p><h2>How we can help</h2>
       <div class="cards">
-        <article><span class="symbol" aria-hidden="true">🍲</span><h3>Food assistance</h3><p>Tell your NGO how many portions you need and when you can collect them. Your NGO matches requests with available meals.</p><a href="#process">How to apply →</a></article>
-        <article><span class="symbol" aria-hidden="true">💊</span><h3>Medicine support</h3><p>Share a prescription with a participating pharmacy. Review the quoted cost, your approved subsidy and the amount you pay.</p><a href="#eligibility">Check eligibility →</a></article>
-        <article><span class="symbol" aria-hidden="true">🔬</span><h3>Lab tests</h3><p>Choose an available appointment at a partner lab, check your share of the fee and access reports through your account.</p><a href="{{ login_url }}">Log in to CareGrid →</a></article>
+        <article><span class="symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20a10 10 0 0 1-20 0ZM7 21h10M8 8c2-3-2-3 0-6m5 6c2-3-2-3 0-6m5 6c2-3-2-3 0-6"/></svg></span><h3>Food assistance</h3><p>Tell your NGO how many portions you need and when you can collect them. Your NGO matches requests with available meals.</p><a href="#process">How to apply →</a></article>
+        <article><span class="symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12L12 4a5.65 5.65 0 0 1 8 8l-8 8a5.65 5.65 0 0 1-8-8ZM8 8l8 8"/></svg></span><h3>Medicine support</h3><p>Share a prescription with a participating pharmacy. Review the quoted cost, your approved subsidy and the amount you pay.</p><a href="#eligibility">Check eligibility →</a></article>
+        <article><span class="symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/></svg></span><h3>Lab tests</h3><p>Choose an available appointment at a partner lab, check your share of the fee and access reports through your account.</p><a href="{{ login_url }}">Log in to CareGrid →</a></article>
       </div>
     </div>
   </section>
@@ -68,8 +76,20 @@
   </section>
   <section class="wrap block" id="partners">
     <div class="join"><div><p class="label">Community partners</p><h2>Join the care network</h2>
-    <p>NGOs review applications and coordinate assistance. Restaurants can share surplus meals, pharmacies and labs can provide care, and sponsors can support an NGO.</p></div><a class="btn arrow" href="{{ signup_url }}">Sign up as a partner</a></div>
+    <p>NGOs review applications and coordinate assistance. Restaurants can share surplus meals, pharmacies and labs can provide care, and sponsors can support an NGO.</p></div><a class="btn arrow" href="{{ signup_url }}&amp;role=sponsor">Sign up as a sponsor</a></div>
   </section>
+  <section class="membership-band" id="plans" aria-labelledby="plans-title">
+    <div class="wrap block">
+      <p class="label">NGO memberships</p><h2 id="plans-title">Plans for your organization</h2>
+      <div class="plan-pair">
+        <article class="gold-plan"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 13l10 9L24 7l9 15 10-9-5 22H10zM12 41h24"/></svg><h3>Gold</h3>
+         <p>For local teams coordinating everyday care.</p><ul><li>Beneficiary registration</li><li>Food and healthcare requests</li><li>Activity reports</li></ul></article>
+        <article class="platinum-plan"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 18 14 6h20l10 12-20 24zM4 18h40M24 42 15 18l9-12 9 12z"/></svg><h3>Platinum</h3>
+         <p>For organizations managing multiple programs.</p><ul><li>Everything in Gold</li><li>Resource planning</li><li>Campaign and impact reviews</li></ul></article>
+      </div>
+    </div>
+  </section>
+  <section class="wrap donor-strip"><div><h3>Want to support a family?</h3><p>Find out how to contribute through a registered NGO.</p></div><a class="btn arrow" href="{% static 'fundraising.html' %}#donor">Donor Guide</a></section>
   <section class="wrap split block" id="faq">
     <div><p class="label">FAQ</p><h2>Common questions</h2></div>
     <div>
@@ -81,7 +101,7 @@
   </section>
   {% if demo %}
   <section class="wrap" id="registration">
-    <h2>Registration in the demo</h2><p>This preview uses fictional accounts. To apply, open your NGO’s connected CareGrid portal and select Sign up. Do not enter personal documents in the demo.</p>
+    <h2>Getting started</h2><p>This preview uses fictional accounts. To apply, open your NGO’s connected CareGrid portal and select Sign up. Do not enter personal documents here.</p>
     <a class="btn" href="{{ login_url }}">Try a sample account</a>
   </section>
   {% endif %}
@@ -91,10 +111,20 @@
     <div><a class="brand" href="#top">Care<span>Grid</span></a><p>Connecting families, NGOs and care providers across Pakistan.</p></div>
     <div><strong>Discover</strong><a href="#services">Services</a><a href="#process">How it works</a><a href="#goals">Our goals</a></div>
     <div><strong>Get involved</strong><a href="#partners">Partners</a><a href="{{ signup_url }}">Sign up</a><a href="{{ login_url }}">Log in</a></div>
-    <div><strong>Help</strong><a href="#faq">Common questions</a><a href="#eligibility">Eligibility</a>{% if pages %}<a href="mobile/">Mobile app demo</a>{% endif %}</div>
+    <div><strong>Help</strong><a href="#faq">Common questions</a><a href="#eligibility">Eligibility</a>{% if pages %}<a href="mobile/">Mobile app</a>{% endif %}</div>
   </div>
   <div class="bottom"><span>© {% now "Y" %} CareGrid</span><a href="#top">Back to top ↑</a></div>
 </div></footer>
 <script src="{% static 'js/home.js' %}"></script>
+<button id="careToggle" type="button" aria-label="Ask CareGrid" aria-controls="careChat" aria-expanded="false">
+<svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M27 14v4a9 9 0 0 1-9 9h-6l-7 3 1-7a11 11 0 0 1 12-17"/><path fill="#ffda83" stroke="none" d="M24 0l2.2 6L32 8l-5.8 2-2.2 6-2-6-6-2 6-2Z"/><circle cx="12" cy="17" r="1"/><circle cx="19" cy="17" r="1"/></svg>
+</button>
+<aside id="careChat" hidden aria-label="CareGrid assistant">
+<div class="chat-head"><img src="{% static 'img/caregrid_logo.png' %}" alt="" width="41" height="41"><div><b>Ask CareGrid</b><br><small>AI assistant · Guided preview</small></div><button type="button" aria-label="Close chat">×</button></div>
+<div id="careMessages" role="log" aria-live="polite"><p>Hi! How can I help you use CareGrid? Please keep personal and medical details private.</p></div>
+<div id="topics"><button>Sponsor</button><button>Eligibility</button><button>Prescription</button><button>Food</button></div>
+<form id="careAsk"><input aria-label="Ask a question" placeholder="Ask about CareGrid…" required maxlength="180" autocomplete="off"><button aria-label="Send question">↑</button></form>
+</aside>
+<script defer src="{% static 'js/public-help.js' %}"></script>
 </body>
 </html>

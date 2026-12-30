@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:flutter/material.dart';
 import 'theme/caregrid_theme.dart';
 import '../features/beneficiary/presentation/widgets/beneficiary_navigation.dart';
 import '../features/beneficiary/presentation/screens/live_beneficiary_workspace.dart';
@@ -60,6 +61,7 @@ class _CareGridAppState extends State<CareGridApp> {
       title: 'CareGrid',
       debugShowCheckedModeBanner: false,
       theme: CareGridTheme.light,
+      builder:(context,child)=>CareTouches(child:child??const SizedBox.shrink()),
       home: _currentUser != null
           ? _buildPortalForUser(_currentUser!)
           : !widget.startAuthenticated && !_demoMode
@@ -118,7 +120,7 @@ class _BeneficiaryShellState extends State<BeneficiaryShell> {
       BeneficiaryProfileScreen(onOpen: _open),
     ];
     return Scaffold(
-      body: IndexedStack(index: _tab, children: pages),
+      body: IndexedStack(index: _tab, children: pages.asMap().entries.map((entry) => FadeTab(active: entry.key == _tab, child: entry.value)).toList()),
       bottomNavigationBar: BeneficiaryNavigation(index: _tab, onSelected: (i) => setState(() => _tab = i)),
     );
   }

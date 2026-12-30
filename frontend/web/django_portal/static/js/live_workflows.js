@@ -49,7 +49,14 @@
     });
     return box;
   }
+  const icons={food:'truck',notifications:'bell',donations:'gift',feedback:'chat-heart',audit:'clock-history',assistant:'chat-dots',lab:'clipboard2-pulse',pharmacy:'capsule'};
+  for(const button of nav?.querySelectorAll('[data-module]')||[]){
+    const icon=elem('i',null,'bi bi-'+(icons[button.dataset.module]||'grid'));
+    icon.setAttribute('aria-hidden','true');button.prepend(icon);
+  }
   async function load(module) {
+    if(module==='food')window.careDelivery?.(byId('live-description').parentElement);
+    else document.querySelector('.food-run')?.remove();
     if(!module)return;
     current=module;
     const seq=++serial;error('');

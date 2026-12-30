@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareGrid · Fundraising Agent</title>
+<link rel="stylesheet" href="/static/css/motion.css"><link rel="stylesheet" href="/static/css/fundraising_workspace.css">
+<script defer src="/static/js/motion.js"></script>
+</head>
+<body>
+<header><a id="back" href="/studio/">← Back</a><a href="/account/"><img src="/static/img/caregrid_logo.png" alt="CareGrid" width="56" height="56"></a><b>CareGrid</b><a class="agents-home" href="/account/">Workspace</a></header>
+<main>
+<section id="banner"><small>CAREGRID &nbsp; / &nbsp; AI AGENTS</small>
+<h1>Fundraising Agent</h1><p>Review funding needs, approve bilingual appeals and track responses. Fictional data only. No live posting or payments.</p><div id="pulse" role="status"></div></section>
+<nav aria-label="Campaign stages"></nav>
+<div id="stage"></div>
+<div id="notice" role="status"></div>
+</main><script>
+{% verbatim %}
+(() => {
+'use strict';
+const $ = selector => document.querySelector(selector);
+const stage = $('#stage'), notice = $('#notice');
+const donor=false;
+const steps=['Funding gap','Video drafts','Approval','Queue','Messages','Evaluation'];
+const captions={
+ en:'Help close a PKR 50,000 food support gap. Explore ways to help in CareGrid.',
+ ur:'خوراک کے لیے پچاس ہزار روپے کی کمی پوری کرنے میں مدد کریں۔ تفصیل کیئر گرڈ میں دیکھیں۔'
+};
+const hashes={en:'6f12f0583e3fc9a408b626f95fd58ca34aca51c1421d4dc0de0bc023d3d20aaf',ur:'c55f00c9d61063365070d5a2941b12c5fa0c42a8f58cba76fca9e02a57f937f4'};
+const money=n=>'PKR '+Number(n).toLocaleString('en-US');
+const queue=[],events=new Map(),optOut=new Set();
+let  reviewed=false,lang='en',loaded=null;
+const published=()=>queue.filter(x=>x.sent);
+const button=(i,t)=>'<button type="button" data-page="'+i+'">'+t+'</button>';
+const local=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};
+const video=l=>'<video preload="metadata" controls playsinline aria-label="'+(l==='ur'?'Urdu':'English')+' sample" src="/static/appeal-'+l+'.mp4"></video><div class="line"><a download href="/static/appeal-'+l+'.mp4">Download MP4</a><a download href="/static/appeal-'+l+'.srt">Subtitles · SRT</a></div><aside lang="'+l+'" dir="auto">'+captions[l]+'</aside>';
+const destination='https://caregrid.example/donate/food';
+function show(i){
+ loaded=null;notice.textContent='';
+ $('#pulse').textContent=donor?'Sponsor · Sample appeal':!reviewed?'Waiting for verified inputs':queue.length?queue.length+' approved · '+published().length+' simulated':'Run 01 · Awaiting human review';
+ $('nav').innerHTML=donor?'':steps.map((s,j)=>button(j,(j+1)+'  '+s)).join('');
+ if(!donor)$('nav').children[i].setAttribute('aria-current','step');
+ if(donor){$('h1').textContent='Donor guide';messages();return}
+ if(i>0&&!reviewed){
+  stage.innerHTML='<article><h2>Verify the funding gap first</h2><p>Only an authorized budget and a verified need can start this example.</p>'+button(0,'Review inputs')+'</article>';return;
+ }
+ [funding,drafts,approval,status,messages,evaluateRun][i]();
+}
+function funding(){
+ stage.innerHTML=`<article><h2>December 2026 · Food support</h2>
+ <p>Use these fictional figures to preview the two prepared videos.</p>
+ <form><label>Authorized budget (PKR)<input id="budget" required type="number" min="0" max="999999999" value="100000"></label>
+ <label>Verified need (PKR)<input id="need" required type="number" min="0" max="999999999" value="150000"></label>
+ <label>Evidence reference<input readonly value="Monthly finance record"></label>
+ <label><input required type="checkbox"> I confirm this sample budget is authorized.</label>
+ <label><input required type="checkbox"> I reviewed the fictional evidence.</label>
+ <button class="primary">Calculate gap and preview run</button></form></article>
+ <article><small>MONTHLY SHORTFALL</small><h2 class="metric"></h2><progress max="100"></progress><p id="why"></p>
+ <ol><li>01 · Check evidence and monthly budget</li><li>02 · Prepare English and Urdu appeals</li><li>03 · Pause for NGO approval</li><li>04 · Simulate publication and review replies</li></ol></article>`;
+ const update=()=>{
+  const b=Number($('#budget').value),n=Number($('#need').value),gap=Math.max(0,n-b);
+  $('.metric').textContent=money(gap);$('progress').value=n?100*b/n:0;
+  $('#why').textContent=!gap?'No positive gap. Generation stopped.':b!==100000||n!==150000?'Custom figures are for calculation only. Restore 100,000 and 150,000 for the prepared media.':'The budget covers 66.7% of verified need.';
+  $('form button').disabled=b!==100000||n!==150000;
+ };
+ $('form').oninput=update;update();
+ $('form').onsubmit=e=>{e.preventDefault();if(!$('form button').disabled){reviewed=true;show(1)}};
+ if(reviewed)stage.innerHTML='<article><h2>Run 01 · December 2026</h2><p>PKR 150,000 verified need − PKR 100,000 authorized budget</p><strong class="metric">PKR 50,000</strong><aside>Monthly finance record · Inputs locked to this sample.</aside>'+button(1,'View drafts')+'</article>';
+}
+function drafts(){
+ stage.innerHTML=['en','ur'].map(l=>'<article><h2>'+(l==='en'?'English':'Urdu')+' · Run 01</h2><p>Prepared sample · 720 × 1280 · Silent</p>'+video(l)+'<br><button data-review="'+l+'" class="primary">Review package</button></article>').join('');
+}
+function approval(){
+ stage.innerHTML=`<article><h2>Publication approval</h2><p>Run 01 · Facebook sandbox · CareGrid Test Page</p>
+ <form><label>Language<select id="lang"><option value="en">English</option><option value="ur">Urdu</option></select></label>
+ <label>Schedule in local time<input id="when" required type="datetime-local" value="${local()}"></label>
+ <button class="primary">Load exact video package</button></form></article>
+ <article id="package">Load a package to check the caption, file and destination.</article>`;
+ $('#lang').value=lang;
+ $('form').oninput=()=>{loaded=null;$('#package').textContent='Selection changed. Reload the package.'};
+ $('form').onsubmit=e=>{
+  e.preventDefault();lang=$('#lang').value;
+  const time=$('#when').value, due=Date.parse(time);
+  const panel=$('#package');
+  if(queue.some(q=>q.lang===lang)){panel.textContent='Already approved. Check the queue.';return}
+  if(!Number.isFinite(due)||due<Date.now()-300000){panel.textContent='Choose a time within the last five minutes or later.';return}
+  loaded=Object.freeze({lang,time,due,caption:captions[lang],hash:hashes[lang],destination});
+  panel.innerHTML=video(lang)+'<p>CareGrid Test Page · Sandbox · '+new Date(due).toLocaleString()+'</p><p>'+destination+'</p><small>MP4 · SHA-256</small><code>'+hashes[lang]+'</code><form id="confirm"><label><input type="checkbox" required> I approve this exact language, file, caption, destination, page and time for simulation.</label><button class="primary">Approve and queue</button></form>';
+  $('#confirm').onsubmit=ev=>{
+   ev.preventDefault();
+   if(!loaded||loaded.lang!==$('#lang').value||loaded.time!==$('#when').value||loaded.due<Date.now()-300000){panel.textContent='Reload the package with a current schedule.';return}
+   queue.push({...loaded,id:101+queue.length,sent:false});show(3);
+  };
+ };
+}
+function status(){
+ for(const item of queue)if(item.due<=Date.now())item.sent=true;
+ stage.innerHTML='<article><h2>Publication queue</h2>'+ (queue.map(q=>'<aside><b>Publication '+q.id+' · '+q.lang.toUpperCase()+'</b><br>'+new Date(q.due).toLocaleString()+'<br>'+(q.sent?'Simulated · sandbox:facebook:'+q.id:'Queued for local simulation')+'</aside>').join('')||'<p>No packages approved yet.</p>')+button(3,'Refresh status')+' '+button(2,'Review language')+'</article><article><h2>Viewer engagement</h2><p>Each language needs separate approval. Only simulated publications accept test messages.</p>'+button(4,'Open inbox')+'</article>';
+ $('#pulse').textContent=queue.length+' approved · '+published().length+' simulated';
+}
+function reply(text,key){
+ const v=text.trim().toLowerCase().replace(/[?؟.!]+$/,'');
+ if(['stop','unsubscribe','بند کریں'].includes(v))optOut.add(key);
+ if(optOut.has(key))return 'Opted out · No reply';
+ if(['how can i donate','donate','عطیہ کیسے دیں'].includes(v))return (v.includes('عطیہ')?'نمونہ لنک، رقم نہ بھیجیں':'Test link only · Do not send money')+' — '+destination;
+ if(['thank you','thanks','شکریہ'].includes(v))return v==='شکریہ'?'آپ کا شکریہ':'Thank you for supporting the community.';
+ return 'Escalated to NGO staff · No automated reply';
+}
+function messages(){
+ if(!donor&&!published().length){stage.innerHTML='<article><h2>No simulated publication</h2>'+button(3,'Check queue')+'</article>';return}
+ stage.innerHTML=`<article><h2>${donor?'Food support · PKR 50,000':'Simulate viewer message'}</h2>
+ <p>Use fictional details only. Never enter card details or an OTP.</p><form>
+ ${donor?'':`<label>Publication<select id="pub">${published().map(x=>'<option>'+x.id+' · '+x.lang+'</option>').join('')}</select></label>
+ <label>Channel<select id="channel"><option>Comment</option><option>Messenger</option></select></label>
+ <div class="grid"><label>Event ID<input id="event" required pattern="[A-Za-z0-9_-]+" value="event-${events.size+1}"></label>
+ <label>Viewer ID<input id="viewer" required pattern="[A-Za-z0-9_-]+" value="viewer-01"></label></div>`}
+ <label>Question<textarea required maxlength="220" dir="auto">How can I donate?</textarea></label>
+ <div class="line"><button type="button" id="english">How can I donate?</button><button type="button" id="urdu" lang="ur">عطیہ کیسے دیں؟</button></div><br>
+ <button class="primary">Preview response</button></form></article>
+ <article><h2>Donor assistance</h2><p>Approved answers only. Unknown questions go to staff. Send STOP to opt out.</p><aside dir="auto" id="answer" role="status">Waiting for a question</aside>${donor?video('en'):button(5,'Evaluate results')}</article>`;
+ $('#urdu').onclick=$('#english').onclick=e=>$('textarea').value=e.target.textContent;
+ $('form').onsubmit=e=>{
+  e.preventDefault();
+  const id=donor?events.size:$('#event').value;
+  if(events.has(id)){$('#answer').textContent='Duplicate event ignored.';return}
+  const ans=reply($('textarea').value,donor?'donor':$('#viewer').value);
+  events.set(id,{reply:ans,channel:donor?'Sponsor':$('#channel').value,publication:donor?null:$('#pub').value});
+  $('#answer').textContent=ans;
+  if(!donor)$('#event').value='event-'+(events.size+1);
+ };
+}
+function evaluateRun(){
+ const rows=[...events.values()],count=s=>rows.filter(r=>r.reply.startsWith(s)).length;
+ const escalated=count('Escalated'),blocked=count('Opted');
+ stage.innerHTML=`<article><h2>Session results</h2><div class="metric">${published().length} / 2</div>Simulated publications
+ <ol><li>${rows.length} unique viewer events</li><li>${rows.length-escalated-blocked} simulated replies</li><li>${escalated} escalations · ${blocked} suppressed</li><li>Reach and settled donations · Unavailable</li></ol></article>
+ <article><h2>Recommendation</h2><aside>${escalated?'Review unanswered questions with an NGO officer before changing the FAQ.':!rows.length?'Collect test messages before evaluating replies.':'Review the sample responses before expanding the campaign.'}</aside><p>Review only. No policy or campaign changes are applied.</p>${button(4,'Back to messages')}</article>`;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.page!==undefined)show(Number(b.dataset.page));
+ if(b.dataset.review){lang=b.dataset.review;show(2)}
+});
+show(0);
+})();
+
+{% endverbatim %}
+</script></body></html>

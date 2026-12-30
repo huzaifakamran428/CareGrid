@@ -34,6 +34,7 @@ class _PrescriptionUploadScreenState extends State<PrescriptionUploadScreen> {
   static const Color _crimsonBadge = CareGridPalette.danger;
 
   static const Color _canvasBg = CareGridPalette.canvas;
+  static const Color _neutralBtnBg = CareGridPalette.paleNeutral;
   static const Color _neutralBtnBorder = CareGridPalette.line;
 
   // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../core/widgets/caregrid_identity_card.dart';
+import 'package:flutter/services.dart';
 
 class BeneficiaryHomeScreen extends StatefulWidget {
   final ValueChanged<String> onOpen;
@@ -22,6 +23,7 @@ class _BeneficiaryHomeScreenState extends State<BeneficiaryHomeScreen> {
   static const Color _amberBadge = CareGridPalette.gold;
 
   static const Color _mintCardBg = CareGridPalette.paleMint;
+  static const Color _mintCardBorder = CareGridPalette.mintBorder;
   static const Color _darkForestText = CareGridPalette.ink;
   static const Color _mutedText = CareGridPalette.secondaryText;
 
@@ -68,6 +70,18 @@ class _BeneficiaryHomeScreenState extends State<BeneficiaryHomeScreen> {
     },
   ];
 
+  void _copyDigitalId() {
+    Clipboard.setData(
+      ClipboardData(text: _beneficiaryData['digitalId'].toString()),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Digital ID ${_beneficiaryData['digitalId']} copied'),
+        backgroundColor: _primaryGreen,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   void _showPlaceholderAction(String title) {
     ScaffoldMessenger.of(context).showSnackBar(

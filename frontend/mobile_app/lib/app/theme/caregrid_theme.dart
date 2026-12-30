@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import "package:flutter/cupertino.dart" show CupertinoPageTransitionsBuilder;
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:flutter/material.dart';
 import 'brand_tokens.dart';
 
 /// One Material 3 theme for the entire CareGrid mobile application.
@@ -28,6 +30,14 @@ abstract final class CareGridTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: CareRoute(),
+        TargetPlatform.windows: CareRoute(),
+        TargetPlatform.linux: CareRoute(),
+        TargetPlatform.fuchsia: CareRoute(),
+      }),
       colorScheme: scheme,
       fontFamily: 'Roboto',
       scaffoldBackgroundColor: CareGridPalette.canvas,
@@ -43,7 +53,7 @@ abstract final class CareGridTheme {
         labelLarge: TextStyle(fontWeight: FontWeight.w800),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: CareGridPalette.glassSurface,
+        backgroundColor: Color(0xffe8f6ef),
         foregroundColor: CareGridPalette.ink,
         surfaceTintColor: Colors.transparent,
         elevation: 0,

@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/complaint_demo_store.dart';
 import '../widgets/complaint_components.dart';
@@ -45,7 +46,7 @@ class _SubmitComplaintScreenState extends State<SubmitComplaintScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const CareGridPageTitle('Submit a complaint')),
+    appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('Submit a complaint')),
     body: SafeArea(child: Form(
       key: _formKey,
       child: Column(children: [
@@ -69,7 +70,7 @@ class _SubmitComplaintScreenState extends State<SubmitComplaintScreen> {
             const SizedBox(height: 23),
             _label('Complaint category *'),
             DropdownButtonFormField<String>(
-              initialValue: _category,
+              value: _category,
               isExpanded: true,
               hint: const Text('Select an issue type', style: TextStyle(color: CgColors.secondary, fontSize: 13)),
               items: categories.map((category) => DropdownMenuItem(value: category, child: Text(category))).toList(),

@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:caregrid_mobile/core/widgets/public_help.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import '../../../../app/theme/brand_tokens.dart';
@@ -8,13 +10,20 @@ import 'live_signup_form.dart';
 
 class UnifiedAuthScreen extends StatefulWidget {
   final ValueChanged<PortalUser> onAuthenticated;
-  final Future<void> Function(String email, String password, bool remember)? onLiveSignIn;
+  final Future<void> Function(String email, String password, bool remember)?
+      onLiveSignIn;
   final SubmitRegistration? onLiveSignup;
   final bool busy;
   final String? error;
   final bool allowDemoPreview;
-  const UnifiedAuthScreen({super.key, required this.onAuthenticated,
-    this.onLiveSignIn, this.onLiveSignup, this.busy = false, this.error, this.allowDemoPreview = false});
+  const UnifiedAuthScreen(
+      {super.key,
+      required this.onAuthenticated,
+      this.onLiveSignIn,
+      this.onLiveSignup,
+      this.busy = false,
+      this.error,
+      this.allowDemoPreview = false});
 
   @override
   State<UnifiedAuthScreen> createState() => _UnifiedAuthScreenState();
@@ -47,11 +56,13 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   final _confirmPassCtrl = TextEditingController();
 
   // Step 2 controllers
-  final _addressCtrl = TextEditingController(text: 'House 14, Street 6, Township, Lahore');
+  final _addressCtrl =
+      TextEditingController(text: 'House 14, Street 6, Township, Lahore');
   final _incomeCtrl = TextEditingController(text: 'PKR 24,000 / mo');
   final _dependentsCtrl = TextEditingController(text: '4 Members');
   final _needSummaryCtrl = TextEditingController(
-    text: 'Daily wage earner; Type-2 Diabetic requiring monthly insulin & blood glucose lab tests.',
+    text:
+        'Daily wage earner; Type-2 Diabetic requiring monthly insulin & blood glucose lab tests.',
   );
   bool _needMeds = true;
   bool _needLabs = true;
@@ -59,20 +70,47 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
 
   // Step 3 document states
   final List<Map<String, dynamic>> _docs = [
-    {'title': '1. CNIC Front & Back (Required)', 'file': 'CNIC_Fatima_FrontBack.pdf (1.4 MB)', 'uploaded': true, 'required': true},
-    {'title': '2. Last 3 Months Utility Bills (Required)', 'file': 'LESCO_3Month_Bills.pdf (2.1 MB)', 'uploaded': true, 'required': true},
-    {'title': '3. Recent Applicant Picture (Required)', 'file': 'Fatima_Passport_Photo.jpg (640 KB)', 'uploaded': true, 'required': true},
-    {'title': '4. Salary Slip / Income Proof (If Any)', 'file': 'Wage_Slip_Oct2026.pdf (480 KB)', 'uploaded': true, 'required': false},
-    {'title': '5. Bank Statement (Optional / If Any)', 'file': 'No bank account declared (Optional field)', 'uploaded': false, 'required': false},
+    {
+      'title': '1. CNIC Front & Back (Required)',
+      'file': 'CNIC_Fatima_FrontBack.pdf (1.4 MB)',
+      'uploaded': true,
+      'required': true
+    },
+    {
+      'title': '2. Last 3 Months Utility Bills (Required)',
+      'file': 'LESCO_3Month_Bills.pdf (2.1 MB)',
+      'uploaded': true,
+      'required': true
+    },
+    {
+      'title': '3. Recent Applicant Picture (Required)',
+      'file': 'Fatima_Passport_Photo.jpg (640 KB)',
+      'uploaded': true,
+      'required': true
+    },
+    {
+      'title': '4. Salary Slip / Income Proof (If Any)',
+      'file': 'Wage_Slip_Oct2026.pdf (480 KB)',
+      'uploaded': true,
+      'required': false
+    },
+    {
+      'title': '5. Bank Statement (Optional / If Any)',
+      'file': 'No bank account declared (Optional field)',
+      'uploaded': false,
+      'required': false
+    },
   ];
 
   PortalUser? _pendingUser;
   final _repo = CareGridAuthRepository();
 
   bool get _nameValid => _nameCtrl.text.trim().length >= 3;
-  bool get _cnicValid => RegExp(r'^\d{5}-\d{7}-\d{1}$').hasMatch(_cnicCtrl.text.trim());
+  bool get _cnicValid =>
+      RegExp(r'^\d{5}-\d{7}-\d{1}$').hasMatch(_cnicCtrl.text.trim());
   bool get _passStrong => _signupPassCtrl.text.length >= 8;
-  bool get _passMatched => _passStrong && _confirmPassCtrl.text == _signupPassCtrl.text;
+  bool get _passMatched =>
+      _passStrong && _confirmPassCtrl.text == _signupPassCtrl.text;
 
   @override
   void dispose() {
@@ -92,7 +130,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   }
 
   Future<void> _handleSignIn() async {
-    if (widget.busy || !(_loginFormKey.currentState?.validate() ?? false)) return;
+    if (widget.busy || !(_loginFormKey.currentState?.validate() ?? false))
+      return;
     if (_live) {
       final password = _passCtrl.text;
       _passCtrl.clear();
@@ -104,7 +143,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: CareGridPalette.danger,
-          content: Text('Invalid mobile credentials. Staff use the web portal.'),
+          content:
+              Text('Invalid mobile credentials. Staff use the web portal.'),
         ),
       );
       return;
@@ -115,13 +155,16 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   void _completeStep1() {
     if (!(_signupFormKey.currentState?.validate() ?? false)) return;
     if (_repo.emailExists(_signupEmailCtrl.text)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This email is already registered.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This email is already registered.')));
       return;
     }
     if (_signupRole != CareGridPortalRole.beneficiary) {
       final user = _repo.registerDemoPartner(
-        name: _nameCtrl.text, email: _signupEmailCtrl.text,
-        password: _signupPassCtrl.text, role: _signupRole,
+        name: _nameCtrl.text,
+        email: _signupEmailCtrl.text,
+        password: _signupPassCtrl.text,
+        role: _signupRole,
       );
       widget.onAuthenticated(user);
       return;
@@ -148,7 +191,9 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     final user = _pendingUser ??
         PortalUser(
           id: 'CG-APP-2026-8841',
-          name: _nameCtrl.text.trim().isEmpty ? 'Fatima Bibi' : _nameCtrl.text.trim(),
+          name: _nameCtrl.text.trim().isEmpty
+              ? 'Fatima Bibi'
+              : _nameCtrl.text.trim(),
           email: _signupEmailCtrl.text.trim(),
           role: CareGridPortalRole.beneficiary,
           subtitle: 'CNIC: ${_cnicCtrl.text.trim()}',
@@ -156,7 +201,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: CareGridPalette.primary,
-        content: Text('Application CG-APP-2026-8841 submitted for ${user.name}!'),
+        content:
+            Text('Application submitted for ${user.name}!'),
       ),
     );
     widget.onAuthenticated(user);
@@ -173,201 +219,215 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           };
 
     final headerSubtitle = !_isSignup
-        ? 'Beneficiaries, restaurants and sponsors only'
+        ? 'Access your personal or partner workspace'
         : switch (_signupStep) {
-            0 => _live ? 'Complete your application and upload documents' : 'Demo registration — fictional information only',
+            0 => _live
+                ? 'Complete your application and upload documents'
+                : 'Demo registration — fictional information only',
             1 => 'Step 1 of 2: Household, Income & Assistance Details',
-            _ => 'Linked to Application Ref: CG-APP-2026-8841',
+            _ => 'Attach the documents for your application',
           };
 
     return Scaffold(
+      floatingActionButton:
+          !_isSignup && _live && MediaQuery.viewInsetsOf(context).bottom == 0
+              ? const PublicHelp()
+              : null,
       backgroundColor: CareGridPalette.canvas,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(gradient: CareGridPalette.canvasGradient),
+      body: CareBackdrop(
         child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Emerald Header Card (Matching Screenshot 2 Design & Palette)
-              Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  gradient: CareGridPalette.headerGradient,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: const [CareGridLayout.cardShadow],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Image.asset('assets/images/caregrid_logo.png', height: 38, width: 38),
-                        ),
-                        const SizedBox(width: 10),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'CareGrid',
-                              style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 90),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CareEntry(
+                  key: ValueKey("$_isSignup-$_signupStep"),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14,vertical: 16),
+                    decoration: BoxDecoration(
+                      gradient: const RadialGradient(radius: .82,
+                        center: Alignment(0,-.16),
+                        colors: [Color(0xff0b8773),Color(0xff032e31)]),
+                      borderRadius: BorderRadius.circular(26),
+                      boxShadow: const [CareGridLayout.cardShadow]),
+                    child: Stack(alignment: Alignment.topCenter, children: [
+                      Column(children: [
+                        const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Text('CareGrid', style: TextStyle(fontWeight: FontWeight.w900,
+                            color: Color(0xffffda83), letterSpacing: 1.1)),
+                          Text(' · PAKISTAN', style: TextStyle(color: Color(0xffffda83),
+                            fontSize: 11,letterSpacing: 1.4)),
+                        ]),
+                        const SizedBox(height: 6),
+                        const EmeraldField(emblem: true),
+                        const SizedBox(height: 5),
+                        Text(headerTitle,textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 22,fontWeight: FontWeight.w900,
+                            color: Colors.white)),
+                        Text(headerSubtitle,textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 13,color: Color(0xffcbf5e9))),
+                      ]),
+                      if (_isSignup && _signupStep > 0)
+                        Positioned(left: 0, top: 15,child: IconButton(
+                          onPressed: () => setState(() => _signupStep--),
+                          icon: const Icon(Icons.arrow_back_rounded,color: Colors.white),
+                          tooltip: 'Previous Step')),
+                    ]))),
+                const SizedBox(height: 14),
+                if (_canPreview)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: OutlinedButton.icon(
+                      onPressed: widget.busy
+                          ? null
+                          : () => setState(() {
+                                _preview = !_preview;
+                                _isSignup = false;
+                                _signupStep = 0;
+                                _passCtrl.clear();
+                                _emailCtrl.clear();
+                              }),
+                      icon: Icon(_preview
+                          ? Icons.lock_outline
+                          : Icons.science_outlined),
+                      label: Text(_preview
+                          ? 'Return to secure sign in'
+                          : 'Explore demo accounts'),
+                    ),
+                  ),
+                if (!_live)
+                  const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Text(
+                          'Demo preview — fictional records only. No backend authentication or real registration.')),
+                // Sign Up / Sign In Switcher
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: CareGridPalette.paleMint,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: CareGridPalette.line),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _isSignup = false),
+                          child: AnimatedContainer(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color: !_isSignup
+                                  ? CareGridPalette.primary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
                             ),
-                            Text(
-                              'Compassion Connected',
-                              style: TextStyle(color: Color(0xFFD7F2E9), fontSize: 11),
-                            ),
-                          ],
-                        ),
-                        if (_isSignup && _signupStep > 0) ...[
-                          const Spacer(),
-                          IconButton(
-                            onPressed: () => setState(() => _signupStep--),
-                            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                            tooltip: 'Previous Step',
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      headerTitle,
-                      style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      headerSubtitle,
-                      style: const TextStyle(color: Color(0xFFE0F4EC), fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              if (_canPreview)
-                 Padding(
-                   padding: const EdgeInsets.only(bottom: 12),
-                   child: OutlinedButton.icon(
-                     onPressed: widget.busy ? null : () => setState(() {
-                       _preview = !_preview;
-                       _isSignup = false;
-                       _signupStep = 0;
-                       _passCtrl.clear();
-                       _emailCtrl.clear();
-                     }),
-                     icon: Icon(_preview ? Icons.lock_outline : Icons.science_outlined),
-                     label: Text(_preview ? 'Return to secure sign in' : 'Explore demo accounts'),
-                   ),
-                 ),
-               if (!_live)
-                 const Padding(padding: EdgeInsets.only(bottom: 10),
-                   child: Text('Demo preview — fictional records only. No backend authentication or real registration.')),
-               // Sign Up / Sign In Switcher
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: CareGridPalette.paleMint,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: CareGridPalette.line),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() {
-                          _isSignup = true;
-                          _signupStep = 0;
-                        }),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          decoration: BoxDecoration(
-                            color: _isSignup ? CareGridPalette.primary : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Sign Up',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: _isSignup ? Colors.white : CareGridPalette.primary,
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Sign In',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: !_isSignup
+                                    ? Colors.white
+                                    : CareGridPalette.primary,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _isSignup = false),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          decoration: BoxDecoration(
-                            color: !_isSignup ? CareGridPalette.primary : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Sign In',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: !_isSignup ? Colors.white : CareGridPalette.primary,
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() {
+                            _isSignup = true;
+                            _signupStep = 0;
+                          }),
+                          child: AnimatedContainer(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color: _isSignup
+                                  ? CareGridPalette.primary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Sign Up',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: _isSignup
+                                    ? Colors.white
+                                    : CareGridPalette.primary,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: CareGridPalette.line),
-                  boxShadow: const [CareGridLayout.cardShadow],
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: CareGridPalette.line),
+                    boxShadow: const [CareGridLayout.cardShadow],
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: CareEntry(
+                        key: ValueKey("form-$_isSignup-$_signupStep"),
+                        step: 2,
+                        child: !_isSignup
+                            ? _buildLoginForm()
+                            : switch (_signupStep) {
+                                0 => _live
+                                    ? (widget.onLiveSignup == null
+                                        ? const Text(
+                                            'Registration is unavailable.')
+                                        : LiveSignupForm(
+                                            submit: widget.onLiveSignup!,
+                                            onSignIn: () => setState(
+                                                () => _isSignup = false)))
+                                    : _buildSignupStep1(),
+                                1 => _buildSignupStep2(),
+                                _ => _buildSignupStep3(),
+                              }),
+                  ),
                 ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: !_isSignup
-                      ? _buildLoginForm()
-                      : switch (_signupStep) {
-                          0 => _live
-                            ? (widget.onLiveSignup == null ? const Text('Registration is unavailable.') :
-                              LiveSignupForm(submit:widget.onLiveSignup!,onSignIn:()=>setState(()=>_isSignup=false)))
-                            : _buildSignupStep1(),
-                          1 => _buildSignupStep2(),
-                          _ => _buildSignupStep3(),
-                        },
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
 
   Widget _roleSelector() => DropdownButtonFormField<CareGridPortalRole>(
-    initialValue: _signupRole,
-    decoration: const InputDecoration(labelText: 'Account type', prefixIcon: Icon(Icons.people_outline)),
-    items: const [
-      DropdownMenuItem(value: CareGridPortalRole.beneficiary, child: Text('Beneficiary')),
-      DropdownMenuItem(value: CareGridPortalRole.restaurant, child: Text('Restaurant')),
-      DropdownMenuItem(value: CareGridPortalRole.sponsor, child: Text('Sponsor')),
-    ],
-    onChanged: (role) {
-      if (role != null) setState(() => _signupRole = role);
-    },
-  );
+        initialValue: _signupRole,
+        decoration: const InputDecoration(
+            labelText: 'Account type', prefixIcon: Icon(Icons.people_outline)),
+        items: const [
+          DropdownMenuItem(
+              value: CareGridPortalRole.beneficiary,
+              child: Text('Beneficiary')),
+          DropdownMenuItem(
+              value: CareGridPortalRole.restaurant, child: Text('Restaurant')),
+          DropdownMenuItem(
+              value: CareGridPortalRole.sponsor, child: Text('Sponsor')),
+        ],
+        onChanged: (role) {
+          if (role != null) setState(() => _signupRole = role);
+        },
+      );
 
   Widget _buildSignupStep1() {
     return Form(
@@ -377,8 +437,12 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
         children: [
           _roleSelector(),
           const SizedBox(height: 12),
-          Text(_signupRole == CareGridPortalRole.restaurant ? 'Restaurant Name *' : 'Full Legal Name *',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          Text(
+              _signupRole == CareGridPortalRole.restaurant
+                  ? 'Restaurant Name *'
+                  : 'Full Legal Name *',
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _nameCtrl,
@@ -389,59 +453,77 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               suffixIcon: _nameValid
                   ? const Padding(
                       padding: EdgeInsets.only(right: 12, top: 14),
-                      child: Text('Valid ✓', style: TextStyle(color: CareGridPalette.primary, fontWeight: FontWeight.w700, fontSize: 12)),
+                      child: Text('Valid ✓',
+                          style: TextStyle(
+                              color: CareGridPalette.primary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12)),
                     )
                   : null,
             ),
-            validator: (v) => (v == null || v.trim().length < 3) ? 'Enter your full legal name' : null,
-          ),
-          const SizedBox(height: 12),
-
-          if (_signupRole == CareGridPortalRole.beneficiary) ...[
-          const Text('CNIC / National Identity Number *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _cnicCtrl,
-            onChanged: (_) => setState(() {}),
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))],
-            decoration: InputDecoration(
-              hintText: '35201-9847123-2',
-              suffixIcon: _cnicValid
-                  ? const Padding(
-                      padding: EdgeInsets.only(right: 12, top: 14),
-                      child: Text('Format OK ✓', style: TextStyle(color: CareGridPalette.primary, fontWeight: FontWeight.w700, fontSize: 12)),
-                    )
-                  : null,
-            ),
-            validator: (v) => !RegExp(r'^\d{5}-\d{7}-\d{1}$').hasMatch((v ?? '').trim())
-                ? 'Format: 35201-9847123-2'
+            validator: (v) => (v == null || v.trim().length < 3)
+                ? 'Enter your full legal name'
                 : null,
           ),
           const SizedBox(height: 12),
-
+          if (_signupRole == CareGridPortalRole.beneficiary) ...[
+            const Text('CNIC / National Identity Number *',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _cnicCtrl,
+              onChanged: (_) => setState(() {}),
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))
+              ],
+              decoration: InputDecoration(
+                hintText: '35201-9847123-2',
+                suffixIcon: _cnicValid
+                    ? const Padding(
+                        padding: EdgeInsets.only(right: 12, top: 14),
+                        child: Text('Format OK ✓',
+                            style: TextStyle(
+                                color: CareGridPalette.primary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12)),
+                      )
+                    : null,
+              ),
+              validator: (v) =>
+                  !RegExp(r'^\d{5}-\d{7}-\d{1}$').hasMatch((v ?? '').trim())
+                      ? 'Format: 35201-9847123-2'
+                      : null,
+            ),
+            const SizedBox(height: 12),
           ],
-          const Text('Mobile Contact Number *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Mobile Contact Number *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _phoneCtrl,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(hintText: '+92 300 4129801'),
-            validator: (v) => (v == null || v.trim().length < 10) ? 'Enter a valid mobile number' : null,
+            validator: (v) => (v == null || v.trim().length < 10)
+                ? 'Enter a valid mobile number'
+                : null,
           ),
           const SizedBox(height: 12),
-
-          const Text('Email Address *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Email Address *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _signupEmailCtrl,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(hintText: 'fatima.bibi@email.com'),
-            validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email address' : null,
+            decoration:
+                const InputDecoration(hintText: 'fatima.bibi@email.com'),
+            validator: (v) => (v == null || !v.contains('@'))
+                ? 'Enter a valid email address'
+                : null,
           ),
           const SizedBox(height: 12),
-
-          const Text('Create Strong Password *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Create Strong Password *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _signupPassCtrl,
@@ -453,19 +535,27 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_passStrong)
-                    const Text('Strong', style: TextStyle(color: CareGridPalette.primary, fontWeight: FontWeight.w700, fontSize: 12)),
+                    const Text('Strong',
+                        style: TextStyle(
+                            color: CareGridPalette.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12)),
                   IconButton(
-                    icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, size: 20),
+                    icon: Icon(
+                        _obscure ? Icons.visibility_off : Icons.visibility,
+                        size: 20),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
                 ],
               ),
             ),
-            validator: (v) => (v == null || v.length < 8) ? 'Minimum 8 characters required' : null,
+            validator: (v) => (v == null || v.length < 8)
+                ? 'Minimum 8 characters required'
+                : null,
           ),
           const SizedBox(height: 12),
-
-          const Text('Confirm Password *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Confirm Password *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(
             controller: _confirmPassCtrl,
@@ -477,18 +567,27 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_passMatched)
-                    const Text('Matched ✓', style: TextStyle(color: CareGridPalette.primary, fontWeight: FontWeight.w700, fontSize: 12)),
+                    const Text('Matched ✓',
+                        style: TextStyle(
+                            color: CareGridPalette.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12)),
                   IconButton(
-                    icon: Icon(_obscureConfirm ? Icons.visibility_off : Icons.visibility, size: 20),
-                    onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                    icon: Icon(
+                        _obscureConfirm
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                        size: 20),
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
                   ),
                 ],
               ),
             ),
-            validator: (v) => (v != _signupPassCtrl.text) ? 'Passwords do not match' : null,
+            validator: (v) =>
+                (v != _signupPassCtrl.text) ? 'Passwords do not match' : null,
           ),
           const SizedBox(height: 14),
-
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -501,26 +600,35 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               children: [
                 Text(
                   'Demo form validation',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: CareGridPalette.primary),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      color: CareGridPalette.primary),
                 ),
                 SizedBox(height: 2),
                 Text(
                   'Only local input formatting is checked. No identity verification or server registration.',
-                  style: TextStyle(fontSize: 11, color: CareGridPalette.secondaryText),
+                  style: TextStyle(
+                      fontSize: 11, color: CareGridPalette.secondaryText),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
-
           FilledButton(
             onPressed: _completeStep1,
             style: FilledButton.styleFrom(
               backgroundColor: CareGridPalette.primary,
               padding: const EdgeInsets.symmetric(vertical: 15),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
-            child: Text(_signupRole == CareGridPortalRole.beneficiary ? 'Create Demo Account & Continue →' : 'Create Demo Account', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+            child: Text(
+                _signupRole == CareGridPortalRole.beneficiary
+                    ? 'Create Demo Account & Continue →'
+                    : 'Create Demo Account',
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 12),
           Center(
@@ -529,11 +637,14 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               child: const Text.rich(
                 TextSpan(
                   text: 'Already have an account? ',
-                  style: TextStyle(fontSize: 12, color: CareGridPalette.secondaryText),
+                  style: TextStyle(
+                      fontSize: 12, color: CareGridPalette.secondaryText),
                   children: [
                     TextSpan(
                       text: 'Sign In',
-                      style: TextStyle(color: CareGridPalette.primary, fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                          color: CareGridPalette.primary,
+                          fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),
@@ -546,8 +657,11 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   }
 
   Widget _buildSignupStep2() {
-    final applicantName = _nameCtrl.text.trim().isEmpty ? 'Fatima Bibi' : _nameCtrl.text.trim();
-    final applicantCnic = _cnicCtrl.text.trim().isEmpty ? '35201-9847123-2' : _cnicCtrl.text.trim();
+    final applicantName =
+        _nameCtrl.text.trim().isEmpty ? 'Fatima Bibi' : _nameCtrl.text.trim();
+    final applicantCnic = _cnicCtrl.text.trim().isEmpty
+        ? '35201-9847123-2'
+        : _cnicCtrl.text.trim();
 
     return Form(
       key: _welfareFormKey,
@@ -563,23 +677,27 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             ),
             child: Text(
               'Applicant: $applicantName • CNIC: $applicantCnic',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: CareGridPalette.primary),
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: CareGridPalette.primary),
             ),
           ),
           const SizedBox(height: 12),
-
-          const Text('Residential Address & City *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Residential Address & City *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(controller: _addressCtrl),
           const SizedBox(height: 12),
-
           Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Monthly Household Income *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                    const Text('Monthly Household Income *',
+                        style: TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     TextFormField(controller: _incomeCtrl),
                   ],
@@ -590,7 +708,9 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Dependents *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                    const Text('Dependents *',
+                        style: TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     TextFormField(controller: _dependentsCtrl),
                   ],
@@ -599,13 +719,13 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
-          const Text('Employment & Medical Need Summary *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Employment & Medical Need Summary *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           TextFormField(controller: _needSummaryCtrl, maxLines: 2),
           const SizedBox(height: 12),
-
-          const Text('Select Welfare Assistance Required *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const Text('Select Welfare Assistance Required *',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -626,24 +746,25 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               FilterChip(
                 selected: _needFood,
                 selectedColor: CareGridPalette.paleMint,
-                label: Text('${_needFood ? "✓ " : ""}Surplus Food Redistribution Aid'),
+                label: Text(
+                    '${_needFood ? "✓ " : ""}Surplus Food Redistribution Aid'),
                 onSelected: (v) => setState(() => _needFood = v),
               ),
             ],
           ),
           const SizedBox(height: 16),
-
           FilledButton(
             onPressed: _completeStep2,
             style: FilledButton.styleFrom(
               backgroundColor: CareGridPalette.primary,
               padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Submit Completed Application', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: const Text('Submit Completed Application',
+                style: TextStyle(fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 12),
-
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -655,23 +776,29 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               children: [
                 Text(
                   '✓ APPLICATION REGISTERED — UNIQUE REFERENCE ID',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF784E06)),
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF784E06)),
                 ),
                 SizedBox(height: 4),
-                Text('CG-APP-2026-8841', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                Text('Current application',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
               ],
             ),
           ),
           const SizedBox(height: 12),
-
           FilledButton(
             onPressed: _completeStep2,
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF132A1E),
               padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Next: Upload Required Documents →', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: const Text('Next: Upload Required Documents →',
+                style: TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -679,7 +806,9 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   }
 
   Widget _buildSignupStep3() {
-    final uploadedCount = _docs.where((d) => d['required'] == true && d['uploaded'] == true).length;
+    final uploadedCount = _docs
+        .where((d) => d['required'] == true && d['uploaded'] == true)
+        .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -695,18 +824,21 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             children: [
               Text(
                 'AES-256 Encrypted Document Vault',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: CareGridPalette.primary),
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    color: CareGridPalette.primary),
               ),
               SizedBox(height: 2),
               Text(
                 'Supported Types: PDF, JPG, PNG (Max 5MB per file)',
-                style: TextStyle(fontSize: 11, color: CareGridPalette.secondaryText),
+                style: TextStyle(
+                    fontSize: 11, color: CareGridPalette.secondaryText),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-
         ...List.generate(_docs.length, (i) {
           final doc = _docs[i];
           final isUp = doc['uploaded'] as bool;
@@ -716,7 +848,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isUp ? CareGridPalette.primary : CareGridPalette.line),
+              border: Border.all(
+                  color: isUp ? CareGridPalette.primary : CareGridPalette.line),
             ),
             child: Row(
               children: [
@@ -724,20 +857,26 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(doc['title'] as String, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                      Text(doc['title'] as String,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 12)),
                       const SizedBox(height: 2),
                       Text(
                         '${isUp ? "✓ " : ""}${doc['file']}',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: isUp ? FontWeight.w600 : FontWeight.w400,
-                          color: isUp ? CareGridPalette.primary : CareGridPalette.secondaryText,
+                          color: isUp
+                              ? CareGridPalette.primary
+                              : CareGridPalette.secondaryText,
                         ),
                       ),
                       if (isUp)
                         const Text(
-                          'Encrypted & Attached to CG-APP-2026-8841',
-                          style: TextStyle(fontSize: 10, color: CareGridPalette.secondaryText),
+                          'Attached to your application',
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: CareGridPalette.secondaryText),
                         ),
                     ],
                   ),
@@ -751,44 +890,55 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                           );
                         },
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
                           side: const BorderSide(color: CareGridPalette.line),
                         ),
-                        child: const Text('Replace', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                        child: const Text('Replace',
+                            style: TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w700)),
                       )
                     : FilledButton(
                         onPressed: () {
                           setState(() {
                             _docs[i]['uploaded'] = true;
-                            _docs[i]['file'] = 'Bank_Statement_Nov2026.pdf (920 KB)';
+                            _docs[i]['file'] =
+                                'Bank_Statement_Nov2026.pdf (920 KB)';
                           });
                         },
                         style: FilledButton.styleFrom(
                           backgroundColor: CareGridPalette.primary,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
                         ),
-                        child: const Text('+ Upload', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                        child: const Text('+ Upload',
+                            style: TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
               ],
             ),
           );
         }),
-
         const SizedBox(height: 8),
         FilledButton(
           onPressed: _completeStep3,
           style: FilledButton.styleFrom(
             backgroundColor: CareGridPalette.primary,
             padding: const EdgeInsets.symmetric(vertical: 15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          child: const Text('Submit Demo Documents for Review', style: TextStyle(fontWeight: FontWeight.w800)),
+          child: const Text('Submit Demo Documents for Review',
+              style: TextStyle(fontWeight: FontWeight.w800)),
         ),
         const SizedBox(height: 10),
         Center(
           child: Text(
             '✓ $uploadedCount/3 Mandatory Documents Verified & Attached',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: CareGridPalette.primary),
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: CareGridPalette.primary),
           ),
         ),
       ],
@@ -808,7 +958,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               labelText: 'Email Address',
               prefixIcon: Icon(Icons.email_outlined),
             ),
-            validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+            validator: (v) =>
+                (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -822,38 +973,49 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                 onPressed: () => setState(() => _obscure = !_obscure),
               ),
             ),
-            validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
+            validator: (v) =>
+                (v == null || v.isEmpty) ? 'Enter your password' : null,
           ),
           const SizedBox(height: 8),
-          if (!_live) ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Demo accounts'),
-            subtitle: const Text('3 mobile roles - tap to fill login fields'),
-            children: [
-              for (final entry in CareGridAuthRepository.demoAccounts)
-                ListTile(
-                  title: Text(entry.user.role.name),
-                  subtitle: Text('${entry.user.email}\n${entry.password}'),
-                  onTap: () {
-                    _emailCtrl.text = entry.user.email;
-                    _passCtrl.text = entry.password;
-                  },
-                ),
-            ],
-          ),
+          if (!_live)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Demo accounts'),
+              subtitle: const Text('3 mobile roles - tap to fill login fields'),
+              children: [
+                for (final entry in CareGridAuthRepository.demoAccounts)
+                  ListTile(
+                    title: Text(entry.user.role.name),
+                    subtitle: Text('${entry.user.email}\n${entry.password}'),
+                    onTap: () {
+                      _emailCtrl.text = entry.user.email;
+                      _passCtrl.text = entry.password;
+                    },
+                  ),
+              ],
+            ),
           CheckboxListTile(
             value: _keepSignedIn,
             onChanged: (v) => setState(() => _keepSignedIn = v ?? true),
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: CareGridPalette.primary,
-            title: Text(_live ? 'Keep me signed in securely' : 'Demo session (not saved across restarts)', style: const TextStyle(fontSize: 13, color: CareGridPalette.secondaryText)),
+            title: Text(
+                _live
+                    ? 'Keep me signed in securely'
+                    : 'Demo session (not saved across restarts)',
+                style: const TextStyle(
+                    fontSize: 13, color: CareGridPalette.secondaryText)),
           ),
           const SizedBox(height: 12),
           if (_live) ...[
-            const Text('Use your approved CareGrid account. Pending applications can be tracked through the unified web gateway. NGO, pharmacy, lab and staff use the web portal.'),
-            if (widget.error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(widget.error!, style: const TextStyle(color: CareGridPalette.danger))),
+            const Text(
+                'Use your approved CareGrid account. Pending applications can be tracked through the unified web gateway. Membership staff use the web portal.'),
+            if (widget.error != null)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(widget.error!,
+                      style: const TextStyle(color: CareGridPalette.danger))),
             if (widget.busy) const Center(child: CircularProgressIndicator()),
           ],
           FilledButton(
@@ -861,7 +1023,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             style: FilledButton.styleFrom(
               backgroundColor: CareGridPalette.primary,
               padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
             ),
             child: const Text(
               'Sign In & Launch Portal',
