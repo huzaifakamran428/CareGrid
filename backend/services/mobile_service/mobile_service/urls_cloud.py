@@ -2,13 +2,25 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
+
+from django.shortcuts import render
+from django.urls import reverse
+
+def public_home(request):
+    if request.user.is_authenticated:
+        return portal.home(request)
+    return render(request, "home.html", {
+        "login_url": reverse("web_login"),
+        "signup_url": reverse("web_login") + "?mode=signup",
+    })
+
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
     from mobile_api import portal, registration_portal
     from mobile_api.workflow_api import workspace
     from mobile_api.ngo_sections import register_partner
     urlpatterns += [
-        path("", portal.home, name="home"),
+        path("", public_home, name="home"),
         path("workflows/", workspace, name="live_workflows"),
         path("django-admin/", admin.site.urls),
         path("login/", registration_portal.gateway, name="web_login"),
