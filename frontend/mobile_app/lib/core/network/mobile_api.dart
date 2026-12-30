@@ -50,7 +50,7 @@ class MobileApi {
       })().timeout(const Duration(seconds: 15));
       if (response.statusCode == 204) return {};
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        if (path.startsWith('workflows/') || path.startsWith('fundraising/')) {
+        if (path.startsWith('workflows/')) {
           throw MobileApiException(_workflowError(response), response.statusCode);
         }
         throw MobileApiException(
@@ -116,7 +116,7 @@ class MobileApi {
 
   Future<void> verify(String challenge, String code, {required bool remember}) async {
     final data = await request('auth/verify/', data: {'challenge_id': challenge, 'code': code}, auth: false);
-    if (!const ['beneficiary','restaurant','sponsor'].contains(data['role']) || data['token'] is! String || (data['token'] as String).isEmpty) {
+    if (!const ['beneficiary',...['restaurant','sponsor','ngo','ngo-admin','pharmacy','lab']].contains(data['role']) || data['token'] is! String || (data['token'] as String).isEmpty) {
       throw const MobileApiException('Unauthorized mobile role.');
     }
     _token = data['token'] as String;
