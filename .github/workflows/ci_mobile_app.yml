@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r backend/requirements-database.txt -r backend/services/mobile_service/requirements.txt -r backend/services/auth_service/requirements.txt
+      - run: python -m pip install -r backend/requirements-database.txt -r backend/services/mobile_service/requirements.txt -r backend/services/auth_service/requirements.txt -r backend/ai_services/fundraising_service/phase12_requirements.txt
       - name: Unit and mocked-boundary tests
         working-directory: backend/services/mobile_service
         env:
