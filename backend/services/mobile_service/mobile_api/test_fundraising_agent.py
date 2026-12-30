@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from mobile_api import test_fundraising_a1 as fixture
 from mobile_api.welfare import authorize_budget
@@ -25,6 +25,7 @@ def fake_render(path, content, amount):
 
 
 @override_settings(CAREGRID_INTEGRATED_ADMIN=True, CAREGRID_SHARED_CORE=False)
+@tag("postgresql")
 class AgentIntegrationTests(TestCase):
     make_ngo = fixture.FundraisingFoundationTests.make_ngo
     need = fixture.FundraisingFoundationTests.need

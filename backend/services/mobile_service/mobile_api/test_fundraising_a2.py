@@ -4,7 +4,7 @@ from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from rest_framework.exceptions import (
     NotFound,
@@ -36,6 +36,7 @@ CLIENT = (
 )
 
 
+@tag("postgresql")
 class FundraisingCampaignTests(TestCase):
 
     def setUp(self):

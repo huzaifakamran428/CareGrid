@@ -3,7 +3,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from mobile_api import test_fundraising_agent as fixture
@@ -14,6 +14,7 @@ from ai_services.fundraising_service import social_connector as meta
 
 
 @override_settings(CAREGRID_INTEGRATED_ADMIN=True, CAREGRID_SHARED_CORE=False)
+@tag("postgresql")
 class SocialIntegrationTests(TestCase):
     make_ngo = fixture.AgentIntegrationTests.make_ngo
     need = fixture.AgentIntegrationTests.need

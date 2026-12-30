@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from xml.etree import ElementTree
 
-from django.test import TestCase
+from django.test import TestCase, tag
 from rest_framework.exceptions import NotFound, ValidationError
 
 from mobile_api import test_fundraising_a1 as fixtures
@@ -22,6 +22,7 @@ from services.finance_service.apps.live_workflows.models import CampaignAsset, F
 CLIENT = "services.finance_service.apps.live_workflows.campaigns.request_draft"
 
 
+@tag("postgresql")
 class FundraisingAssetTests(TestCase):
     make_ngo = fixtures.FundraisingFoundationTests.make_ngo
     need = fixtures.FundraisingFoundationTests.need

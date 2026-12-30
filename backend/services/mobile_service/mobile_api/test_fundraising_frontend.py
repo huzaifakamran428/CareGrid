@@ -3,7 +3,7 @@ from django.conf import settings
 from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from rest_framework.test import APIClient
 from ai_services.fundraising_service.contracts import mock_draft
 from mobile_api import test_fundraising_a1 as fixture
@@ -11,6 +11,7 @@ from mobile_api.welfare import authorize_budget
 
 
 @override_settings(CAREGRID_INTEGRATED_ADMIN=True, CAREGRID_SHARED_CORE=False)
+@tag("postgresql")
 class FundraisingFrontendTests(TestCase):
     make_ngo = fixture.FundraisingFoundationTests.make_ngo
     need = fixture.FundraisingFoundationTests.need

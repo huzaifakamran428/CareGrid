@@ -10,7 +10,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from services.food_service.apps.live_workflows.distribution import preview
-from services.food_service.apps.live_workflows.models import FoodAllocation, FoodListing
+from services.food_service.apps.live_workflows.models import CollectionRequest, FoodAllocation, FoodCollectionLot, FoodListing
 from services.food_service.apps.live_workflows.optimizer import plan
 from services.lab_service.apps.live_workflows.models import LabTest, Booking
 from services.pharmacy_service.apps.live_workflows.models import Prescription
@@ -33,6 +33,20 @@ def evidence(person):
 def decision():
     return dict(decision="confirmed", basis="interview", identity="yes", bills="yes", need="yes",
                 policy="Training v1", message="Review completed", until=(today()+timedelta(days=7)).isoformat())
+
+
+def subsidy_fixture(ngo, manager, person, *, percentage, budget):
+    """Authorize a real shared budget and assign the current personal rate."""
+    from services.finance_service.apps.live_workflows.models import PersonalSubsidyRate
+    from .welfare import authorize_budget
+    from .workflow_common import Context
+
+    PersonalSubsidyRate.objects.create(
+        ngo=ngo, beneficiary=person, percentage=percentage,
+        effective_from=timezone.now()-timedelta(days=1),
+        reason="Synthetic personal subsidy rate", recorded_by=manager,
+    )
+    authorize_budget(Context(manager, "ngo", ngo, True), today().replace(day=1), budget)
 
 
 def confirm_fixture(ngo, manager, person):
@@ -84,6 +98,16 @@ class PortalFixture:
         self.batch = FoodListing.objects.create(restaurant=self.users.create_user("restaurant"),
             ngo=self.ngo, title="Meals", status="collected", unit="portions", quantity=4,
             expires_at=timezone.now()+timedelta(days=1))
+        now = timezone.now()
+        self.collection = CollectionRequest.objects.create(
+            listing=self.batch, ngo=self.ngo, requester=self.manager,
+            requested_quantity=4, approved_quantity=4, collected_quantity=4,
+            status="collected", approved_at=now, collected_at=now,
+        )
+        self.lot = FoodCollectionLot.objects.create(
+            collection_request=self.collection, quantity=4,
+            expires_at=self.batch.expires_at, received_at=now,
+        )
 
     def new_person(self, name):
         u = self.users.create_user(name)
@@ -165,8 +189,11 @@ class ReviewTests(PortalFixture, TestCase):
         self.assertContains(self.client.get("/account/?section=planner"), "Confirm 3 portions")
         t = preview(self.ngo)["token"]
         self.assertFalse(FoodAllocation.objects.exists())
-        self.batch.quantity = 2
-        self.batch.save()
+        # A change in the actual collected stock makes the old preview stale.
+        self.collection.collected_quantity = 2
+        self.collection.save(update_fields=["collected_quantity"])
+        self.lot.quantity = 2
+        self.lot.save(update_fields=["quantity"])
         self.post(action="commit", token=t)
         self.assertFalse(FoodAllocation.objects.exists())
         fresh = preview(self.ngo)["token"]
@@ -178,6 +205,7 @@ class ReviewTests(PortalFixture, TestCase):
     def test_expired_or_incompatible_lots_and_blocked_id(self):
         self.post()
         self.post(action="need", portions=5, ready="00:01")
+        self.assertEqual(preview(self.ngo)["assigned"], 4)
         t = preview(self.ngo)["token"]
         self.person.card_status = "blocked"
         self.person.save()
@@ -185,14 +213,15 @@ class ReviewTests(PortalFixture, TestCase):
         self.assertFalse(FoodAllocation.objects.exists())
         self.person.card_status = "active"
         self.person.save()
-        for changes in [dict(unit="kg"), dict(status="available"), dict(expires_at=timezone.now())]:
+        for changes in [dict(unit="kg"), dict(status="cancelled"), dict(expires_at=timezone.now())]:
             FoodListing.objects.filter(pk=self.batch.pk).update(**changes)
             self.assertEqual(preview(self.ngo)["assigned"], 0)
             self.batch.save()
+            self.assertEqual(preview(self.ngo)["assigned"], 4)
 
     def test_manual_allocation_and_plan_share_limits(self):
         url = "/api/mobile/v1/workflows/food/"
-        payload = dict(action="allocate", record_id=self.batch.pk, beneficiary=self.person.pk, quantity=2)
+        payload = dict(action="allocate", record_id=self.batch.pk, lot_id=self.lot.pk, beneficiary=self.person.pk, quantity=2)
         self.assertEqual(self.client.post(url, payload).status_code, 400)
         self.post()
         self.post(action="need", portions=3, ready="00:01")
@@ -225,12 +254,24 @@ class ReviewTests(PortalFixture, TestCase):
         def send(user, module, action, pk, **data):
             api.force_authenticate(user)
             return api.post("/api/mobile/v1/workflows/"+module+"/", dict(action=action, record_id=pk, **data))
-        for expected in (400, 200):
-            self.assertEqual(send(self.person.user, "lab", "book", slot.pk).status_code, expected)
-            self.assertEqual(send(pharmacy, "pharmacy", "review", rx.pk, quoted_amount=50,
-                                  pharmacy_note="checked").status_code, expected)
-            if expected == 400:
-                self.post()
+        subsidy_fixture(self.ngo, self.manager, self.person, percentage=50, budget=100)
+        # Without eligibility confirmation, reject a discounted lab quote;
+        # full-price service remains available but no subsidy is reserved.
+        self.assertEqual(send(self.person.user, "lab", "book", slot.pk, expected_due=25).status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+        self.assertEqual(send(pharmacy, "pharmacy", "review", rx.pk, quoted_amount=50,
+                              pharmacy_note="checked").status_code, 200)
+        rx.refresh_from_db()
+        self.assertEqual(rx.subsidy, 0)
+        self.assertEqual(send(self.person.user, "pharmacy", "cancel", rx.pk).status_code, 200)
+        self.post()
+        self.assertEqual(send(self.person.user, "lab", "book", slot.pk, expected_due=25).status_code, 200)
+        self.assertEqual(Booking.objects.get().subsidy, 25)
+        rx = Prescription.objects.create(beneficiary=self.person.user, pharmacy=pharmacy, ngo=self.ngo)
+        self.assertEqual(send(pharmacy, "pharmacy", "review", rx.pk, quoted_amount=50,
+                              pharmacy_note="checked").status_code, 200)
+        rx.refresh_from_db()
+        self.assertEqual(rx.subsidy, 25)
         self.post(decision="clarify")
         self.assertEqual(send(lab, "lab", "approve", Booking.objects.get().pk).status_code, 400)
         self.assertEqual(send(pharmacy, "pharmacy", "dispense", rx.pk, pharmacy_note="checked").status_code, 400)
