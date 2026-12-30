@@ -1,0 +1,115 @@
+name: caregrid-agentic-pilot
+x-app: &app
+  image: caregrid-agentic-pilot:local
+  build:
+    context: ../..
+    dockerfile: deploy/agentic/Dockerfile
+  env_file: pilot.env
+  environment:
+    CAREGRID_PRIVATE_PILOT: "1"
+    CAREGRID_LOCAL_DEV: "0"
+    CAREGRID_CONSOLE_EMAIL: "1"
+    CAREGRID_PORTAL_POSTGRES: "1"
+    CAREGRID_INTEGRATED_ADMIN: "1"
+    CAREGRID_SQLITE: "0"
+    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_USER: caregrid
+    DB_MOBILE_NAME: caregrid_agentic_pilot
+    DB_CORE_NAME: caregrid_core_unused
+    CAREGRID_FUNDRAISING_PROVIDER: mock
+    CAREGRID_SOCIAL_LIVE: "0"
+    CAREGRID_SOCIAL_ENGAGEMENT_LIVE: "0"
+    CAREGRID_SOCIAL_INSIGHTS_LIVE: "0"
+    CAREGRID_AGENT_MEDIA_ROOT: /var/lib/caregrid/private
+  volumes:
+    - private_media:/var/lib/caregrid/private
+  init: true
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: caregrid_agentic_pilot
+      POSTGRES_USER: caregrid
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in pilot.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caregrid -d caregrid_agentic_pilot"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 768m
+    cpus: 1.0
+    restart: unless-stopped
+  portal:
+    <<: *app
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["sh", "-ec", "python manage.py collectstatic --noinput && exec gunicorn mobile_service.wsgi:application --bind 0.0.0.0:8000 --workers 1 --threads 2 --timeout 180"]
+    volumes:
+      - private_media:/var/lib/caregrid/private
+      - static:/app/backend/services/mobile_service/staticfiles
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/_agentic_ready/',headers={'Host':'localhost','X-Forwarded-Proto':'https'}); assert urllib.request.urlopen(r,timeout=5).status==200"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 40s
+    mem_limit: 512m
+    cpus: 0.75
+  ai:
+    <<: *app
+    # Existing authenticated client is loopback-only. Share portal network namespace;
+    # Uvicorn never listens on the bridge or publishes a host port.
+    network_mode: service:portal
+    depends_on:
+      portal: {condition: service_healthy, restart: true}
+    command: ["python", "-m", "uvicorn", "ai_services.fundraising_service.app.main:app", "--host", "127.0.0.1", "--port", "8011", "--workers", "1"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8011/health',timeout=5).status==200"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+    mem_limit: 384m
+    cpus: 0.5
+  worker:
+    <<: *app
+    profiles: [workers]
+    network_mode: service:portal
+    depends_on:
+      ai: {condition: service_healthy, restart: true}
+    command: ["python", "/app/runner.py"]
+    # Runner is mounted read-only from committed source.
+    volumes:
+      - private_media:/var/lib/caregrid/private
+      - ./runner.py:/app/runner.py:ro
+    mem_limit: 1536m
+    cpus: 2.0
+  proxy:
+    image: caddy:2-alpine
+    depends_on:
+      portal: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv/static:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    cpus: 0.25
+    restart: unless-stopped
+volumes:
+  pgdata:
+  private_media:
+  static:
+  caddy_data:
+  caddy_config:

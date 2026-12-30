@@ -208,6 +208,24 @@
     const channel=select(social,'Synthetic inbound channel',[['comment','Comment'],['messenger','Messenger']]);channel.value='comment';
     const event=field(social,'Synthetic event ID','text'),viewer=field(social,'Synthetic viewer ID','text'),message=field(social,'Synthetic message','text','How can I donate?');
     button(social,'Simulate viewer message',async()=>output(social,await api('social/publications/'+id(publication)+'/simulate/',{channel:value(channel),event_id:value(event),viewer_id:value(viewer),message:value(message)})));
+    const evaluation=card('Campaign evaluation and improvement');
+    evaluation.append(el('p','Sandbox observations are separate from live outcomes. Views require authorized read-only insights; a donation inquiry is not a settled donation. Recommendations always require human review.','small text-muted'));
+    const evalRun=field(evaluation,'Agent run ID','number');evalRun.min='1';
+    const evalMode=select(evaluation,'Evidence mode',[['sandbox','Sandbox'],['live','Live']]);evalMode.value='sandbox';
+    const evalUrl=()=> 'social/runs/'+id(evalRun)+'/evaluation/';
+    button(evaluation,'View results and snapshots',async()=>output(evaluation,await api(evalUrl()+'?mode='+evalMode.value)));
+    button(evaluation,'Save evaluation snapshot',async()=>output(evaluation,await api(evalUrl(),{mode:evalMode.value},true)));
+    const receiptPub=field(evaluation,'Confirmed live publication ID','number');receiptPub.min='1';
+    const evalReference=field(evaluation,'Opaque finance receipt reference (no personal data)');
+    const evalAmount=field(evaluation,'Settled amount in PKR');
+    const evalReceived=field(evaluation,'Settlement date','date');
+    const evalSettled=check(evaluation,'I independently checked the settled receipt and its campaign link. This records evidence only, not a payment.');
+    button(evaluation,'Record officer-attested finance evidence',async()=>{
+      if(!evalSettled.checked)throw Error('Confirm the independent settlement check.');
+      output(evaluation,await api('social/publications/'+id(receiptPub)+'/donation-evidence/',{reference:value(evalReference),amount:value(evalAmount),received_at:value(evalReceived),confirmed_settled:true}));
+      evalSettled.checked=false;evalReference.value='';evalAmount.value='';
+    });
+
     const a4=card('A4 · Human review');a4.id='fund-a4';
     const reviewAsset=select(a4,'Asset',items('assets',r=>'#'+r.id+' · Campaign '+r.campaign_id+' v'+r.version),'asset');
     let reviewed=null;

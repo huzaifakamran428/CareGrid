@@ -4,15 +4,32 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.getenv("CAREGRID_LOCAL_DEV") == "1"
+CAREGRID_PRIVATE_PILOT = os.getenv("CAREGRID_PRIVATE_PILOT") == "1"
+if CAREGRID_PRIVATE_PILOT and (DEBUG or os.getenv("CAREGRID_PORTAL_POSTGRES") != "1"
+        or os.getenv("CAREGRID_INTEGRATED_ADMIN") != "1"
+        or os.getenv("CAREGRID_SQLITE") == "1"):
+    raise ImproperlyConfigured("Private pilot requires DEBUG off and explicit integrated PostgreSQL.")
 if DEBUG:
     from dotenv import load_dotenv
     load_dotenv(BASE_DIR.parents[1] / ".env", override=False)
-CAREGRID_PORTAL_POSTGRES = DEBUG and os.getenv("CAREGRID_PORTAL_POSTGRES") == "1"
-CAREGRID_SHARED_CORE = not (DEBUG and (os.getenv("CAREGRID_SQLITE") == "1" or CAREGRID_PORTAL_POSTGRES))
+CAREGRID_PORTAL_POSTGRES = (DEBUG or CAREGRID_PRIVATE_PILOT) and os.getenv("CAREGRID_PORTAL_POSTGRES") == "1"
+CAREGRID_SHARED_CORE = not (CAREGRID_PORTAL_POSTGRES or (DEBUG and os.getenv("CAREGRID_SQLITE") == "1"))
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY")
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+if CAREGRID_PRIVATE_PILOT:
+    token = os.getenv("CAREGRID_FUNDRAISING_TOKEN", "")
+    if (len(token) < 32 or token.startswith("replace-with-")
+            or len(SECRET_KEY) < 50 or SECRET_KEY.startswith("replace-with-")
+            or set(ALLOWED_HOSTS) - {"localhost", "127.0.0.1"}
+            or os.getenv("CAREGRID_SOCIAL_LIVE", "0") != "0"
+            or os.getenv("CAREGRID_SOCIAL_ENGAGEMENT_LIVE", "0") != "0"
+            or os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE", "0") != "0"
+            or os.getenv("CAREGRID_FUNDRAISING_PROVIDER", "mock") != "mock"):
+        raise ImproperlyConfigured("Private pilot requires a strong secret, loopback hosts and sandbox providers.")
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    CSRF_TRUSTED_ORIGINS = ["https://localhost:8443", "https://127.0.0.1:8443"]
 ROOT_URLCONF = "mobile_service.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
@@ -67,7 +84,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
-EMAIL_BACKEND = ("django.core.mail.backends.console.EmailBackend" if DEBUG and
+EMAIL_BACKEND = ("django.core.mail.backends.console.EmailBackend" if (DEBUG or CAREGRID_PRIVATE_PILOT) and
     os.getenv("CAREGRID_CONSOLE_EMAIL") == "1" else "django.core.mail.backends.smtp.EmailBackend")
 EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
@@ -98,8 +115,8 @@ REST_FRAMEWORK = {
 
 # Local integration uses the existing CareGrid System Admin UI with the same
 # database and actual Django administrator credentials as the mobile APIs.
-# Never serve the demonstration portal in a production deployment.
-CAREGRID_INTEGRATED_ADMIN = not CAREGRID_SHARED_CORE and DEBUG and os.getenv("CAREGRID_INTEGRATED_ADMIN", "1") == "1"
+# Private pilot is loopback-only, sandbox-only and not a production public portal.
+CAREGRID_INTEGRATED_ADMIN = not CAREGRID_SHARED_CORE and (DEBUG or CAREGRID_PRIVATE_PILOT) and os.getenv("CAREGRID_INTEGRATED_ADMIN", "1") == "1"
 if CAREGRID_INTEGRATED_ADMIN:
     import sys
     PORTAL_ROOT = BASE_DIR.parents[2] / "frontend" / "web" / "django_portal"

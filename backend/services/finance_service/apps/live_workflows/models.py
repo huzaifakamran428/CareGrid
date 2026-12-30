@@ -576,3 +576,32 @@ class SocialViewerExchange(models.Model):
         ]
         indexes = [models.Index(fields=["status", "received_at"], name="social_exchange_due_idx"),
                    models.Index(fields=["viewer_digest", "created_at"], name="social_exchange_viewer_idx")]
+
+
+class SocialCampaignEvaluation(models.Model):
+    """Append-only, point-in-time evidence and a review-only improvement plan."""
+    run = models.ForeignKey(FundraisingAgentRun, on_delete=models.PROTECT, related_name="evaluations")
+    recorded_by = user_field()
+    mode = models.CharField(max_length=10)
+    request_key = models.UUIDField()
+    observations = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run", "mode", "request_key"], name="social_eval_unique_request"),
+            models.CheckConstraint(condition=models.Q(mode__in=["sandbox", "live"]), name="social_eval_mode_valid"),
+        ]
+
+
+class SocialDonationEvidence(models.Model):
+    """Officer-attested external settled receipt, not a payment or pledge."""
+    publication = models.ForeignKey(VideoSocialPublication, on_delete=models.PROTECT, related_name="donation_evidence")
+    recorded_by = user_field()
+    reference_digest = models.CharField(max_length=64, unique=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    received_at = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="social_donation_positive")]
