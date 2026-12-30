@@ -1,5 +1,6 @@
 /// Signed-in beneficiary portal. Account and card state stay with the session owner.
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
@@ -137,6 +138,7 @@ class _LiveDashboardState extends State<LiveDashboard> {
                     alignment: Alignment.centerLeft,
                     child: FittedBox(
                         fit: BoxFit.scaleDown, child: CareGridBrandStrip()))),
+            
             IconButton(
                 tooltip: 'Notifications',
                 onPressed: () => _open('notifications', 'Notifications'),
@@ -395,8 +397,8 @@ class _LiveDashboardState extends State<LiveDashboard> {
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            for (final child in items)
-              Padding(padding: const EdgeInsets.only(bottom: 14), child: child)
+            for (var i=0;i<items.length;i++)
+              CareEntry(step:i,child:Padding(padding: const EdgeInsets.only(bottom: 14), child: items[i]))
           ]));
 
   List<Widget> _helpActions() => [
@@ -521,7 +523,7 @@ class _LiveDashboardState extends State<LiveDashboard> {
                             child: ConstrainedBox(
                                 constraints:
                                     const BoxConstraints(maxWidth: 984),
-                                child: _body())))),
+                                child: CareEntry(key:ValueKey('$_tab-$_showPass'),child: _body()))))),
               ),
             ])),
         bottomNavigationBar:
