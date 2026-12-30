@@ -115,6 +115,8 @@ class RegistrationTests(APITestCase):
         self.assertContains(response,"Verify your email")
         self.assertContains(response,"Verification code sent to your registered email")
         self.assertEqual(mail.outbox[-1].to, [app.user.email])
+        self.assertIn("Hello Fictional Applicant,", mail.outbox[-1].body)
+        self.assertIn("Hello Fictional Applicant,", mail.outbox[-1].alternatives[0].content)
         code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
         self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
         self.assertContains(self.client.get(reverse("registration_account")),"Pending")

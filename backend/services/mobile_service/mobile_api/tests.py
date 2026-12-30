@@ -24,6 +24,8 @@ class MobileTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("123456", mail.outbox[-1].body)
         self.assertEqual(mail.outbox[-1].to, [self.user.email])
+        self.assertIn("Hello Fictional Test,", mail.outbox[-1].body)
+        self.assertIn("Hello Fictional Test,", mail.outbox[-1].alternatives[0].content)
         self.assertIn("123456", mail.outbox[-1].alternatives[0].content)
         self.assertNotIn("123456", str(r.data))
         return r.data["challenge_id"]

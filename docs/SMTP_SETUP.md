@@ -2,10 +2,12 @@
 
 CareGrid's integrated web portal and Flutter mobile API share the same Django
 mail configuration. After an eligible user enters valid login credentials,
-the backend sends a branded plain-text and HTML message to the **registered
+the backend sends a personalized, branded plain-text and HTML message to the **registered
 account email**, never to a different address supplied in the request.
 The six-digit code is valid for five minutes, single-use, and is not returned
-in the HTTP response. Login eligibility and the existing System Admin
+in the HTTP response. The greeting uses the account's stored full name (or a
+neutral greeting when no name is available), with an embedded CareGrid logo.
+Login eligibility and the existing System Admin
 (superuser) password-only sign-in are unchanged.
 
 ## 1. Configure a dedicated sender mailbox
@@ -71,12 +73,13 @@ run from `backend/services/mobile_service`:
 
 ```sh
 python manage.py check
-python manage.py test_smtp your-recipient@example.com
+python manage.py test_smtp your-recipient@example.com --name "Huzaifa"
 ```
 
 Use a mailbox you control instead of the example address. This diagnostic
-sends a non-OTP test email; it does not modify the database or create a login
-challenge. SMTP acceptance is not a guarantee of inbox placement: check the
+sends a clearly labelled preview of the actual branded email, using the name
+you supply and a sample code that cannot sign in. It does not modify the
+database or create a login challenge. Omit `--name` for a neutral greeting. SMTP acceptance is not a guarantee of inbox placement: check the
 inbox and spam folder. If authentication fails, verify the app password, sender,
 TLS settings and whether your network permits outbound SMTP.
 
