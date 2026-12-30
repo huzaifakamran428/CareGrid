@@ -1,0 +1,188 @@
+"""Credential-gated Facebook Page adapter. No requests during import or sandbox."""
+import hashlib
+import hmac
+import json
+import os
+import re
+import unicodedata
+from uuid import UUID
+import httpx
+
+
+class SocialConfigError(ValueError):
+    pass
+
+
+class SocialRemoteError(RuntimeError):
+    """Remote outcome may be ambiguous; callers must never blindly replay a write."""
+
+
+def numeric_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[0-9]{1,40}", value))
+
+
+def safe_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_:.+=/\-]{1,180}", value))
+
+
+def ngo_uuid(value):
+    """RegistrationApplication uses canonical UUID primary keys, not integer IDs."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(UUID(value)) == value
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def pages():
+    try:
+        mapping = json.loads(os.getenv("CAREGRID_SOCIAL_PAGES_JSON", "{}"))
+        if (not isinstance(mapping, dict) or len(mapping) > 1000
+                or not all(ngo_uuid(k) and numeric_id(v) for k, v in mapping.items())
+                or len(set(mapping.values())) != len(mapping)):
+            raise ValueError()
+        return mapping
+    except (TypeError, ValueError):
+        raise SocialConfigError("Invalid NGO-to-Facebook-Page mapping.") from None
+
+
+def page_for(ngo_id, mode):
+    if mode == "sandbox":
+        return "sandbox:" + str(ngo_id)
+    if mode != "live" or os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
+        raise SocialConfigError("Live social publishing is disabled.")
+    page = pages().get(str(ngo_id))
+    if not page:
+        raise SocialConfigError("No authorized Page configured for this NGO.")
+    return page
+
+
+def engagement_enabled():
+    return os.getenv("CAREGRID_SOCIAL_LIVE") == "1" and os.getenv("CAREGRID_SOCIAL_ENGAGEMENT_LIVE") == "1"
+
+
+def app_secret():
+    secret = os.getenv("CAREGRID_META_APP_SECRET", "")
+    if not secret or len(secret) < 16:
+        raise SocialConfigError("Meta app secret not configured.")
+    return secret.encode()
+
+
+def verify_signature(raw, signature):
+    if not isinstance(signature, str) or not re.fullmatch(r"sha256=[0-9a-f]{64}", signature):
+        return False
+    try:
+        wanted = "sha256=" + hmac.new(app_secret(), raw, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(wanted, signature)
+    except SocialConfigError:
+        return False
+
+
+def fingerprint(page, value, mode):
+    data = (page + ":" + value).encode()
+    if mode == "live":
+        return hmac.new(app_secret(), data, hashlib.sha256).hexdigest()
+    return hashlib.sha256(data).hexdigest()
+
+
+DONATE = {"donate", "how can i donate", "how do i donate", "where can i donate", "donation link",
+          "how to donate", "donate link", "عطیہ", "عطیہ کیسے دیں", "میں عطیہ کیسے دوں", "عطیہ کا لنک", "عطیہ کیسے کریں"}
+THANKS = {"thank you", "thanks", "شکریہ", "بہت شکریہ"}
+STOP = {"stop", "unsubscribe", "no more messages", "بند کریں", "پیغامات بند کریں"}
+
+
+def classify(text):
+    """Conservative bilingual exact intent; no external LLM, no raw text retention."""
+    if not isinstance(text, str) or len(text) > 500:
+        return "unknown", "en"
+    lang = "ur" if any("\u0600" <= ch <= "\u06ff" for ch in text) else "en"
+    norm = " ".join(unicodedata.normalize("NFKC", text).casefold().strip().rstrip("?!؟۔.").split())
+    for intent, values in (("stop", STOP), ("donate", DONATE), ("thanks", THANKS)):
+        if norm in values:
+            return intent, lang
+    return "unknown", lang
+
+
+def answer(intent, language, destination):
+    if intent == "thanks":
+        return "Thank you for your interest in supporting community welfare." if language == "en" else "فلاحی خدمات میں دلچسپی لینے کا شکریہ۔"
+    if intent == "donate" and destination:
+        if language == "ur":
+            return "عطیہ دینے کے لیے ادارے کا تصدیق شدہ صفحہ استعمال کریں: " + destination + "۔ یہاں بینک یا کارڈ کی معلومات نہ بھیجیں۔"
+        return "Use the NGO's verified donation page: " + destination + ". Please do not share bank or card details in this conversation."
+    return ""
+
+
+class Facebook:
+    """Explicit Page ID/version and secret-store token; one request per write."""
+    def __init__(self, page_id):
+        if not numeric_id(page_id) or page_id not in pages().values() or os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
+            raise SocialConfigError("Page not authorized for live use.")
+        self.page = page_id
+        self.version = os.getenv("CAREGRID_META_GRAPH_VERSION", "")
+        self.token = os.getenv("CAREGRID_META_PAGE_TOKEN_" + page_id, "")
+        if not re.fullmatch(r"v[0-9]{1,2}\.[0-9]", self.version) or not self.token or any(ch.isspace() for ch in self.token):
+            raise SocialConfigError("Graph API version or Page token not configured.")
+
+    def _request(self, method, path, *, video=False, **kwargs):
+        if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:/[A-Za-z_]+)?", path):
+            raise SocialConfigError("Invalid Graph resource.")
+        host = "graph-video.facebook.com" if video else "graph.facebook.com"
+        try:
+            with httpx.Client(timeout=httpx.Timeout(90, connect=10), follow_redirects=False, trust_env=False) as client:
+                with client.stream(method, f"https://{host}/{self.version}/{path}",
+                                   headers={"Authorization": "Bearer " + self.token}, **kwargs) as response:
+                    if response.status_code != 200:
+                        raise SocialRemoteError("Meta request not confirmed.")
+                    raw = bytearray()
+                    for block in response.iter_bytes():
+                        raw.extend(block)
+                        if len(raw) > 1_000_000:
+                            raise SocialRemoteError("Meta response too large.")
+            result = json.loads(raw)
+            if not isinstance(result, dict) or "error" in result:
+                raise SocialRemoteError("Meta request not confirmed.")
+            return result
+        except (httpx.HTTPError, ValueError, OSError):
+            raise SocialRemoteError("Meta request not confirmed.") from None
+
+    def upload(self, stream, caption):
+        result = self._request("POST", self.page + "/videos", video=True,
+                               data={"description": caption, "published": "true"},
+                               files={"source": ("caregrid.mp4", stream, "video/mp4")})
+        if not numeric_id(result.get("id")):
+            raise SocialRemoteError("Missing confirmed remote video identifier.")
+        return result["id"]
+
+    def confirmed(self, video_id):
+        if not numeric_id(video_id):
+            raise SocialConfigError("Invalid remote video ID.")
+        result = self._request("GET", video_id, params={"fields": "id,status,published"})
+        return (result.get("id") == video_id and result.get("published") is True
+                and isinstance(result.get("status"), dict)
+                and result["status"].get("video_status") == "ready")
+
+    def comments(self, video_id):
+        if not numeric_id(video_id):
+            raise SocialConfigError("Invalid remote video ID.")
+        result = self._request("GET", video_id + "/comments",
+                               params={"fields": "id,message,from,can_comment,created_time", "limit": 25, "filter": "toplevel"})
+        return result.get("data", [])[:25] if isinstance(result.get("data"), list) else []
+
+    def reply_comment(self, comment_id, text):
+        if not engagement_enabled() or not re.fullmatch(r"[0-9_]{1,100}", comment_id):
+            raise SocialConfigError("Comment replies disabled or invalid target.")
+        result = self._request("POST", comment_id + "/comments", data={"message": text})
+        if not safe_id(result.get("id")):
+            raise SocialRemoteError("No confirmed reply ID.")
+        return result["id"]
+
+    def reply_messenger(self, recipient, text):
+        if not engagement_enabled() or not numeric_id(recipient):
+            raise SocialConfigError("Messenger replies disabled or invalid target.")
+        result = self._request("POST", self.page + "/messages", json={
+            "recipient": {"id": recipient}, "messaging_type": "RESPONSE", "message": {"text": text}})
+        if result.get("recipient_id") != recipient or not safe_id(result.get("message_id")):
+            raise SocialRemoteError("No confirmed message ID.")
+        return result["message_id"]

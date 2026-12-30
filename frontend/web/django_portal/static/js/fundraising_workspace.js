@@ -174,6 +174,40 @@
         agentResults.append(section);
       }
     });
+    const social=card('Video approval and social engagement');social.id='fund-social';
+    social.append(el('p','Video approval is separate from poster approval. Sandbox never posts publicly; live requires a configured Page and an explicit live decision.','small text-muted'));
+    const run=field(social,'Agent run ID','number');run.min='1';
+    const lang=select(social,'Video language',[['en','English'],['ur','Urdu']]);
+    const mode=select(social,'Publication mode',[['sandbox','Sandbox (no external posting)'],['live','Live Facebook Page']]);mode.value='sandbox';
+    const when=field(social,'Scheduled date/time (local)','datetime-local');
+    const videoReason=field(social,'Rejection reason (required if rejecting)');
+    const confirmVideo=check(social,'I reviewed the exact video, caption, destination, Page and schedule shown.');
+    let videoReview=null;
+    const previewBox=el('div');social.append(previewBox);
+    [run,lang,mode,when].forEach(node=>node.addEventListener('change',()=>{videoReview=null;confirmVideo.checked=false;previewBox.replaceChildren();}));
+    button(social,'Load exact video package',async()=>{
+      confirmVideo.checked=false;videoReview=null;previewBox.replaceChildren();
+      const selectedTime=new Date(value(when));if(!Number.isFinite(selectedTime.getTime()))throw Error('Choose a scheduled time.');
+      const query=new URLSearchParams({language:value(lang),mode:value(mode),scheduled_for:selectedTime.toISOString()});
+      videoReview=await api('social/runs/'+id(run)+'/review/?'+query.toString());
+      const player=el('video');player.controls=true;player.preload='none';player.style.maxWidth='100%';player.style.maxHeight='360px';
+      player.src=base+'agent/runs/'+encodeURIComponent(videoReview.run_id)+'/'+videoReview.language+'.mp4';
+      previewBox.append(player,el('p',videoReview.caption),el('p','Page: '+videoReview.page_id),el('p','Mode: '+videoReview.mode+' · Scheduled: '+videoReview.scheduled_for),el('p','Package hash: '+videoReview.package_digest));
+    });
+    async function decisionVideo(decision){
+      if(!videoReview||!confirmVideo.checked)throw Error('Review and confirm the exact package first.');
+      if(!window.confirm(decision==='approved'?'Queue this exact '+videoReview.mode+' video publication?':'Reject this video package?'))return;
+      const r=await api('social/runs/'+videoReview.run_id+'/review/',{language:videoReview.language,mode:videoReview.mode,scheduled_for:videoReview.scheduled_for,expected_digest:videoReview.package_digest,decision,confirmed:true,reason:videoReason.value.trim()});
+      output(social,r);videoReview=null;confirmVideo.checked=false;
+    }
+    button(social,'Approve and queue',()=>decisionVideo('approved'));
+    button(social,'Reject video',()=>decisionVideo('rejected'));
+    button(social,'Refresh social status',async()=>output(social,{...(await api('social/publications/')),...(await api('social/exchanges/'))}));
+    const publication=field(social,'Publication ID','number');publication.min='1';
+    button(social,'Cancel queued publication',async()=>{if(window.confirm('Cancel this queued publication?'))output(social,await api('social/publications/'+id(publication)+'/cancel/',{}));});
+    const channel=select(social,'Synthetic inbound channel',[['comment','Comment'],['messenger','Messenger']]);channel.value='comment';
+    const event=field(social,'Synthetic event ID','text'),viewer=field(social,'Synthetic viewer ID','text'),message=field(social,'Synthetic message','text','How can I donate?');
+    button(social,'Simulate viewer message',async()=>output(social,await api('social/publications/'+id(publication)+'/simulate/',{channel:value(channel),event_id:value(event),viewer_id:value(viewer),message:value(message)})));
     const a4=card('A4 · Human review');a4.id='fund-a4';
     const reviewAsset=select(a4,'Asset',items('assets',r=>'#'+r.id+' · Campaign '+r.campaign_id+' v'+r.version),'asset');
     let reviewed=null;
