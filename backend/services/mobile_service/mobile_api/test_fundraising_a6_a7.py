@@ -4,7 +4,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from mobile_api import test_fundraising_a4_a5 as fixture
@@ -21,6 +21,7 @@ from services.finance_service.apps.live_workflows.publications import dispatch
 
 
 @override_settings(CAREGRID_INTEGRATED_ADMIN=True, CAREGRID_SHARED_CORE=False)
+@tag("postgresql")
 class FundraisingDonorAnalyticsTests(TestCase):
     make_ngo = fixture.FundraisingApprovalPublicationTests.make_ngo
     need = fixture.FundraisingApprovalPublicationTests.need

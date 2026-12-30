@@ -1,7 +1,7 @@
 """Synthetic PostgreSQL tests; no real payment or remote social calls."""
 from uuid import uuid4
 from unittest.mock import patch
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 from mobile_api import test_fundraising_social as fixture
@@ -12,6 +12,7 @@ from ai_services.fundraising_service import social_connector as meta
 
 
 @override_settings(CAREGRID_INTEGRATED_ADMIN=True, CAREGRID_SHARED_CORE=False)
+@tag("postgresql")
 class EvaluationIntegrationTests(TestCase):
     make_ngo = fixture.SocialIntegrationTests.make_ngo
     need = fixture.SocialIntegrationTests.need
