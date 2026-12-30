@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}CareGrid — Sponsor{% endblock %}
+{% load static %}{% block title %}CareGrid — Sponsor{% endblock %}
 {% block content %}
-<main class="container py-4 py-lg-5">
+<main class="container py-4 py-lg-5"><a class="cg-studio" href="{% static 'fundraising.html' %}#donor">Donor Guide</a>
   <div class="cg-card p-4 mb-4" style="background:linear-gradient(125deg,#075A50,#087C69);color:white">
     <div class="small text-uppercase fw-bold">Sponsor workspace · Demo</div>
     <h1 class="h3 fw-bold mt-2">Support a welfare cause</h1>
