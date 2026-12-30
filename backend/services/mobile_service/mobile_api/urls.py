@@ -63,3 +63,17 @@ urlpatterns += [
     path("fundraising/agent/runs/", AgentRunsAPI.as_view()),
     path("fundraising/agent/runs/<int:run_id>/<str:lang>.<str:extension>", AgentVideoAPI.as_view()),
 ]
+
+# CAR-310 Phases 3/4: explicit MP4 approval and social engagement.
+from .fundraising_social_api import (
+    VideoSocialReviewAPI, VideoSocialListAPI, VideoSocialCancelAPI,
+    VideoSocialExchangesAPI, VideoSocialSimulateAPI, meta_webhook,
+)
+urlpatterns += [
+    path("fundraising/social/runs/<int:run_id>/review/", VideoSocialReviewAPI.as_view()),
+    path("fundraising/social/publications/", VideoSocialListAPI.as_view()),
+    path("fundraising/social/publications/<int:publication_id>/cancel/", VideoSocialCancelAPI.as_view()),
+    path("fundraising/social/publications/<int:publication_id>/simulate/", VideoSocialSimulateAPI.as_view()),
+    path("fundraising/social/exchanges/", VideoSocialExchangesAPI.as_view()),
+    path("fundraising/social/webhook/", meta_webhook),
+]

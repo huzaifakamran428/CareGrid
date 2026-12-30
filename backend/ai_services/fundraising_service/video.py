@@ -170,7 +170,7 @@ def _frame(path, title, text, amount, lang, index, total):
                        fill=color, anchor="mt")
     d.rounded_rectangle((32, 32, 688, 1248), 32, fill="#F5F8F4")
     _draw_text(d, (360, 78), "CareGrid", _text_font("en", 42), "en", fill="#123D35", anchor="mt")
-    label(155, "DRAFT — NOT APPROVED" if lang == "en" else "مسودہ منظور شدہ نہیں", 25, "#8A4836", 2)
+    label(155, "Community welfare campaign" if lang == "en" else "اجتماعی فلاحی مہم", 25, "#8A4836", 2)
     label(255, title, 39, "#123D35", 4)
     d.rounded_rectangle((65, 510, 655, 680), 22, fill="#176B56")
     label(535, "Verified shortfall" if lang == "en" else "تصدیق شدہ مالی کمی", 28, "white", 2)
@@ -180,7 +180,7 @@ def _frame(path, title, text, amount, lang, index, total):
     label(775, text, 33, "#123D35", 7)
     d.rounded_rectangle((70, 1160, 650, 1174), 7, fill="#D6E5DA")
     d.rounded_rectangle((70, 1160, 70 + 580 * (index + 1) / total, 1174), 7, fill="#176B56")
-    label(1190, "Human review required" if lang == "en" else "انسانی جائزہ ضروری ہے", 22, "#365D54", 1)
+    label(1190, "Verify details with the NGO" if lang == "en" else "تفصیلات ادارے سے تصدیق کریں", 22, "#365D54", 1)
     img.save(path)
 
 
@@ -278,7 +278,7 @@ def render_bundle(destination, content, shortfall, *, tools=None, narrate=_narra
                 work.mkdir()
                 results[lang] = render_language(work, destination, lang, content[f"headline_{lang}"], content[f"script_{lang}"],
                                                 amount, ffmpeg, ffprobe, tts, narrate)
-        return {"renderer": "local-ffmpeg-espeak-v1", "width": WIDTH, "height": HEIGHT,
+        return {"renderer": "local-ffmpeg-espeak-v1", "presentation": "publication_candidate_v1", "width": WIDTH, "height": HEIGHT,
                 "fps": FPS, "languages": results, "review_required": True, "publication_authorized": False}
     except (Exception, KeyboardInterrupt):
         shutil.rmtree(destination, ignore_errors=True)

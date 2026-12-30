@@ -523,3 +523,56 @@ class FundraisingAgentRun(models.Model):
             models.CheckConstraint(condition=models.Q(stage__in=["discovered", "drafted", "assets_ready", "awaiting_review", "stale"]), name="fundraising_agent_stage_valid"),
             models.CheckConstraint(condition=models.Q(attempts__lte=3), name="fundraising_agent_attempt_cap"),
         ]
+
+
+class VideoSocialPublication(models.Model):
+    """Exact, immutable approval package + one-shot durable publishing outbox."""
+    run = models.ForeignKey(FundraisingAgentRun, on_delete=models.PROTECT, related_name="social_publications")
+    approved_by = user_field()
+    language = models.CharField(max_length=2)
+    mode = models.CharField(max_length=10)
+    page_id = models.CharField(max_length=80)
+    package = models.JSONField()
+    package_digest = models.CharField(max_length=64)
+    decision = models.CharField(max_length=12)
+    reason = models.CharField(max_length=500, blank=True)
+    scheduled_for = models.DateTimeField()
+    status = models.CharField(max_length=16)
+    receipt_id = models.CharField(max_length=120, blank=True)
+    last_error = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run", "language", "mode"], name="social_video_unique_review"),
+            models.CheckConstraint(condition=models.Q(language__in=["en", "ur"], mode__in=["sandbox", "live"], decision__in=["approved", "rejected"]), name="social_video_review_values"),
+            models.CheckConstraint(condition=models.Q(status__in=["rejected", "queued", "cancelled", "sending", "submitted", "published", "simulated", "blocked", "uncertain"]), name="social_video_status_values"),
+            models.CheckConstraint(condition=models.Q(decision="approved") | models.Q(status="rejected"), name="social_video_rejected_closed"),
+        ]
+        indexes = [models.Index(fields=["status", "scheduled_for"], name="social_video_due_idx")]
+
+
+class SocialViewerExchange(models.Model):
+    """Minimized inbound event and reply outbox. Raw viewer messages are never stored."""
+    publication = models.ForeignKey(VideoSocialPublication, on_delete=models.PROTECT, related_name="viewer_exchanges")
+    channel = models.CharField(max_length=12)
+    event_digest = models.CharField(max_length=64, unique=True)
+    viewer_digest = models.CharField(max_length=64)
+    target_id = models.CharField(max_length=180, blank=True)
+    received_at = models.DateTimeField()
+    language = models.CharField(max_length=2)
+    intent = models.CharField(max_length=16)
+    reply = models.CharField(max_length=1000, blank=True)
+    status = models.CharField(max_length=16)
+    receipt_id = models.CharField(max_length=180, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(channel__in=["comment", "messenger"], language__in=["en", "ur"]), name="social_exchange_channel_lang"),
+            models.CheckConstraint(condition=models.Q(status__in=["queued", "sending", "sent", "simulated", "escalated", "opted_out", "blocked", "uncertain"]), name="social_exchange_status"),
+        ]
+        indexes = [models.Index(fields=["status", "received_at"], name="social_exchange_due_idx"),
+                   models.Index(fields=["viewer_digest", "created_at"], name="social_exchange_viewer_idx")]
