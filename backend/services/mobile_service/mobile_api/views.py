@@ -2,7 +2,7 @@ import secrets
 from datetime import timedelta
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import make_password, check_password
-from .email_delivery import send_verification_code
+from .email_delivery import account_greeting_name, send_verification_code
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -54,7 +54,7 @@ class Login(APIView):
             challenge = EmailChallenge.objects.create(user=user, code_hash=make_password(code),
                 expires_at=now+timedelta(minutes=5))
         try:
-            send_verification_code(user.email, code)
+            send_verification_code(user.email, code, account_greeting_name(user))
         except Exception:
             EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
             return Response({"detail": "Email delivery unavailable. Try again later."}, status=503)
