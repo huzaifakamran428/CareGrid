@@ -1,0 +1,6 @@
+# Installed into the existing portal environment, no local LLM.
+langgraph>=1.0,<2
+Pillow>=11.3,<13
+# CPU-only Urdu shaping for Pillow builds without libraqm (e.g. Windows).
+arabic-reshaper>=3,<4
+python-bidi>=0.4.2,<1

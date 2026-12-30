@@ -11,11 +11,13 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from ..contracts import (
-    CONTENT_FIELDS,
-    STRATEGIES,
+    draft_generation_schema,
+    draft_generation_prompt,
     mock_draft,
     validate_draft,
 )
+
+from ..gemini import GeminiUnavailable, generate_gemini
 
 app = FastAPI(
     title="CareGrid Fundraising AI",
@@ -54,43 +56,8 @@ def generate_ollama():
     if not model or len(model) > 120 or "cloud" in model.lower():
         raise ValueError("A local Ollama model must be configured.")
 
-    schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "strategy": {
-                "type": "string",
-                "enum": sorted(STRATEGIES),
-            },
-            "content": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    key: {
-                        "type": "string",
-                        "maxLength": limit,
-                    }
-                    for key, limit in CONTENT_FIELDS.items()
-                },
-                "required": list(CONTENT_FIELDS),
-            },
-        },
-        "required": ["strategy", "content"],
-    }
-
-    prompt = (
-        "Create an unapproved, bilingual English and Urdu fundraising "
-        "campaign draft supporting a monthly welfare subsidy initiative. "
-        "Return a headline, short video narration script, and social "
-        "media caption in each language. Choose a respectful strategy. "
-        "Use natural Urdu script. Do not invent beneficiaries, incidents, "
-        "medical claims, outcomes, statistics, promises, payment details, "
-        "numbers, personal information, organization names, URLs, "
-        "or fundraising amounts. Do not claim the campaign is approved. "
-        "Verified financial facts will be included by the finance service. "
-        "Return only JSON conforming to this schema: "
-        + json.dumps(schema)
-    )
+    schema = draft_generation_schema()
+    prompt = draft_generation_prompt(schema)
 
     payload = {
         "model": model,
@@ -163,6 +130,9 @@ def draft(
         if mode == "ollama":
             return generate_ollama()
 
+        if mode == "gemini":
+            return generate_gemini()
+
         raise HTTPException(
             status_code=503,
             detail="Generation provider unavailable.",
@@ -170,6 +140,11 @@ def draft(
 
     except HTTPException:
         raise
+
+    except GeminiUnavailable:
+        raise HTTPException(
+            status_code=503, detail="Gemini generation temporarily unavailable."
+        ) from None
 
     except Exception:
         raise HTTPException(
