@@ -6,7 +6,7 @@
 {% for case in reviews %}
 <details class="cg-card p-3 mb-3">
   <summary class="d-flex flex-wrap align-items-center gap-2">
-    <strong>{{ case.person.full_name }}</strong><span class="text-muted">#{{ case.person.pk }}</span>
+    <strong>{{ case.person.full_name }}</strong>
     <span class="badge {% if case.eligible %}badge-active{% else %}badge-suspended{% endif %}">{{ case.status }}</span>
     {% if not case.card_active %}<span class="small">Digital ID inactive</span>{% endif %}
     {% if case.request %}<span class="small">{{ case.request.portions }} requested today</span>{% endif %}

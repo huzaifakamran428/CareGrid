@@ -23,11 +23,14 @@
 }
 
 </style>{% endblock %}
-{% block content %}
+{% block site_header %}
 <nav class="navbar navbar-expand-lg navbar-dark cg-navbar py-2 px-lg-4"><div class="container-fluid"><a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="{% url 'registration_account' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="rounded-3 bg-white p-1"><span>Care<span style="color:var(--cg-amber)">Grid</span></span></a><div class="d-flex align-items-center gap-3 ms-auto"><span class="badge rounded-pill px-3 py-2" style="background:rgba(255,255,255,.14)"><i class="bi bi-person-check-fill text-warning me-1"></i>{{ application.full_name }}{% if is_ngo_admin %} · NGO Admin{% endif %}</span><a class="badge cg-current-section text-decoration-none" href="{% url 'registration_account' %}?section=license">{{ application.get_membership_plan_display }} · {{ application.membership_days_left }} days left</a><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-light rounded-3 fw-semibold"><i class="bi bi-box-arrow-right me-1"></i>Sign Out</button></form></div></div></nav>
+{% endblock %}
+{% block content %}
 <div class="cg-workspace">
 <aside class="cg-workspace-sidebar" id="live-ngo-sidebar" aria-label="Workspace sections">
 <div class="cg-workspace-brand"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid logo"><div><strong>NGO{% if is_ngo_admin %} Admin{% endif %} Workspace</strong><small>Compassion Connected</small></div></div>
+{% if is_ngo_admin and studio_link %}<a class="cg-studio" href="/studio/">AI Agents</a>{% endif %}
 <button class="btn btn-cg-outline cg-nav-toggle" id="live-ngo-toggle" type="button" aria-controls="live-ngo-nav" aria-expanded="false"><span><i class="bi bi-list me-2"></i>Workspace menu</span><i class="bi bi-chevron-down"></i></button>
 <nav class="cg-section-nav" id="live-ngo-nav" aria-label="NGO navigation">
 
@@ -48,15 +51,13 @@
   {% endif %}
   <div class="cg-nav-group">Service monitoring</div>
   {% for key, label, icon, module in service_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
-  {% if is_ngo_admin and application.full_access %}
-    <a class="btn btn-cg-outline w-100 text-start mb-2" href="{% url 'fundraising_workspace' %}"><i class="bi bi-heart me-2"></i>Fundraising &amp; donor engagement</a>
-  {% endif %}
   <div class="cg-nav-group">Insights &amp; support</div>
   {% for key, label, icon, module in insight_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
 </nav>
 </aside>
 <main class="cg-workspace-main">
   <div class="cg-section-heading">
+    {% if section != 'overview' and not form_role %}<a href="/account/" class="cg-back-home"><i class="bi bi-arrow-left"></i> Back</a>{% endif %}
     <div>
       <div class="cg-label">CareGrid / NGO{% if is_ngo_admin %} Admin{% endif %}</div>
       <h1 class="h4 fw-bold mb-0">
@@ -74,7 +75,7 @@
       </h1>
     </div>
     {% if form_role %}
-      <a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section={{ section }}">Back to {{ task_title|lower }}</a>
+      <a class="btn btn-cg-outline order-first" href="{% url 'registration_account' %}?section={{ section }}">← Back to {{ task_title|lower }}</a>
     {% elif section == "providers" %}
       <a class="btn btn-cg-primary" href="{% url 'registration_account' %}?section=providers&amp;add=restaurant"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>Add service provider</a>
     {% elif section == "sponsors" %}
