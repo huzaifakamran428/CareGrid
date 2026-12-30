@@ -1,12 +1,40 @@
-.cg-fundraising .fund-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem;align-items:start}
-.cg-fundraising .fund-card {padding:1.25rem;min-width:0}
-.cg-fundraising .fund-card h2 {font-size:1.1rem;font-weight:700;margin-bottom:1rem}
-.cg-fundraising .fund-card label {display:block;font-weight:600;font-size:.9rem;margin:.7rem 0 .25rem}
-.cg-fundraising .fund-card button {margin:.6rem .3rem .1rem 0}
-.cg-fundraising .fund-output {background:#f5f8f6;border-radius:.6rem;padding:.8rem;margin-top:.8rem;overflow-wrap:anywhere}
-.cg-fundraising .fund-output dl {margin:0}
-.cg-fundraising .fund-output dt {font-size:.83rem;color:#41645e}
-.cg-fundraising .fund-output dd {margin-bottom:.5rem;white-space:pre-wrap}
-.cg-fundraising .poster-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.5rem}
-.cg-fundraising .poster-grid img {width:100%;border-radius:.5rem}
-.cg-fundraising .fund-status {min-height:1.5rem}
+*{box-sizing:border-box}
+body{margin:0;color:#123c38;font:500 16px/1.6 Manrope,system-ui,sans-serif}
+header,nav,.line{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header{padding:9px max(4%,calc(50% - 542px));background:white;border-bottom:1px solid #d5ebe3}
+header a{display:flex}
+#back{margin-left:auto}
+main{width:min(92%,1084px);margin:28px auto 84px}
+#banner,article{border-radius:24px;padding:clamp(18px,3vw,36px)}
+#banner{color:white;position:relative;overflow:hidden;isolation:isolate}
+#banner:after{content:'';position:absolute;right:-55px;top:-15px;width:280px;height:280px;border:2px dashed #b5ffdc70;border-radius:50%;box-shadow:0 0 0 40px #ffffff0c,0 0 0 80px #ffffff08;z-index:-1;animation:revolve 60s linear infinite}
+#banner small{letter-spacing:.15em;color:#ffdb87}
+h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(29px,4vw,48px);letter-spacing:-.05em;line-height:1.2;margin-top:10px}
+h2{letter-spacing:-.03em;line-height:1.28}
+#pulse{color:#b5ffe9;font-weight:800}
+nav{margin:20px 0;gap:6px}
+button,input,select,textarea{font:inherit;border:1px solid #c5ded6;border-radius:12px;padding:11px 14px;color:#10433d;background:white;max-width:100%}
+input:not([type=checkbox]),select,textarea{width:100%;margin-top:5px}
+input[type=checkbox]{accent-color:#006957;width:18px;height:18px;vertical-align:middle}
+button{cursor:pointer;font-weight:800;font-size:14px}button:hover{border-color:#087c69}
+button:disabled{opacity:.55;cursor:default}
+button.primary,[aria-current=step]{background:#006855;color:white;border-color:transparent}
+label,small{display:block;font-weight:750;font-size:14px}label{margin-bottom:17px}
+article{background:white;border:1px solid #d7ebe3;min-width:0;overflow-wrap:anywhere}
+#stage,.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;align-items:start}
+.grid{grid-template-columns:1fr 1fr}
+a{font-weight:800;color:#006452}
+.metric{font-size:clamp(26px,4vw,42px);color:#036855;letter-spacing:-.045em}
+aside,li{border-radius:14px;padding:14px;background:#ecf8f3;margin:12px 0}
+li{list-style:none}ol{padding:0}
+video{display:block;width:min(100%,244px);background:#032d30;border-radius:16px;margin:0 auto 16px;aspect-ratio:9/16}
+[lang=ur]{font-size:21px;line-height:2}
+#notice{margin:14px 0;color:#873600;font-weight:750}
+code{font-size:13px;overflow-wrap:anywhere}
+progress{width:100%;accent-color:#087c69}
+@media(max-width:760px){#stage,.grid{grid-template-columns:1fr;gap:12px}nav button{flex:auto;padding:9px}header{font-size:13px;gap:6px}article{padding:20px}}
+header #back{margin:0 10px 0 0}
+header img{border-radius:12px;width:44px;height:44px}
+header .agents-home{margin-left:auto}
+header a{font-size:14px}
+@media(max-width:500px){header b{display:none}body:has(#pulse) header a:not(:has(img)){padding:8px 12px}}
