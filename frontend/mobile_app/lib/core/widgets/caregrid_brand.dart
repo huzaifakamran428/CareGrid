@@ -1,5 +1,6 @@
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'dart:ui' show ImageFilter;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../app/theme/brand_tokens.dart';
 
 /// The real CareGrid logo (not a generic medical icon) and the same wordmark
@@ -80,12 +81,15 @@ class CareGridPageTitle extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const CareGridBrandStrip(inverse: false, compact: true),
+      if (MediaQuery.sizeOf(context).width>=445)
+        const CareGridBrandStrip(inverse: false, compact: true)
+      else ClipRRect(borderRadius:BorderRadius.circular(10),
+        child:Image.asset('assets/images/caregrid_logo.png',width:34,height:34)),
       const SizedBox(width: 12),
       Flexible(
         child: Text(
           title,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 15,
@@ -153,7 +157,7 @@ class CareGridPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) => CareEntry(child:DecoratedBox(
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(CareGridLayout.cardRadius),
       boxShadow: const [CareGridLayout.cardShadow],
@@ -173,5 +177,5 @@ class CareGridPanel extends StatelessWidget {
         ),
       ),
     ),
-  );
+  ));
 }

@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/chat_demo_store.dart';
@@ -52,7 +53,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: AppBar(flexibleSpace: const HeaderSurface(), 
       title: const CareGridPageTitle('Chat history'),
       actions: [
         TextButton.icon(

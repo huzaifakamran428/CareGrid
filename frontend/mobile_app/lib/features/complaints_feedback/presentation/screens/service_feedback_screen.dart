@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/feedback_demo_store.dart';
@@ -49,7 +50,7 @@ class _ServiceFeedbackScreenState extends State<ServiceFeedbackScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const CareGridPageTitle('Rate a welfare service')),
+    appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('Rate a welfare service')),
     body: SafeArea(child: ListView(
       padding: const EdgeInsets.all(18),
       children: [
@@ -68,7 +69,7 @@ class _ServiceFeedbackScreenState extends State<ServiceFeedbackScreen> {
             )),
             const SizedBox(height: 9),
             DropdownButtonFormField<String>(
-              initialValue: _provider,
+              value: _provider,
               isExpanded: true,
               hint: const Text('Select a provider'),
               items: _providers.map((name) => DropdownMenuItem(

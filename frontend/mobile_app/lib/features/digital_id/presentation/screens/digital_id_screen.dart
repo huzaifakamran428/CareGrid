@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/beneficiary_digital_id_demo.dart';
@@ -40,7 +40,7 @@ class DigitalIdScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(16),
                   child: Row(children: [
                     ClipRRect(borderRadius: BorderRadius.circular(10), child:
-                      Image.asset('assets/images/caregrid_logo.jpg', width: 43, height: 43, fit: BoxFit.cover)),
+                      Image.asset('assets/images/caregrid_logo.png', width: 43, height: 43, fit: BoxFit.cover)),
                     const SizedBox(width: 10),
                     const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('CareGrid', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: Colors.white)),

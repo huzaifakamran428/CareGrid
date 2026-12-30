@@ -22,6 +22,7 @@ class _DigitalIdPassScreenState extends State<DigitalIdPassScreen> {
   static const Color _amberBadge = CareGridPalette.gold;
 
   static const Color _mintCardBg = CareGridPalette.paleMint;
+  static const Color _mintCardBorder = CareGridPalette.mintBorder;
   static const Color _darkForestText = CareGridPalette.ink;
   static const Color _mutedText = CareGridPalette.secondaryText;
 

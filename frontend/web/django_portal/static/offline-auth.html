@@ -1,0 +1,245 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareGrid — Account Gateway</title>
+  <link href="vendor/bootstrap.min.css"  rel="stylesheet">
+  <link href="vendor/bootstrap-icons.min.css"  rel="stylesheet">
+  <style>
+    :root {
+      --cg-primary: #087C69;
+      --cg-primary-dark: #075A50;
+      --cg-primary-light: #E5F5EE;
+      --cg-mint-border: #B2DFCE;
+      --cg-bg: #F4F8F6;
+      --cg-surface: #FFFFFF;
+      --cg-amber: #E3A33B;
+      --cg-amber-bg: #FFF4E2;
+      --cg-amber-border: #F3D196;
+      --cg-danger: #BC4751;
+      --cg-danger-bg: #FFECEE;
+      --cg-danger-border: #E5A1A7;
+      --cg-text-main: #173D37;
+      --cg-text-muted: #58746D;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--cg-bg);
+      color: var(--cg-text-main);
+    }
+    .cg-navbar {
+      background: linear-gradient(110deg, var(--cg-primary-dark), var(--cg-primary));
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .cg-card {
+      background: var(--cg-surface);
+      border: 1px solid #DAE8E1;
+      border-radius: 18px;
+      box-shadow: 0 10px 28px rgba(7, 90, 80, 0.06);
+    }
+    .btn-cg-primary {
+      background: linear-gradient(135deg, var(--cg-primary), var(--cg-primary-dark));
+      border: none;
+      color: #fff;
+      font-weight: 700;
+      border-radius: 12px;
+      padding: 0.68rem 1.3rem;
+      transition: all 0.16s ease;
+    }
+    .btn-cg-primary:hover {
+      color: #fff;
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px rgba(8, 124, 105, 0.24);
+    }
+    .btn-cg-outline {
+      background-color: var(--cg-primary-light);
+      border: 1px solid var(--cg-mint-border);
+      color: var(--cg-primary-dark);
+      font-weight: 700;
+      border-radius: 12px;
+    }
+    .btn-cg-outline:hover {
+      background-color: #d4ede2;
+      color: var(--cg-primary-dark);
+    }
+    .form-control-cg, .form-select-cg {
+      border: 1.5px solid #D3E4DC;
+      border-radius: 12px;
+      padding: 0.68rem 0.95rem;
+      font-size: 0.94rem;
+      color: var(--cg-text-main);
+      background-color: #FFFFFF;
+    }
+    .form-control-cg:focus, .form-select-cg:focus {
+      border-color: var(--cg-primary);
+      box-shadow: 0 0 0 0.22rem rgba(8, 124, 105, 0.14);
+    }
+    .cg-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--cg-text-muted);
+      margin-bottom: 0.38rem;
+    }
+    .cg-mint-box {
+      background-color: var(--cg-primary-light);
+      border: 1px solid var(--cg-mint-border);
+      border-radius: 14px;
+    }
+    .cg-amber-box {
+      background-color: var(--cg-amber-bg);
+      border: 1px solid var(--cg-amber-border);
+      border-radius: 14px;
+      color: #6E4706;
+    }
+    .badge-story {
+      background-color: var(--cg-amber);
+      color: #173D37;
+      font-weight: 800;
+      font-size: 0.72rem;
+      padding: 0.35rem 0.7rem;
+      border-radius: 8px;
+    }
+    .badge-active { background-color: #D1E7DD; color: #0F5132; font-weight: 700; }
+    .badge-authorized { background-color: #FEF3C7; color: #92400E; font-weight: 700; }
+    .badge-suspended { background-color: var(--cg-danger-bg); color: var(--cg-danger); font-weight: 700; }
+
+    /* Shared glass treatment for every authenticated Django workspace. */
+    :root {
+      --cg-bg:#F1F8F5; --cg-text-muted:#49665F;
+      --cg-glass:rgba(255,255,255,.90); --cg-glass-border:#D5E8E1;
+    }
+    body {
+      min-height:100vh;
+      background:radial-gradient(ellipse at 8% 4%,#DFF2EA 0%,transparent 46%),
+        radial-gradient(ellipse at 95% 95%,#FFF4E2 0%,transparent 40%),var(--cg-bg);
+      background-attachment:fixed;
+    }
+    .cg-card {
+      background:var(--cg-glass);border:1px solid var(--cg-glass-border);
+      border-radius:22px;box-shadow:0 12px 32px rgba(7,90,80,.09);
+    }
+    .cg-navbar {box-shadow:0 8px 24px rgba(7,90,80,.13)}
+    .cg-navbar .btn-outline-light {background:rgba(255,255,255,.09)}
+    .btn-cg-primary,.btn-cg-outline {border-radius:14px;min-height:42px}
+    .btn-cg-primary {box-shadow:0 5px 14px rgba(7,90,80,.15)}
+    .form-control-cg,.form-select-cg {background:rgba(255,255,255,.94);border-color:var(--cg-glass-border);border-radius:14px}
+    .table {--bs-table-bg:transparent;--bs-table-color:var(--cg-text-main)}
+    .cg-login-shell {background:transparent}
+    .cg-login-card {border:1px solid rgba(255,255,255,.92)!important;box-shadow:0 24px 70px rgba(7,90,80,.14);border-radius:28px}
+    .cg-login-form {background:rgba(255,255,255,.91)}
+    .cg-login-hero {background:linear-gradient(145deg,#075A50,#087C69 70%,#0D8975)}
+    .cg-login-hero .bg-opacity-10 {border:1px solid rgba(255,255,255,.18)}
+    @supports (backdrop-filter:blur(12px)) {
+      .cg-card,.cg-login-form {backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    }
+    :focus-visible {outline:3px solid #E3A33B;outline-offset:2px}
+    @media(max-width:575px) {
+      .cg-navbar .container-fluid {gap:10px}
+      .cg-navbar .ms-auto {flex-wrap:wrap;justify-content:flex-end;gap:6px!important}
+      .cg-navbar .badge {white-space:normal;text-align:right}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+  </style>
+  <link rel="stylesheet" href="css/workspace.css?v=3">
+  
+<link rel="stylesheet" href="css/motion.css">
+  <script defer src="js/motion.js"></script>
+<meta http-equiv="Content-Security-Policy" content="form-action 'none'; connect-src 'none'"></head>
+<body data-caregrid-role="" data-cg-email="">
+
+  
+
+
+  
+  
+<div class="min-vh-100 d-flex align-items-center py-4 cg-login-shell">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-lg-10 col-xl-9">
+        <div class="cg-card cg-login-card overflow-hidden">
+          <div class="row g-0">
+            
+<div class="cg-login-hero text-white">
+  <a href="../../../../AI-DEMO.html" class="cg-country">CareGrid · Pakistan</a>
+  <div class="cg-orbit">
+    <span></span><span></span><span></span>
+    <img src="img/caregrid_logo.png" alt="CareGrid Logo">
+    <i class="bi bi-heart-pulse" aria-hidden="true"></i>
+    <i class="bi bi-cup-hot" aria-hidden="true"></i>
+    <i class="bi bi-capsule" aria-hidden="true"></i>
+    <i class="bi bi-shield-check" aria-hidden="true"></i>
+  </div>
+  <strong>Compassion,<br><em>connected.</em></strong>
+  <p>One place to coordinate meals, healthcare and support for your community.</p>
+  <small>Local demo · Use fictional details only.</small>
+</div>
+
+<div class="col-md-7 p-4 p-lg-5 cg-login-form"><h3 class="fw-bold mb-1">Welcome to CareGrid</h3><p class="text-muted small mb-4">Offline preview · Use fictional details only.</p>
+<div id="gatewayFeedback" aria-live="polite">
+
+</div>
+
+<div class="d-flex gap-2 mb-4"><button class="btn btn-cg-primary flex-fill" type="button" id="loginTab">Sign In</button><button class="btn btn-cg-outline flex-fill" type="button" id="signupTab">Sign Up</button></div>
+<form method="post" id="loginForm" ><input type="hidden" name="action" value="login">
+<label class="cg-label" for="username">Email or administrator username</label><input class="form-control form-control-cg mb-3" id="username" placeholder="Email or username" name="username" autocomplete="username" required>
+<label class="cg-label" for="password">Password</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="password" placeholder="Enter your password" name="password" type="password" autocomplete="current-password" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="password" aria-controls="password" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
+<button class="btn btn-cg-primary w-100">Sign In</button></form>
+<form method="post" action="#" enctype="multipart/form-data" id="signupForm" hidden><input type="hidden" name="action" value="signup">
+<p class="small text-muted"><span id="signupPolicy">Your application requires administrator approval.</span> Use fictional documents for local testing.</p>
+<label class="cg-label" for="role">Account type</label><select class="form-select form-select-cg mb-3" id="role" name="role"><option value="beneficiary" >Beneficiary</option><option value="restaurant" >Restaurant</option><option value="sponsor" >Sponsor</option><option value="ngo" >Ngo</option><option value="pharmacy" >Pharmacy</option><option value="lab" >Lab</option></select>
+
+<div id="ngoRow"><label class="cg-label" for="ngo_reference">Select registered NGO</label><select class="form-select form-select-cg mb-3" name="ngo_reference" id="ngo_reference"><option value="">Choose NGO</option><option value="sample" data-plan="annual">Sample NGO</option></select></div>
+<label class="cg-label" for="full_name">Full name or organization name</label><input class="form-control form-control-cg mb-3" id="full_name" name="full_name" value="" required maxlength="200">
+<label class="cg-label" for="email">Email</label><input class="form-control form-control-cg mb-3" id="email" name="email" value="" type="email" required maxlength="150">
+<label class="cg-label" for="phone">Phone</label><input class="form-control form-control-cg mb-3" id="phone" name="phone" value="" required maxlength="32">
+<label class="cg-label" for="address">Address</label><input class="form-control form-control-cg mb-3" id="address" name="address" value="" required maxlength="500">
+<div id="cnicRow"><label class="cg-label" for="cnic">CNIC number</label><input class="form-control form-control-cg mb-3" id="cnic" name="cnic" value="" placeholder="12345-1234567-1" inputmode="numeric" maxlength="15" data-cnic></div>
+<label class="cg-label" for="newPassword">Password (minimum 10 characters)</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="newPassword" name="password" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="newPassword" aria-controls="newPassword" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
+<label class="cg-label" for="confirmPassword">Confirm password</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="confirmPassword" name="confirm_password" type="password" autocomplete="new-password" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="confirmPassword" aria-controls="confirmPassword" aria-label="Show confirmation password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
+<h3 class="h6 mt-4">Supporting documents (PDF, JPG or PNG; 5 MB each)</h3>
+<div class="mb-3 doc-row" data-kind="identity"><label class="cg-label" for="doc_identity">CNIC (front and back in one file)</label><input class="form-control form-control-cg" type="file" id="doc_identity" name="identity" accept="application/pdf,image/jpeg,image/png"></div><div class="mb-3 doc-row" data-kind="utility_bills"><label class="cg-label" for="doc_utility_bills">Last 3 months utility bills (one file)</label><input class="form-control form-control-cg" type="file" id="doc_utility_bills" name="utility_bills" accept="application/pdf,image/jpeg,image/png"></div><div class="mb-3 doc-row" data-kind="photo"><label class="cg-label" for="doc_photo">Applicant photograph (JPEG/PNG)</label><input class="form-control form-control-cg" type="file" id="doc_photo" name="photo" accept="image/jpeg,image/png"></div><div class="mb-3 doc-row" data-kind="income_proof"><label class="cg-label" for="doc_income_proof">Income proof (optional)</label><input class="form-control form-control-cg" type="file" id="doc_income_proof" name="income_proof" accept="application/pdf,image/jpeg,image/png"></div><div class="mb-3 doc-row" data-kind="registration"><label class="cg-label" for="doc_registration">Organization registration certificate</label><input class="form-control form-control-cg" type="file" id="doc_registration" name="registration" accept="application/pdf,image/jpeg,image/png"></div><div class="mb-3 doc-row" data-kind="license"><label class="cg-label" for="doc_license">Professional or facility license</label><input class="form-control form-control-cg" type="file" id="doc_license" name="license" accept="application/pdf,image/jpeg,image/png"></div>
+<button class="btn btn-cg-primary w-100" type="submit" id="signupSubmit">Submit for Review</button>
+<p class="small text-muted mt-3">NGO and Membership Administrators cannot self-register. Contact the system owner for staff access.</p>
+</form>
+<script id="cgRequired" type="application/json">{"beneficiary": ["identity", "utility_bills", "photo"], "restaurant": ["identity", "registration"], "sponsor": ["identity"], "ngo": ["identity", "registration"], "pharmacy": ["identity", "license"], "lab": ["identity", "license"]}</script><script id="cgOptional" type="application/json">{"beneficiary": ["income_proof"]}</script>
+<script>
+const l=document.getElementById('loginForm'),s=document.getElementById('signupForm');
+function visibility(button,show){const input=document.getElementById(button.dataset.passwordTarget);input.type=show?'text':'password';button.setAttribute('aria-pressed',String(show));button.setAttribute('aria-label',(show?'Hide ':'Show ')+(input.id==='confirmPassword'?'confirmation password':'password'));button.querySelector('i').className=show?'bi bi-eye-slash':'bi bi-eye';button.querySelector('span').textContent=show?'Hide':'Show';}
+document.querySelectorAll('.cg-password-toggle').forEach(button=>button.addEventListener('click',()=>visibility(button,button.getAttribute('aria-pressed')!=='true')));
+const loginTab=document.getElementById('loginTab'),signupTab=document.getElementById('signupTab'),feedback=document.getElementById('gatewayFeedback');
+function tab(signup){l.hidden=signup;s.hidden=!signup;for(const [button,active] of [[loginTab,!signup],[signupTab,signup]]){button.classList.toggle('btn-cg-primary',active);button.classList.toggle('btn-cg-outline',!active);button.setAttribute('aria-pressed',String(active));}}
+loginTab.onclick=()=>tab(false);signupTab.onclick=()=>tab(true);tab(!s.hidden);
+const required=JSON.parse(document.getElementById('cgRequired').textContent),optional=JSON.parse(document.getElementById('cgOptional').textContent);
+const roleLabels={ngo:{identity:'NGO representative CNIC (front and back)',registration:'NGO registration certificate'},restaurant:{identity:'Restaurant owner / representative CNIC',registration:'Restaurant business registration certificate'},lab:{identity:'Laboratory representative CNIC',license:'Diagnostic laboratory license'},pharmacy:{identity:'Pharmacy representative CNIC',license:'Pharmacy / drug sale license'},sponsor:{identity:'Sponsor CNIC (front and back)'}};
+document.querySelectorAll('.doc-row').forEach(row=>row.dataset.label=row.querySelector('label').textContent);
+document.querySelectorAll('[data-cnic]').forEach(input=>input.addEventListener('input',()=>{const d=input.value.replace(/[^0-9]/g,'').slice(0,13);input.value=d.slice(0,5)+(d.length>5?'-'+d.slice(5,12):'')+(d.length>12?'-'+d.slice(12):'');}));
+function update(){const role=document.getElementById('role').value,req=required[role]||[],opt=optional[role]||[];
+  document.getElementById('signupSubmit').textContent = role === 'sponsor' ? 'Register sponsor' : 'Submit for Review';
+  document.getElementById('signupPolicy').textContent = role === 'sponsor'
+    ? 'Register with your selected NGO and sign in with email verification.'
+    : 'Your application requires administrator approval.';
+  document.querySelectorAll('.doc-row').forEach(row=>{const k=row.dataset.kind,input=row.querySelector('input'),show=req.includes(k)||opt.includes(k);row.hidden=!show;input.disabled=!show;input.required=req.includes(k);row.querySelector('label').textContent=(roleLabels[role]||{})[k]||row.dataset.label;if(!show)input.value='';});const ngo=document.getElementById('ngo_reference');document.getElementById('ngoRow').hidden=role==='ngo';ngo.disabled=role==='ngo';ngo.required=role!=='ngo';for(const option of ngo.options){if(!option.value)continue;option.disabled=role==='beneficiary'?(option.dataset.plan==='trial'&&Number(option.dataset.slots)<=0):false;option.hidden=option.disabled;}if(ngo.selectedOptions[0]?.disabled)ngo.value='';document.getElementById('cnicRow').hidden=role!=='beneficiary';document.getElementById('cnic').required=role==='beneficiary';document.getElementById('cnic').disabled=role!=='beneficiary';}
+document.getElementById('role').onchange=update;update();
+function showFeedback(messages,success=false){const el=document.createElement('div');el.className=success?'alert alert-success':'alert alert-danger';el.setAttribute('role',success?'status':'alert');for(const message of messages){const p=document.createElement('p');p.className='mb-1';p.textContent=message;el.appendChild(p);}feedback.replaceChildren(el);feedback.scrollIntoView({block:'nearest'});}
+const params=new URLSearchParams(location.search);
+tab(params.has('signup'));
+if(params.get('role')==='sponsor'){document.querySelector('#role').value='sponsor';update()}
+for(const form of [s,l])form.onsubmit=event=>{
+ event.preventDefault();
+ showFeedback(['Offline preview only. Nothing was sent or saved. Run Start-Web.cmd to use the connected forms.']);
+};
+</script>
+
+</div></div></div></div></div></div></div>
+
+  
+  <script src="vendor/bootstrap.bundle.min.js" ></script>
+  
+  
+</body>
+</html>
+

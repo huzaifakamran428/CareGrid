@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -115,7 +116,8 @@ class _ListSurplusFoodScreenState extends State<ListSurplusFoodScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: const [
-                    CareGridBrandStrip(compact: true),
+                    Row(children:[BackButton(color:Colors.white),CareGridBrandStrip(compact:true)]),
+                    DeliveryRoute(inverse:true),
                     SizedBox(height: 10),
                     Text(
                       'List Surplus Food',
@@ -520,7 +522,7 @@ class _ListSurplusFoodScreenState extends State<ListSurplusFoodScreen> {
                             ),
                             Switch(
                               value: _notifyEligibleNgos,
-                              activeThumbColor: Colors.white,
+                              activeColor: Colors.white,
                               activeTrackColor: CareGridPalette.primary,
                               onChanged: (value) {
                                 setState(() {

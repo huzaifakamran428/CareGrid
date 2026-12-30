@@ -66,3 +66,15 @@ body {
 .btn-primary:hover,.btn-primary-sm:hover,.cg-filled:hover {background:#075A50}
 input:not([type=checkbox]):not([type=radio]),select,textarea {border-color:#D5E8E1}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Standalone portal previews use shared assets outside the Django static tree. */
+@keyframes careArrival{from{opacity:.15;transform:translateY(10px)}}
+@keyframes careCurrent{to{transform:translate3d(7%,12%,0) rotate(5deg)}}
+@media(prefers-reduced-motion:no-preference){
+ body{isolation:isolate}
+ body::before{content:'';pointer-events:none;position:fixed;inset:-12%;z-index:-1;background:repeating-radial-gradient(ellipse 86% 60% at 10% -26%,transparent 0 10px,#0b896f1c 11px,transparent 12px) top left/100% 40% no-repeat,repeating-radial-gradient(ellipse 92% 68% at 80% 142%,transparent 0 13px,#c8831521 14px,transparent 15px) bottom right/100% 40% no-repeat;animation:careCurrent 11s ease-in-out infinite alternate}
+ :where(.card,.table-card,.content-sheet,.chat-sheet,main>section,.panel,.stat-card,.topbar,main>h1,tbody tr:nth-child(-n+6)){animation:careArrival .48s ease-out backwards}
+ :where(.card,.panel,.stat-card):nth-child(even){animation-delay:90ms}
+ :where(button,.btn,a,input,select){transition:translate .2s,scale .2s,box-shadow .2s}
+ button:enabled:hover,.btn:hover{translate:0 -2px}
+ button:enabled:active,.btn:active{scale:.97}
+}

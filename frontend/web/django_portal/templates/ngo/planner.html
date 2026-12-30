@@ -1,5 +1,5 @@
 {% load tz %}
-<div class="cg-card p-4 mb-3">
+<div class="cg-card p-4 mb-3" data-delivery>
   <h2 class="h5 fw-bold">Distribution preview for {{ local_day|date:"d M Y" }}</h2>
   <p>We match verified requests to collected lots measured in portions. Pickups must be possible before the deadline. The plan assigns as many portions as possible, reaches more people when totals tie, then uses earlier deadlines first.</p>
   <a class="btn btn-cg-outline btn-sm" href="?section=eligibility">Review requests</a>
@@ -19,7 +19,7 @@
     <table class="table align-middle">
       <thead><tr><th>Beneficiary</th><th>Collected lot</th><th>Deadline (Pakistan time)</th><th class="text-end">Portions</th></tr></thead>
       <tbody>{% for lot, person, qty in proposal.rows %}
-      <tr><td>{{ person.full_name }} #{{ person.pk }}</td><td>{{ lot.title }} #{{ lot.pk }}</td><td>{{ lot.expires_at|timezone:"Asia/Karachi"|date:"d M, H:i" }}</td><td class="text-end">{{ qty }}</td></tr>
+      <tr><td>{{ person.full_name }}</td><td>{{ lot.title }}</td><td>{{ lot.expires_at|timezone:"Asia/Karachi"|date:"d M, H:i" }}</td><td class="text-end">{{ qty }}</td></tr>
       {% endfor %}</tbody>
     </table>
   </div>
@@ -32,7 +32,7 @@
 </div>
 {% if proposal.unmet %}
 <div class="cg-card p-4"><h2 class="h5 fw-bold">Remaining needs</h2>
-  {% for person, left, reason in proposal.unmet %}<p>{{ person.full_name }} #{{ person.pk }} needs {{ left }} more. {{ reason }}.</p>{% endfor %}
+  {% for person, left, reason in proposal.unmet %}<p>{{ person.full_name }} needs {{ left }} more. {{ reason }}.</p>{% endfor %}
 </div>
 {% endif %}
 {% endif %}

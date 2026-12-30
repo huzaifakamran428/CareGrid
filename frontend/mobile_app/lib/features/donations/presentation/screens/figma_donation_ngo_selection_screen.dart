@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -594,7 +594,7 @@ class _DonateNgoSelectionScreenState extends State<DonateNgoSelectionScreen> {
                         ? CareGridPalette.primary
                         : highlightAmber
                         ? CareGridPalette.goldTint
-                        : CareGridPalette.line.withValues(alpha: 0.75),
+                        : CareGridPalette.line.withOpacity(0.75),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: highlightGreen
