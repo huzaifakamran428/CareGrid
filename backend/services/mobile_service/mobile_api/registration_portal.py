@@ -1,11 +1,12 @@
 import secrets
 from datetime import timedelta
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.hashers import make_password, check_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
+from .email_delivery import send_verification_code
 from django.db import transaction
 from django.db.models import Prefetch
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
@@ -140,12 +141,16 @@ def gateway(request):
         EmailChallenge.objects.filter(user=user,consumed=False).update(consumed=True)
         challenge=EmailChallenge.objects.create(user=user,code_hash=make_password(code),expires_at=now+timedelta(minutes=5))
     try:
-        send_mail("CareGrid sign-in code",f"Your CareGrid sign-in code is {code}. It expires in 5 minutes. Do not share it.",None,[user.email],fail_silently=False)
+        send_verification_code(user.email, code)
     except Exception:
         EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
         messages.error(request,"Email delivery unavailable. Try again later.")
         return render(request,"registration/gateway.html",ctx,status=503)
     request.session["cg_registration_challenge"]=str(challenge.pk)
+    if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+        messages.success(request, "Local test mode: check the Django terminal for your verification code.")
+    else:
+        messages.success(request, "Verification code sent to your registered email. Check your inbox and spam folder.")
     ctx["verify"]=True
     return render(request,"registration/gateway.html",ctx)
 

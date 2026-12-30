@@ -2,7 +2,7 @@ import secrets
 from datetime import timedelta
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import make_password, check_password
-from django.core.mail import send_mail
+from .email_delivery import send_verification_code
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -54,8 +54,7 @@ class Login(APIView):
             challenge = EmailChallenge.objects.create(user=user, code_hash=make_password(code),
                 expires_at=now+timedelta(minutes=5))
         try:
-            send_mail("CareGrid sign-in code", f"Your CareGrid sign-in code is {code}. It expires in 5 minutes. Do not share it.",
-                      None, [user.email], fail_silently=False)
+            send_verification_code(user.email, code)
         except Exception:
             EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
             return Response({"detail": "Email delivery unavailable. Try again later."}, status=503)

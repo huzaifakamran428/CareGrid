@@ -63,6 +63,12 @@ Expected connection: `postgresql caregrid_mobile_db`. If you see SQLite or
 core DB, stop and correct the settings. Do not use `check_core_connection`
 for this mode. Do not run `flush`, core migration or reimport older fixture data.
 
+### Real verification email (optional)
+
+The console setting above is for fictional test accounts. To receive sign-in
+codes in a real inbox on web and Flutter, follow [SMTP setup](docs/SMTP_SETUP.md)
+and set `CAREGRID_CONSOLE_EMAIL=0` before restarting Django.
+
 ## 2. Test accounts (once)
 
 ```powershell
@@ -113,7 +119,8 @@ python manage.py runserver 127.0.0.1:8001
 **Actual web portal:** open http://127.0.0.1:8001/ in Chrome. Do not start the
 standalone legacy/demo web server for this testing. Sign in with a role from
 the table. Complete email OTP using the code printed in Terminal 1; the
-local admin superuser uses its established password sign-in. Open the
+local admin superuser uses its established password sign-in. If SMTP is
+configured, check the registered test mailbox instead of the terminal. Open the
 Live service workspace for pharmacy and laboratory tasks. NGO members stay
 on the NGO dashboard. Open **Service providers** → **Add service provider**,
 choose Restaurant, Pharmacy or Laboratory, then submit the requested fictional

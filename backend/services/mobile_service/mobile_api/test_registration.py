@@ -1,4 +1,5 @@
 from unittest import skipUnless
+from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -7,7 +8,7 @@ from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge
 
 @skipUnless(settings.CAREGRID_INTEGRATED_ADMIN,"Local registration integration")
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -112,10 +113,22 @@ class RegistrationTests(APITestCase):
         app=self.apply("ngo")
         response=self.client.post(reverse("web_login"),{"username":app.user.email,"password":"A-unique-local-passphrase-49!","action":"login"})
         self.assertContains(response,"Verify your email")
+        self.assertContains(response,"Verification code sent to your registered email")
+        self.assertEqual(mail.outbox[-1].to, [app.user.email])
         code=re.search(r"\b\d{6}\b",mail.outbox[-1].body).group()
         self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":code}),reverse("registration_account"))
         self.assertContains(self.client.get(reverse("registration_account")),"Pending")
         self.assertEqual(self.client.get(reverse("registration_reviews")).status_code,403)
+
+    @patch("mobile_api.email_delivery.EmailMultiAlternatives.send", side_effect=OSError("SMTP unavailable"))
+    def test_email_delivery_failure_invalidates_web_code(self, send):
+        app = self.apply("ngo")
+        response = self.client.post(reverse("web_login"), {
+            "username": app.user.email, "password": "A-unique-local-passphrase-49!", "action": "login"
+        })
+        self.assertContains(response, "Email delivery unavailable", status_code=503)
+        self.assertTrue(EmailChallenge.objects.get(user=app.user).consumed)
+        self.assertNotIn("cg_registration_challenge", self.client.session)
 
     def test_ngo_review_is_membership_only_and_starts_trial(self):
         from django.contrib.auth.models import Group
