@@ -1,0 +1,31 @@
+{% if studio_role == 'ngo-admin' and request.GET.agent == 'fundraising' %}
+{% include 'ngo/agent.html' %}
+{% elif studio_role == 'ngo' %}
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CareGrid | Workspace</title><meta http-equiv="refresh" content="0;url=/account/"></head><body><a href="/account/">Return to your workspace</a></body></html>
+{% else %}
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareGrid • {% if studio_role == 'pharmacy' %}Prescription OCR{% else %}AI Agents{% endif %}</title>
+<link rel="icon" href="{% static 'img/caregrid_logo.png' %}" >
+<link rel="stylesheet" href="{% static 'css/motion.css' %}" >
+<link rel="stylesheet" href="{% static 'css/studio.css' %}" >
+<script defer src="{% static 'js/studio.js' %}" ></script>
+<script defer src="{% static 'js/motion.js' %}"></script></head>
+<body data-studio="{{ studio_role }}"><div hidden>{% csrf_token %}</div>
+<header><div class="wrap"><a class="button" href="/account/">← Back</a><img src="{% static 'img/caregrid_logo.png' %}"  width="44" height="44" alt=""><strong>Care<span>Grid</span></strong><b>{% if studio_role == 'pharmacy' %}Prescription OCR{% else %}AI Agents{% endif %}</b><form method="post" action="/logout/" style="margin-left:auto">{% csrf_token %}<button type="submit">Sign out</button></form></div></header>
+<main class="wrap">
+<section id="banner">
+<div class="orbit"><i></i><i></i><i></i><em>✦</em></div>
+<small>{{ tenant }} &nbsp; / &nbsp; INTERACTIVE PREVIEW</small>
+<h1></h1><p id="lead"></p>
+</section>
+<nav aria-label="AI tools"></nav>
+<div class="note">Fictional records only. Changes stay on this screen.</div>
+<div id="stage"></div>
+<div id="status" role="status"></div>
+</main>
+</body></html>
+{% endif %}
