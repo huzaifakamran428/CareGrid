@@ -23,6 +23,9 @@ class MobileTests(APITestCase):
             r = self.client.post(self.root+"auth/login/", {"email":"TEST@example.com","password":"long-test-pass-42!"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("123456", mail.outbox[-1].body)
+        self.assertEqual(mail.outbox[-1].to, [self.user.email])
+        self.assertIn("123456", mail.outbox[-1].alternatives[0].content)
+        self.assertNotIn("123456", str(r.data))
         return r.data["challenge_id"]
 
     def sign_in(self):
@@ -36,6 +39,15 @@ class MobileTests(APITestCase):
     def test_unauthenticated_and_wrong_password(self):
         self.assertEqual(self.client.get(self.root+"beneficiary/me/").status_code,401)
         self.assertEqual(self.client.post(self.root+"auth/login/",{"email":"test@example.com","password":"wrong"}).status_code,401)
+
+    @patch("mobile_api.email_delivery.EmailMultiAlternatives.send", return_value=0)
+    def test_email_delivery_failure_invalidates_mobile_code(self, send):
+        response = self.client.post(self.root+"auth/login/", {
+            "email": self.user.email, "password": "long-test-pass-42!"
+        })
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(EmailChallenge.objects.get(user=self.user).consumed)
+        self.assertNotIn("challenge_id", response.data)
 
     def test_otp_one_use_and_live_card(self):
         challenge = self.sign_in()
