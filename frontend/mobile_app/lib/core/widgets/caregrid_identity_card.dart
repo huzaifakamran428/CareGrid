@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../app/theme/brand_tokens.dart';
 
 /// Screenshot-matched beneficiary Digital ID presentation.
@@ -57,7 +57,7 @@ class CareGridIdentityCard extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(7),
                   child: Image.asset(
-                    'assets/images/caregrid_logo.jpg',
+                    'assets/images/caregrid_logo.png',
                     fit: BoxFit.cover,
                   ),
                 ),
