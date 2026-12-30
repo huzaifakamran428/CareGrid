@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../state/complaint_demo_store.dart';
 import '../widgets/complaint_components.dart';
@@ -10,7 +11,7 @@ class ComplaintDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const CareGridPageTitle('Complaint details')),
+    appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('Complaint details')),
     body: SafeArea(child: AnimatedBuilder(
       animation: complaintDemoStore,
       builder: (context, _) {
