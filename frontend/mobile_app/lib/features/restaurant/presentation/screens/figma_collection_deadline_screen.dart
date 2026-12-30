@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -113,7 +114,8 @@ class _CollectionDeadlineScreenState extends State<CollectionDeadlineScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: const [
-                  CareGridBrandStrip(compact: true),
+                  Row(children:[BackButton(color:Colors.white),CareGridBrandStrip(compact:true)]),
+                    DeliveryRoute(inverse:true),
                   SizedBox(height: 10),
                   Text(
                     'Collection Deadline',
