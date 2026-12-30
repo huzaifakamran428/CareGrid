@@ -135,7 +135,7 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
     def test_confirm_request_and_allocate(self):
         from playwright.sync_api import sync_playwright
         from .models import Beneficiary
-        from .test_aid import evidence
+        from .test_aid import collected_lot_fixture, evidence
         from services.food_service.apps.live_workflows.models import FoodAllocation, FoodListing
 
         users = get_user_model().objects
@@ -152,9 +152,10 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             full_name="Demo applicant", account_status="active", digital_id="DEMO-1",
             card_status="active", issued_at=day, expires_at=day+timedelta(days=30))
         evidence(person)
-        FoodListing.objects.create(ngo=ngo, restaurant=users.create_user("kitchen"),
+        listing = FoodListing.objects.create(ngo=ngo, restaurant=users.create_user("kitchen"),
             title="Meal packs", quantity=5, unit="portions", status="collected",
             expires_at=timezone.now()+timedelta(days=1))
+        lot = collected_lot_fixture(listing, manager)
         self.client.force_login(manager)
         cookie = settings.SESSION_COOKIE_NAME
         with sync_playwright() as pw:
@@ -184,4 +185,5 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             page.get_by_role("button", name="Confirm 3 portions").click()
             page.get_by_text("Assigned 3 portions.", exact=False).wait_for()
             browser.close()
-        self.assertEqual(FoodAllocation.objects.get().quantity, 3)
+        allocation = FoodAllocation.objects.get()
+        self.assertEqual((allocation.collection_lot_id, allocation.quantity), (lot.pk, 3))
