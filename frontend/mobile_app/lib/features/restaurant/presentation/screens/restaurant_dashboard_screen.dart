@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
+import 'package:flutter/material.dart';
 import 'figma_list_surplus_food_screen.dart' as list;
 import 'figma_manage_food_listings_screen.dart' as manage;
 import 'figma_surplus_food_quantity_screen.dart' as quantity;
@@ -16,7 +18,7 @@ class RestaurantDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: CareGridPalette.canvas,
-      appBar: AppBar(
+      appBar: AppBar(flexibleSpace: const HeaderSurface(), 
         title: const CareGridPageTitle('Surplus Food Dispatch'),
         actions: [
           IconButton(
@@ -29,6 +31,7 @@ class RestaurantDashboardScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
+          const DeliveryRoute(),
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(

@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../../app/theme/caregrid_theme.dart';
@@ -355,7 +356,8 @@ class _ManageFoodListingsScreenState extends State<ManageFoodListingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: const [
-                    CareGridBrandStrip(compact: true),
+                    Row(children:[BackButton(color:Colors.white),CareGridBrandStrip(compact:true)]),
+                    DeliveryRoute(inverse:true),
                     SizedBox(height: 10),
                     Text(
                       'Manage Food Listings',
@@ -585,7 +587,7 @@ class _ManageFoodListingsScreenState extends State<ManageFoodListingsScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: CareGridPalette.goldTint.withValues(alpha: 0.65),
+                          color: CareGridPalette.goldTint.withOpacity(0.65),
                           border: Border.all(
                             color: CareGridPalette.gold,
                             width: 1.1,

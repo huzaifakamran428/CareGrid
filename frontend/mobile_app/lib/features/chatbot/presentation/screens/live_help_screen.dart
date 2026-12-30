@@ -1,5 +1,7 @@
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 /// Private conversation history from the CareGrid platform help service.
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../app/theme/brand_tokens.dart';
 
@@ -74,7 +76,7 @@ class _LiveHelpScreenState extends State<LiveHelpScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('CareGrid AI Chat'), actions: [
+      appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('CareGrid AI Chat'), actions: [
         IconButton(
             onPressed: _busy ? null : () => _sync(),
             icon: const Icon(Icons.refresh))

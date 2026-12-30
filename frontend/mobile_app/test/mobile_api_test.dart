@@ -56,7 +56,7 @@ void main() {
 
   test('unauthorized roles are rejected', () async {
     final api = MobileApi(baseUrl: 'https://example.test/api/mobile/v1', client: MockClient((_) async =>
-      http.Response('{"role":"ngo","token":"token"}',200)));
+      http.Response('{"role":"unsupported-role","token":"token"}',200)));
     await expectLater(api.verify('challenge','123456',remember:false),throwsA(isA<MobileApiException>()));
     expect(api.signedIn,false);
     api.close();

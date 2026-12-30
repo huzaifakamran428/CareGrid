@@ -1,4 +1,7 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
+import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
 
@@ -40,7 +43,7 @@ class _LiveServicesScreenState extends State<LiveServicesScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('CareGrid services'), actions: [
+        appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('CareGrid services'), actions: [
           IconButton(
               onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))
         ]),
@@ -153,11 +156,12 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title), actions: [
+        appBar: AppBar(flexibleSpace: const HeaderSurface(), title: CareGridPageTitle(widget.title), actions: [
           IconButton(
               onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))
         ]),
         body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (widget.module=='food') const DeliveryRoute(),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null)
             Text(_error!,
@@ -326,7 +330,7 @@ class _ActionScreenState extends State<_ActionScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: Text('${widget.spec['label']}')),
+      appBar: AppBar(flexibleSpace: const HeaderSurface(), title: CareGridPageTitle('${widget.spec['label']}')),
       body: Form(
           key: _key,
           child: ListView(padding: const EdgeInsets.all(18), children: [

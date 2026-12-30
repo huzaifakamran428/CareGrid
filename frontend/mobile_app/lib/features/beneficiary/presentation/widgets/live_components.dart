@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../app/theme/brand_tokens.dart';
 
@@ -18,7 +19,7 @@ class Panel extends StatelessWidget {
   final List<Widget> children;
   final double padding;
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context) => CareEntry(child: Card(
       elevation: 0,
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -28,7 +29,7 @@ class Panel extends StatelessWidget {
           padding: EdgeInsets.all(padding),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children)));
+              children: children))));
 }
 
 class Tag extends StatelessWidget {
@@ -80,7 +81,7 @@ class ActionTile extends StatelessWidget {
   final String title, subtitle;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => CarePress(child: Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
@@ -113,5 +114,5 @@ class ActionTile extends StatelessWidget {
                     Text(subtitle,
                         style: const TextStyle(
                             fontSize: 12, color: CareGridPalette.secondaryText))
-                  ]))));
+                  ])))));
 }

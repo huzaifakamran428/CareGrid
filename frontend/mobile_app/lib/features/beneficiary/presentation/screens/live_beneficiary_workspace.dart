@@ -1,8 +1,12 @@
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/features/sponsor/presentation/screens/fundraising_donor_screen.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
+import 'package:caregrid_mobile/features/ai_studio/presentation/screens/ai_studio.dart';
 import 'dart:async';
-import '../../../sponsor/presentation/screens/fundraising_donor_screen.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'live_dashboard.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../core/widgets/caregrid_identity_card.dart';
@@ -71,8 +75,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
     final generation = _generation;
     try {
       final account = await _api.status();
-      if (!const ['beneficiary', 'restaurant', 'sponsor']
-              .contains(account['role']) ||
+      if (!const [
+            'beneficiary',
+            ...['restaurant', 'sponsor', 'ngo', 'ngo-admin', 'pharmacy', 'lab']
+          ].contains(account['role']) ||
           account['account_status'] != 'active') {
         throw const MobileApiException('Account access restricted.', 403);
       }
@@ -286,42 +292,98 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
       );
 
   Widget _partnerDashboard() => Scaffold(
-        appBar: AppBar(title: const Text('CareGrid'), actions: [
-          IconButton(
-              onPressed: _busy ? null : _refresh,
-              tooltip: 'Refresh',
-              icon: const Icon(Icons.refresh)),
-          IconButton(
-              onPressed: _busy ? null : _logout,
-              tooltip: 'Sign out',
-              icon: const Icon(Icons.logout)),
-        ]),
-        body: RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(18),
-              children: [
-                Text('Welcome, ${_value(_profile, 'full_name')}',
-                    style: Theme.of(context).textTheme.headlineSmall),
-                _field('Account type', 'role'),
-                _field('Email', 'email'),
-                _field('Phone', 'phone'),
-                _field('Address', 'address'),
-                _field('Account status', 'account_status'),
-                FilledButton(
-                    onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                            builder: (_) => LiveServicesScreen(api: _api))),
-                    child: const Text('Open live services')),
-                if (_profile?['role'] == 'sponsor')
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => FundraisingDonorScreen(api: _api))),
-                    child: const Text('Donor assistant'),
-                  ),
-              ],
-            )),
+        appBar: AppBar(flexibleSpace: const HeaderSurface(), 
+            title: const CareGridBrandStrip(compact: true, inverse: false),
+            actions: [
+              IconButton(
+                  onPressed: _busy ? null : _refresh,
+                  tooltip: 'Refresh',
+                  icon: const Icon(Icons.refresh)),
+              IconButton(
+                  onPressed: _busy ? null : _logout,
+                  tooltip: 'Sign out',
+                  icon: const Icon(Icons.logout)),
+            ]),
+        body: CareBackdrop(
+            child: RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(18),
+                  children: [
+                    CareEntry(
+                        child: Container(
+                            decoration: BoxDecoration(
+                                gradient: CareGridPalette.headerGradient,
+                                borderRadius: BorderRadius.circular(24)),
+                            child: CareHalo(
+                                child: Padding(
+                                    padding: const EdgeInsets.all(22),
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Text(
+                                              _value(_profile, 'role')
+                                                  .replaceAll('-', ' ')
+                                                  .toUpperCase(),
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xffffd68a),
+                                                  letterSpacing: 1.6)),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                              "Welcome, ${_value(_profile, 'full_name')}",
+                                              style: const TextStyle(
+                                                  fontSize: 23,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white)),
+                                          const SizedBox(height: 10),
+                                          Text(
+                                              switch (_profile?['role']) {
+                                                'ngo-admin' =>
+                                                  'Review proposals, compare documents and plan assistance.',
+                                                'ngo' =>
+                                                  'View your organization’s services and account details.',
+                                                'pharmacy' =>
+                                                  'Review a sample prescription or open live pharmacy services.',
+                                                _ =>
+                                                  'Open your services or check your account details below.',
+                                              },
+                                              style: const TextStyle(
+                                                  color: Color(0xffddf5eb),
+                                                  height: 1.5)),
+                                        ]))))),
+                    if (_profile?['role'] == 'sponsor') const FundraisingLink(donor: true),
+                    if (const ['ngo-admin', 'pharmacy']
+                        .contains(_profile?['role']))
+                      CareEntry(
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 18),
+                              child: StudioLink(
+                                  api: _api,
+                                  role: _profile!['role'] as String))),
+                    if (!const ['ngo', 'ngo-admin'].contains(_profile?['role']))
+                      FilledButton(
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      LiveServicesScreen(api: _api))),
+                          child: const Text('Open live services')),
+                    const SizedBox(height: 12),
+                    CareEntry(
+                        step: 2,
+                        child: Card(
+                            child: Column(children: [
+                          _field('Account type', 'role'),
+                          _field('Email', 'email'),
+                          _field('Phone', 'phone'),
+                          _field('Address', 'address'),
+                          _field('Account status', 'account_status'),
+                        ]))),
+                    const SizedBox(height: 12),
+                  ],
+                ))),
       );
 
   Widget _dashboard() {
@@ -355,10 +417,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
   @override
   Widget build(BuildContext context) {
     if (_api.signedIn) {
-      if (const ['restaurant', 'sponsor'].contains(_profile?['role']))
-        return _partnerDashboard();
+      if (const ['restaurant', 'sponsor', 'ngo', 'ngo-admin', 'pharmacy', 'lab']
+          .contains(_profile?['role'])) return _partnerDashboard();
       return _dashboard();
     }
-    return _login();
+    return CareEntry(key: ValueKey(_challenge != null), child: _login());
   }
 }

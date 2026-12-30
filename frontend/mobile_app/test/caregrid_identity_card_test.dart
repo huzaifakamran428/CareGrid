@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_identity_card.dart';
 import 'package:caregrid_mobile/features/beneficiary/presentation/screens/beneficiary_home_screen.dart';

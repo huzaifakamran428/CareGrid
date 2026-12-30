@@ -102,3 +102,23 @@ figure img{aspect-ratio:1.12;border-radius:60px 16px}figure:before{border-radius
 }
 @media(max-width:370px){.mark{display:none}.actions a{width:100%}h1{font-size:36px}}
 @media(prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}
+#careToggle,#careChat{position:fixed;right:clamp(14px,3vw,38px);z-index:20;box-shadow:0 12px 50px #073b363b}
+#careToggle{bottom:24px;border-radius:50%;width:65px;height:65px;display:grid;place-items:center;background:linear-gradient(140deg,#08987b,#04564e);color:white;border:3px solid white}
+#careToggle:after{content:'';position:absolute;inset:-5px;border-radius:50%;border:1px solid #3bb79888}
+#careChat{bottom:102px;width:min(382px,92vw);border:1px solid white;border-radius:24px;overflow:hidden;background:#f0f8f5;max-height:calc(100dvh - 118px);overflow-y:auto}
+#careChat:not([hidden]){display:flex;flex-direction:column}
+.chat-head,#careAsk,#topics{display:flex;align-items:center;gap:9px;padding:14px 16px;flex:none}
+.chat-head{background:linear-gradient(120deg,#054d43,#087c69);color:white;line-height:1.35}
+.chat-head img{border-radius:12px}.chat-head small{color:#ceeee2}.chat-head button{margin-left:auto;font-size:28px}
+#careMessages{padding:16px;overflow:auto;height:245px;min-height:80px}
+#careMessages p{background:white;color:#214a42;width:fit-content;max-width:90%;padding:12px 15px;font-size:14px;border-radius:15px 15px 15px 3px;margin:0 0 10px;overflow-wrap:anywhere}
+#careMessages p.mine{background:#086e5e;color:white;margin-left:auto;border-radius:15px 15px 3px 15px}
+#careMessages a{display:block;margin-top:6px;color:#086452;text-decoration:underline}
+#topics{flex-wrap:wrap;gap:5px;padding:10px}#topics button{font-size:12px;font-weight:800;border-radius:24px;padding:6px 9px;background:#fff;border:1px solid #bbdfd1}
+#careAsk{background:white}#careAsk input{font:inherit;min-width:0;flex:1;border:0;padding:6px;font-size:15px;color:var(--ink)}
+#careAsk button{width:40px;height:40px;background:#087c69;border-radius:50%;color:white}
+@media(prefers-reduced-motion:no-preference){
+ #careToggle:after{animation:cgPulse 2.6s infinite}
+ #careToggle svg{animation:cgLift 3s ease-in-out infinite alternate}
+ #careChat:not([hidden]),#careMessages p{animation:cgRise .32s ease-out}
+}

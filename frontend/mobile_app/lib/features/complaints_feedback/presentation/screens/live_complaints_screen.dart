@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/network/mobile_api.dart';
 
 import '../../../../app/theme/brand_tokens.dart';
@@ -219,7 +221,7 @@ class _LiveComplaintsScreenState extends State<LiveComplaintsScreen> {
             ]));
     if (widget.onFeedback != null) return content;
     return Scaffold(
-        appBar: AppBar(title: const Text('Beneficiary support')),
+        appBar: AppBar(flexibleSpace: const HeaderSurface(), title: const CareGridPageTitle('Beneficiary support')),
         body: content);
   }
 }
