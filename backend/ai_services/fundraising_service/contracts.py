@@ -1,6 +1,7 @@
 """Shared validation contract for unapproved campaign drafts."""
 
 import re
+import json
 
 STRATEGIES = {
     "community_support",
@@ -82,7 +83,7 @@ def validate_draft(value):
     if strategy not in STRATEGIES:
         raise ValueError("Unknown campaign strategy.")
 
-    if value["provider"] not in {"mock", "ollama"}:
+    if value["provider"] not in {"mock", "ollama", "gemini"}:
         raise ValueError("Unknown generation provider.")
 
     model = value["model"]
@@ -133,3 +134,47 @@ def mock_draft():
             ),
         },
     })
+
+
+def draft_generation_schema():
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "strategy": {
+                "type": "string",
+                "enum": sorted(STRATEGIES),
+            },
+            "content": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    key: {
+                        "type": "string",
+                        "maxLength": limit,
+                    }
+                    for key, limit in CONTENT_FIELDS.items()
+                },
+                "required": list(CONTENT_FIELDS),
+            },
+        },
+        "required": ["strategy", "content"],
+    }
+    return schema
+
+
+def draft_generation_prompt(schema):
+    prompt = (
+        "Create an unapproved, bilingual English and Urdu fundraising "
+        "campaign draft supporting a monthly welfare subsidy initiative. "
+        "Return a headline, short video narration script, and social "
+        "media caption in each language. Choose a respectful strategy. "
+        "Use natural Urdu script. Do not invent beneficiaries, incidents, "
+        "medical claims, outcomes, statistics, promises, payment details, "
+        "numbers, personal information, organization names, URLs, "
+        "or fundraising amounts. Do not claim the campaign is approved. "
+        "Verified financial facts will be included by the finance service. "
+        "Return only JSON conforming to this schema: "
+        + json.dumps(schema)
+    )
+    return prompt

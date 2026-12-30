@@ -150,6 +150,30 @@
     button(a3,'Generate new media version',async()=>update('asset',await api('campaigns/'+id(campaign)+'/assets/',{},true),a3));
     const asset=select(a3,'Asset version',items('assets',r=>'#'+r.id+' · Campaign '+r.campaign_id+' v'+r.version),'asset');
     button(a3,'Preview media',async()=>output(a3,await api('assets/'+id(asset)+'/')));
+    const agent=card('AI agent · Video drafts'); agent.id='fund-agent';
+    agent.append(el('p','The scheduled NGO agent creates private English and Urdu video drafts. These videos are not approved by the existing poster review.','small text-muted'));
+    const agentResults=el('div'); agent.append(agentResults);
+    button(agent,'Refresh agent runs',async()=>{
+      const data=await api('agent/runs/');
+      agentResults.replaceChildren();
+      if (!(data.runs||[]).length) agentResults.append(el('p','No runs yet. Start the scoped agent worker.'));
+      for (const run of data.runs||[]) {
+        const section=el('section',undefined,'mt-3');
+        section.append(el('h3','Run #'+run.id+' · '+run.stage),el('p','Gap #'+run.gap_id+' · Attempts: '+run.attempts));
+        if(run.last_error) section.append(el('p','Stopped: '+run.last_error));
+        if(run.stage==='awaiting_review') {
+          section.append(el('p','Unapproved draft · '+run.manifest_digest));
+          for (const lang of ['en','ur']) {
+            const source=base+'agent/runs/'+encodeURIComponent(run.id)+'/'+lang;
+            const video=el('video'); video.controls=true; video.preload='none'; video.style.maxWidth='100%'; video.style.maxHeight='360px';
+            video.src=source+'.mp4'; video.setAttribute('aria-label',lang==='en'?'English draft video':'Urdu draft video');
+            const link=el('a',lang==='en'?'English subtitles':'Urdu subtitles'); link.href=source+'.srt'; link.download=lang+'.srt';
+            section.append(el('h4',lang==='en'?'English':'Urdu'),video,link);
+          }
+        }
+        agentResults.append(section);
+      }
+    });
     const a4=card('A4 · Human review');a4.id='fund-a4';
     const reviewAsset=select(a4,'Asset',items('assets',r=>'#'+r.id+' · Campaign '+r.campaign_id+' v'+r.version),'asset');
     let reviewed=null;

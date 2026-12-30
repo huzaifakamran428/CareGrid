@@ -501,3 +501,25 @@ class CampaignMetric(models.Model):
         if not self._state.adding:
             raise ValueError("Metric snapshots are immutable.")
         return super().save(*args, **kwargs)
+
+
+class FundraisingAgentRun(models.Model):
+    """Durable, one-per-gap checkpoint; never authorizes publication."""
+    gap = models.OneToOneField(FundingGap, on_delete=models.PROTECT, related_name="agent_run")
+    campaign = models.ForeignKey(FundraisingCampaign, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    asset = models.ForeignKey(CampaignAsset, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    actor = user_field()
+    stage = models.CharField(max_length=24, default="discovered")
+    manifest = models.JSONField(default=dict)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    lease = models.UUIDField(null=True, blank=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(stage__in=["discovered", "drafted", "assets_ready", "awaiting_review", "stale"]), name="fundraising_agent_stage_valid"),
+            models.CheckConstraint(condition=models.Q(attempts__lte=3), name="fundraising_agent_attempt_cap"),
+        ]
