@@ -6,7 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from datetime import timedelta
 from rest_framework.test import APIClient
 from .models import RegistrationApplication as App, Beneficiary, NgoAdministrator, SupportComplaint
-from services.food_service.apps.live_workflows.models import FoodListing
+from services.food_service.apps.live_workflows.models import FoodCollectionLot, FoodListing
 from services.lab_service.apps.live_workflows.models import LabTest, Booking
 from services.pharmacy_service.apps.live_workflows.models import Prescription
 from services.finance_service.apps.live_workflows.models import Donation
@@ -59,7 +59,14 @@ class WorkflowTests(TestCase):
         self.call(self.ben,'food','request',r.pk,expected=403)
         self.call(self.restaurant,'food','approve',r.pk)
         self.call(self.manager,'food','collect',r.pk)
-        self.call(self.manager,'food','allocate',r.pk,beneficiary=str(Beneficiary.objects.get(user=self.ben).pk),quantity=3)
+        from datetime import datetime, time
+        from .eligibility import LOCAL, today
+        from .models import FoodNeed
+        person = Beneficiary.objects.get(user=self.ben)
+        FoodNeed.objects.create(ngo=self.ngo, beneficiary=person, day=today(),
+            portions=3, ready_at=datetime.combine(today(), time.min, LOCAL), recorded_by=self.manager)
+        lot = FoodCollectionLot.objects.get(collection_request__listing=r)
+        self.call(self.manager,'food','allocate',r.pk,lot_id=lot.pk,beneficiary=str(person.pk),quantity=3)
         self.assertEqual(len(self.call(self.ben,'food').data['records']),1)
         self.assertEqual(len(self.call(self.outside,'food').data['records']),0)
         self.call(self.manager,'food','deliver',r.pk)
@@ -406,8 +413,9 @@ class WorkflowTests(TestCase):
             return self.client.get(root).json()['dashboard']
         beneficiary = Beneficiary.objects.get(user=self.ben)
         beneficiary.monthly_limit = 900
-        beneficiary.lab_percent = 80
         beneficiary.save()
+        from .test_aid import subsidy_fixture
+        subsidy_fixture(self.ngo, self.manager, beneficiary, percentage=80, budget=900)
         RegistrationDocument.objects.create(application=App.objects.get(user=self.ben),
             kind='photo', filename='photo.jpg', content_type='image/jpeg', content=b'no raw file in profile')
         Notice.objects.create(recipient=self.ben, text='New slot')
@@ -434,9 +442,13 @@ class WorkflowTests(TestCase):
         self.call(self.outside,'lab','reschedule',booking.pk,slot_id=two.pk,expected=404)
         self.call(self.ben,'lab','reschedule',booking.pk,slot_id=two.pk,expected_due=200)
         booking.refresh_from_db()
-        self.assertEqual((booking.test,booking.status), (two,'requested'))
-        self.assertEqual(Booking.objects.count(), 1)
-        self.call(self.ben,'lab','cancel',booking.pk)
+        self.assertEqual((booking.test,booking.status), (one,'cancelled'))
+        self.assertIsNotNone(booking.subsidy_released_at)
+        replacement = Booking.objects.get(test=two, status='requested')
+        self.assertEqual(replacement.subsidy, booking.subsidy)
+        self.assertEqual(Booking.objects.count(), 2)
+        self.assertEqual(overview(self.ben)['welfare']['balance'], 100)
+        self.call(self.ben,'lab','cancel',replacement.pk)
         self.assertEqual(overview(self.ben)['welfare']['balance'], 900)
         self.call(self.ben,'lab','book',one.pk)
         pk = Booking.objects.latest('pk').pk
@@ -450,8 +462,10 @@ class WorkflowTests(TestCase):
         from mobile_api.welfare import allowance
         self.confirm_welfare()
         person = Beneficiary.objects.get(user=self.ben)
-        person.medicine_percent, person.lab_percent, person.monthly_limit = 70, 80, 100
+        person.monthly_limit = 100
         person.save()
+        from .test_aid import subsidy_fixture
+        subsidy_fixture(self.ngo, self.manager, person, percentage=80, budget=100)
         self.call(self.lab,'lab','create_test',name='Test',price=100,starts_at=self.future,capacity=1)
         self.call(self.ben,'lab','book',LabTest.objects.get().pk)
         pharmacy = str(App.objects.get(user=self.pharmacy).pk)

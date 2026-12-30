@@ -9,7 +9,7 @@ import random, json
 from django.contrib.auth import get_user_model
 from django.db import connection, close_old_connections
 from django.core.exceptions import ValidationError as DjangoError, PermissionDenied
-from django.test import TransactionTestCase, SimpleTestCase
+from django.test import TransactionTestCase, SimpleTestCase, tag
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError as APIError
 from mobile_api.models import RegistrationApplication as App, RegistrationDocument, Beneficiary, EligibilityReview, FoodNeed, NgoAdministrator
@@ -55,6 +55,7 @@ class OptimizerEvidence(SimpleTestCase):
         print("60x150 benchmark",json.dumps(evaluate(big_b,big_d)),flush=True)
         print("75 exhaustive small-case checks passed",flush=True)
 
+@tag("postgresql")
 class DatabaseEvidence(TransactionTestCase):
     def setUp(self):
         self.assertEqual(connection.vendor,"postgresql")

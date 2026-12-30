@@ -52,7 +52,8 @@ jobs:
         run: |
           python manage.py check
           python manage.py makemigrations --check --dry-run
-          python manage.py test mobile_api -v 2
+          # PostgreSQL-only evidence suites run against the real database below.
+          python manage.py test mobile_api --exclude-tag postgresql -v 2
       - name: Initialize disposable databases
         run: |
           python - <<'PY'
@@ -101,6 +102,12 @@ jobs:
             mobile_api.test_registration.RegistrationTests.test_real_upload_pending_and_approval \
             mobile_api.test_registration.RegistrationTests.test_beneficiary_corrections_and_issuer_prefix \
             mobile_api.test_workflows mobile_api.test_support mobile_api.test_aid -v 2
+      - name: Run PostgreSQL-only fundraising and Sprint 3 evidence tests
+        working-directory: backend/services/mobile_service
+        env:
+          CAREGRID_PORTAL_POSTGRES: '1'
+          CAREGRID_INTEGRATED_ADMIN: '1'
+        run: python manage.py test mobile_api --tag postgresql -v 2
       - name: Check NGO navigation and partner submission in Chrome
         working-directory: backend/services/mobile_service
         env:

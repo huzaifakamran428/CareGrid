@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from rest_framework.exceptions import (
     NotFound,
@@ -35,6 +35,7 @@ from services.finance_service.apps.live_workflows.fundraising import (
 )
 
 
+@tag("postgresql")
 class FundraisingFoundationTests(TestCase):
 
     def setUp(self):
