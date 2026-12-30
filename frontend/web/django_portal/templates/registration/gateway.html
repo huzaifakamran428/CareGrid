@@ -8,39 +8,8 @@
       <div class="col-lg-10 col-xl-9">
         <div class="cg-card cg-login-card overflow-hidden">
           <div class="row g-0">
-            <div class="col-md-5 p-4 p-lg-5 text-white d-flex flex-column justify-content-between cg-login-hero">
-              <div>
-                <div class="d-inline-flex align-items-center gap-3 bg-white rounded-4 p-2 pe-3 mb-4 shadow-sm">
-                  <img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid Logo" height="46" class="rounded-3">
-                  <div>
-                    <div class="fw-bold fs-5 lh-1" style="color: #075A50;">Care<span style="color: #E3A33B;">Grid</span></div>
-                    <small class="text-muted" style="font-size: 0.72rem;">Compassion Connected</small>
-                  </div>
-                </div>
-
-                <h3 class="fw-bold mb-3">Unified Welfare &amp; Healthcare Gateway</h3>
-                <p class="small opacity-75 mb-4">
-                  Sign in or create your CareGrid account. Sponsors can register immediately. NGO applications go to Membership Admin. Beneficiary and provider applications go to the selected NGO Admin.
-                </p>
-
-                <div class="d-grid gap-2 small">
-                  <div class="d-flex align-items-center gap-2 bg-white bg-opacity-10 rounded-3 px-3 py-2">
-                    <i class="bi bi-shield-lock-fill text-warning"></i>
-                    <span>Automatic Role Detection via Credentials</span>
-                  </div>
-                  <div class="d-flex align-items-center gap-2 bg-white bg-opacity-10 rounded-3 px-3 py-2">
-                    <i class="bi bi-qr-code-scan text-warning"></i>
-                    <span>Demo Digital ID &amp; Subsidy Ledger</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="pt-4 mt-4 border-top border-white border-opacity-25 small opacity-75">
-                Local demonstration only. Use fictional data; no real financial or medical information.
-              </div>
-            </div>
-
-<div class="col-md-7 p-4 p-lg-5 cg-login-form"><h3 class="fw-bold mb-1">Welcome to CareGrid</h3><p class="text-muted small mb-4">Sign in or create an account</p>
+            {% include "auth/orbit.html" %}
+<div class="col-md-7 p-4 p-lg-5 cg-login-form"><h3 class="fw-bold mb-1">Welcome to CareGrid</h3><p class="text-muted small mb-4">Sign in to your workspace or create an account.</p>
 <div id="gatewayFeedback" aria-live="polite">{% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}">{{ message }}</div>{% endfor %}
 {% if reference %}<p id="signupSuccess" class="cg-mint-box p-3">Application reference: <strong>{{ reference }}</strong></p>{% endif %}
 {% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<p class="mb-1">{{ error }}</p>{% endfor %}</div>{% endif %}</div>
@@ -49,8 +18,8 @@
 {% else %}
 <div class="d-flex gap-2 mb-4"><button class="btn btn-cg-primary flex-fill" type="button" id="loginTab">Sign In</button><button class="btn btn-cg-outline flex-fill" type="button" id="signupTab">Sign Up</button></div>
 <form method="post" id="loginForm" {% if signup %}hidden{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="login">
-<label class="cg-label" for="username">Email or administrator username</label><input class="form-control form-control-cg mb-3" id="username" name="username" autocomplete="username" required>
-<label class="cg-label" for="password">Password</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="password" name="password" type="password" autocomplete="current-password" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="password" aria-controls="password" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
+<label class="cg-label" for="username">Email or administrator username</label><input class="form-control form-control-cg mb-3" id="username" placeholder="Email or username" name="username" autocomplete="username" required>
+<label class="cg-label" for="password">Password</label><div class="input-group mb-3"><input class="form-control form-control-cg" id="password" placeholder="Enter your password" name="password" type="password" autocomplete="current-password" required><button type="button" class="btn btn-cg-outline cg-password-toggle" data-password-target="password" aria-controls="password" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye" aria-hidden="true"></i> <span>Show</span></button></div>
 <button class="btn btn-cg-primary w-100">Sign In</button></form>
 <form method="post" action="{% url 'web_login' %}" enctype="multipart/form-data" id="signupForm" {% if not signup %}hidden{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="signup">
 <p class="small text-muted"><span id="signupPolicy">Your application requires administrator approval.</span> Use fictional documents for local testing.</p>
