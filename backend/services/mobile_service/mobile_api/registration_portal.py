@@ -6,7 +6,7 @@ from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.hashers import make_password, check_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from .email_delivery import send_verification_code
+from .email_delivery import account_greeting_name, send_verification_code
 from django.db import transaction
 from django.db.models import Prefetch
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
@@ -141,7 +141,7 @@ def gateway(request):
         EmailChallenge.objects.filter(user=user,consumed=False).update(consumed=True)
         challenge=EmailChallenge.objects.create(user=user,code_hash=make_password(code),expires_at=now+timedelta(minutes=5))
     try:
-        send_verification_code(user.email, code)
+        send_verification_code(user.email, code, account_greeting_name(user))
     except Exception:
         EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
         messages.error(request,"Email delivery unavailable. Try again later.")
