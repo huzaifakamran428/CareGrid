@@ -35,6 +35,21 @@ def decision():
                 policy="Training v1", message="Review completed", until=(today()+timedelta(days=7)).isoformat())
 
 
+def collected_lot_fixture(listing, manager):
+    """Model a confirmed pickup, not just a legacy collected listing."""
+    now = timezone.now()
+    request = CollectionRequest.objects.create(
+        listing=listing, ngo=listing.ngo, requester=manager,
+        requested_quantity=listing.quantity, approved_quantity=listing.quantity,
+        collected_quantity=listing.quantity, status="collected",
+        approved_at=now, collected_at=now,
+    )
+    return FoodCollectionLot.objects.create(
+        collection_request=request, quantity=listing.quantity,
+        expires_at=listing.expires_at, received_at=now,
+    )
+
+
 def subsidy_fixture(ngo, manager, person, *, percentage, budget):
     """Authorize a real shared budget and assign the current personal rate."""
     from services.finance_service.apps.live_workflows.models import PersonalSubsidyRate
@@ -98,16 +113,8 @@ class PortalFixture:
         self.batch = FoodListing.objects.create(restaurant=self.users.create_user("restaurant"),
             ngo=self.ngo, title="Meals", status="collected", unit="portions", quantity=4,
             expires_at=timezone.now()+timedelta(days=1))
-        now = timezone.now()
-        self.collection = CollectionRequest.objects.create(
-            listing=self.batch, ngo=self.ngo, requester=self.manager,
-            requested_quantity=4, approved_quantity=4, collected_quantity=4,
-            status="collected", approved_at=now, collected_at=now,
-        )
-        self.lot = FoodCollectionLot.objects.create(
-            collection_request=self.collection, quantity=4,
-            expires_at=self.batch.expires_at, received_at=now,
-        )
+        self.lot = collected_lot_fixture(self.batch, self.manager)
+        self.collection = self.lot.collection_request
 
     def new_person(self, name):
         u = self.users.create_user(name)
