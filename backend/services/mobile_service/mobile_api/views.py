@@ -48,6 +48,16 @@ class Login(APIView):
             user = get_user_model().objects.select_for_update().get(pk=user.pk)
             if not allowed(user):
                 return invalid_login()
+            from .registration_portal import demo_login_enabled
+            if demo_login_enabled(user):
+                role = mobile_role(user)
+                if not role or not user.check_password(form.validated_data["password"]):
+                    return invalid_login()
+                token = secrets.token_urlsafe(32)
+                MobileSession.objects.filter(user=user, expires_at__lte=now).delete()
+                MobileSession.objects.create(user=user, token_hash=token_hash(token),
+                                             expires_at=now+timedelta(hours=12))
+                return Response({"token": token, "expires_in": 43200, "role": role})
             if EmailChallenge.objects.filter(user=user, created_at__gt=now-timedelta(seconds=60)).exists():
                 return Response({"detail": "Please wait before requesting another code."}, status=429)
             EmailChallenge.objects.filter(user=user, consumed=False).update(consumed=True)

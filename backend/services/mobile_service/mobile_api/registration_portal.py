@@ -20,6 +20,13 @@ from .registration import submit_application, submit_self_registration, decide, 
 from .portal import is_system_admin, mark_workspace
 from .ngo_sections import TITLES, SERVICE_TASKS, section_data
 
+def demo_login_enabled(user):
+    from django.conf import settings
+    return (settings.SETTINGS_MODULE == "mobile_service.settings_cloud"
+            and not settings.CAREGRID_SHARED_CORE and user.is_active
+            and user.groups.filter(name="CareGrid Anas demo login v1").exists())
+
+
 def context():
     return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{},"signup_ngos":eligible_ngos()}
 
@@ -131,6 +138,14 @@ def gateway(request):
         login(request,user)
         mark_workspace(request)
         return redirect("live_workflows")
+    if demo_login_enabled(user):
+        login(request,user)
+        request.session.pop("cg_registration_challenge",None)
+        request.session.set_expiry(43200)
+        app = ngo_for_user(user)
+        if app:
+            request.session["cg_membership_version"] = app.membership_access_version
+        return redirect(destination(user))
     now=timezone.now()
     code=f"{secrets.randbelow(1000000):06d}"
     with transaction.atomic():

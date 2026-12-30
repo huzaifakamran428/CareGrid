@@ -107,8 +107,13 @@ class MobileApi {
     catch (_) { throw const MobileApiException('Unable to upload documents. Check your connection.'); }
   }
 
+  bool rememberDemoLogin = false;
   Future<String> login(String email, String password) async {
     final data = await request('auth/login/', data: {'email': email.trim(), 'password': password}, auth: false);
+    if (data.containsKey('token')) {
+      await _acceptSession(data, rememberDemoLogin);
+      return '';
+    }
     final challenge = data['challenge_id'];
     if (challenge is! String || challenge.isEmpty) throw const MobileApiException('Invalid sign-in response.');
     return challenge;
@@ -116,6 +121,10 @@ class MobileApi {
 
   Future<void> verify(String challenge, String code, {required bool remember}) async {
     final data = await request('auth/verify/', data: {'challenge_id': challenge, 'code': code}, auth: false);
+    await _acceptSession(data, remember);
+  }
+
+  Future<void> _acceptSession(Map<String, dynamic> data, bool remember) async {
     if (!const ['beneficiary',...['restaurant','sponsor','ngo','ngo-admin','pharmacy','lab']].contains(data['role']) || data['token'] is! String || (data['token'] as String).isEmpty) {
       throw const MobileApiException('Unauthorized mobile role.');
     }

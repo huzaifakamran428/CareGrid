@@ -128,7 +128,12 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
       _remember = remember;
     });
     try {
+      _api.rememberDemoLogin = remember;
       final challenge = await _api.login(email, password);
+      if (_api.signedIn && challenge.isEmpty) {
+        if (mounted) await _refresh();
+        return;
+      }
       if (mounted) setState(() => _challenge = challenge);
     } on MobileApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
