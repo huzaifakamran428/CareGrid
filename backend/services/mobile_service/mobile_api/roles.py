@@ -22,3 +22,16 @@ def mobile_role(user):
     if settings.CAREGRID_PORTAL_POSTGRES and not (app and app.requested_ngo and app.requested_ngo.full_access):
         return None
     return app.role if app else None
+
+def studio_identity(user):
+    """Do not trust a role, tenant or permission supplied by the client."""
+    if not settings.CAREGRID_INTEGRATED_ADMIN or settings.CAREGRID_SHARED_CORE or not user or not user.is_active or user.is_staff or user.is_superuser:
+        return None, None
+    from .registration import ngo_for_user
+    ngo = ngo_for_user(user)
+    if ngo and ngo.full_access:
+        return ('ngo' if ngo.user_id == user.pk else 'ngo-admin'), ngo
+    app = RegistrationApplication.objects.filter(user=user,status='approved',role='pharmacy').select_related('requested_ngo').first()
+    if app and app.requested_ngo and app.requested_ngo.full_access:
+        return 'pharmacy', app.requested_ngo
+    return None, None
