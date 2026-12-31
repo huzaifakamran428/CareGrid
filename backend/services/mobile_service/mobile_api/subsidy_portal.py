@@ -30,19 +30,24 @@ class AssignmentForm(forms.Form):
     medicine_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
     lab_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
     monthly_limit = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
-    status = forms.ChoiceField(choices=PersonalSubsidyRate.Status.choices, required=False)
     valid_through = forms.DateField(required=False)
     reason = forms.CharField(max_length=500)
     version = forms.IntegerField(min_value=0)
+
+
+class OversightForm(forms.Form):
+    status = forms.ChoiceField(choices=PersonalSubsidyRate.Status.choices)
+    version = forms.IntegerField(min_value=1)
+    reason = forms.CharField(max_length=500)
 
 
 class BudgetForm(forms.Form):
     amount = forms.DecimalField(min_value=0, max_digits=12, decimal_places=2)
 
 
-def admin_context(request):
+def subsidy_context(request, *, admin=False):
     ctx = context(request.user)
-    require(ctx, "ngo", write=True)
+    require(ctx, "ngo", write=admin)
     if request.session.get("cg_membership_version", 0) != ctx.ngo.membership_access_version:
         raise PermissionDenied("Sign in again.")
     return ctx
@@ -56,7 +61,7 @@ def assigned_rates(ngo, people):
     ).order_by("-effective_from", "-pk").values("pk")[:1]
     rows = PersonalSubsidyRate.objects.filter(
         ngo=ngo, beneficiary__in=people, pk=Subquery(latest),
-    )
+    ).select_related("recorded_by")
     return {row.beneficiary_id: row for row in rows}
 
 
@@ -113,10 +118,14 @@ def section_context(request, ngo):
 
 @transaction.atomic
 def assign(ctx, person_id, data):
-    require(ctx, "ngo", write=True)
+    # Deliberately narrow: the registered NGO account assigns rates. Other
+    # NGO write permissions remain administrator-only; do not elevate Context.
+    require(ctx, "ngo")
     ngo = lock_scope(ctx)
-    if not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
-        raise PermissionDenied("NGO administrator required.")
+    if ngo.user_id != ctx.user.pk or NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
+        raise PermissionDenied("Registered NGO account required.")
+    if "status" in data:
+        raise PermissionDenied("Only the designated NGO administrator controls subsidy status.")
     person = get_object_or_404(Beneficiary.objects.select_for_update(), ngo_reference=str(ngo.pk), pk=person_id)
     form = AssignmentForm(data)
     if not form.is_valid():
@@ -145,7 +154,8 @@ def assign(ctx, person_id, data):
     row = PersonalSubsidyRate.objects.create(
         ngo=ngo, beneficiary=person, percentage=values["medicine_percentage"],
         medicine_percentage=values["medicine_percentage"], lab_percentage=values["lab_percentage"],
-        effective_from=now, effective_until=until, status=values["status"] or "active",
+        effective_from=now, effective_until=until,
+        status=previous.status if previous else PersonalSubsidyRate.Status.ACTIVE,
         reason=values["reason"], recorded_by=ctx.user,
     )
     person.monthly_limit = values["monthly_limit"]
@@ -163,9 +173,61 @@ def assign_view(request, pk):
     if settings.CAREGRID_SHARED_CORE:
         return HttpResponseForbidden()
     try:
-        ctx = admin_context(request)
+        ctx = subsidy_context(request)
         assign(ctx, pk, request.POST)
         messages.success(request, "Medicine and laboratory subsidy assignments saved.")
+    except PermissionDenied:
+        return HttpResponseForbidden("Registered NGO account access required.")
+    except ValidationError as exc:
+        messages.error(request, str(exc.detail))
+    return redirect(reverse("registration_account") + "?section=subsidies")
+
+
+@transaction.atomic
+def manage_status(ctx, person_id, data):
+    """Administrator oversight: version the status without changing financial terms."""
+    require(ctx, "ngo", write=True)
+    ngo = lock_scope(ctx)
+    if not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
+        raise PermissionDenied("NGO administrator required.")
+    person = get_object_or_404(Beneficiary.objects.select_for_update(), ngo_reference=str(ngo.pk), pk=person_id)
+    form = OversightForm(data)
+    if not form.is_valid():
+        raise ValidationError("Choose an oversight status and provide a reason.")
+    values = form.cleaned_data
+    now = timezone.now()
+    previous = current_rate(ngo, person, now)
+    if previous is None or previous.pk != values["version"]:
+        raise ValidationError("No current assignment, or it has changed. Reload and try again.")
+    if previous.status == values["status"]:
+        raise ValidationError("The subsidy already has that status.")
+    until = previous.effective_until
+    previous.effective_until = now
+    previous.closed_by = ctx.user
+    previous.closed_at = now
+    previous.save(update_fields=["effective_until", "closed_by", "closed_at"])
+    row = PersonalSubsidyRate.objects.create(
+        ngo=ngo, beneficiary=person, percentage=previous.percentage,
+        medicine_percentage=previous.medicine_percentage, lab_percentage=previous.lab_percentage,
+        effective_from=now, effective_until=until, status=values["status"],
+        reason=values["reason"], recorded_by=ctx.user,
+    )
+    audit(ctx, "subsidy.rate." + values["status"], row)
+    NgoActivity.objects.create(ngo=ngo, actor=ctx.user, action="subsidy_" + values["status"],
+                               beneficiary_reference=str(person.pk))
+    notice(person.user, "Your NGO administrator updated your subsidy status. Open your Digital ID for current coverage.")
+    return row
+
+
+@never_cache
+@require_POST
+def oversight_view(request, pk):
+    if settings.CAREGRID_SHARED_CORE:
+        return HttpResponseForbidden()
+    try:
+        ctx = subsidy_context(request, admin=True)
+        manage_status(ctx, pk, request.POST)
+        messages.success(request, "Subsidy oversight status saved.")
     except PermissionDenied:
         return HttpResponseForbidden("NGO administrator access required.")
     except ValidationError as exc:
@@ -179,7 +241,7 @@ def budget_view(request):
     if settings.CAREGRID_SHARED_CORE:
         return HttpResponseForbidden()
     try:
-        ctx = admin_context(request)
+        ctx = subsidy_context(request, admin=True)
         form = BudgetForm(request.POST)
         if not form.is_valid():
             raise ValidationError("Enter a valid non-negative PKR budget.")

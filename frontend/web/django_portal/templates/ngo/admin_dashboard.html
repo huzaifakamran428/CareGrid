@@ -7,5 +7,5 @@
 
 {% endblock %}
 {% block overview_actions %}
-{% if application.full_access %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=operations">Manage NGO operations</a><a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=digital-ids">Manage Digital IDs</a>{% endif %}{% if application.full_access %}<a class="btn btn-cg-primary" href="{% url 'registration_account' %}?section=register"><i class="bi bi-person-plus me-1"></i>Register beneficiary</a>{% endif %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=beneficiaries">Beneficiary registry</a>
+{% if application.full_access %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=operations">Manage NGO operations</a><a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=digital-ids">Manage Digital IDs</a><a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=subsidies">Subsidy oversight</a>{% endif %}{% if application.full_access %}<a class="btn btn-cg-primary" href="{% url 'registration_account' %}?section=register"><i class="bi bi-person-plus me-1"></i>Register beneficiary</a>{% endif %}<a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=beneficiaries">Beneficiary registry</a>
 {% endblock %}

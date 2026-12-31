@@ -7,15 +7,15 @@
     <div class="col-md-4"><div class="cg-mint-box p-3"><div class="cg-label">Committed</div><strong class="fs-5">PKR {{ subsidy_committed|floatformat:2 }}</strong></div></div>
     <div class="col-md-4"><div class="cg-mint-box p-3"><div class="cg-label">Available</div><strong class="fs-5">PKR {{ subsidy_available|floatformat:2 }}</strong></div></div>
   </div>
-  <form method="post" action="{% url 'live_subsidy_budget' %}" class="row align-items-end g-2">
+  {% if is_ngo_admin %}<form method="post" action="{% url 'live_subsidy_budget' %}" class="row align-items-end g-2">
     {% csrf_token %}<div class="col-md-6"><label class="cg-label" for="budget">Authorize current month's budget (PKR)</label><input class="form-control form-control-cg" id="budget" name="amount" type="number" min="0" max="9999999999.99" step=".01" value="{{ subsidy_budget|floatformat:"2u" }}" required></div>
     <div class="col-md-auto"><button class="btn btn-cg-primary">Save authorized budget</button></div>
-  </form>
-  <p class="small text-muted mt-2 mb-0">Authorize only verified funds. A rate is not a payment guarantee; approved expenses also depend on the beneficiary's eligibility, monthly allowance and remaining funds.</p>
+  </form>{% else %}<p class="small text-muted mb-0">Your designated NGO administrator authorizes this budget. You can assign rates within the existing funding rules.</p>{% endif %}
+  <p class="small text-muted mt-2 mb-0"> A rate is not a payment guarantee; approved expenses also depend on the beneficiary's eligibility, monthly allowance and remaining funds.</p>
 </section>
 <section class="cg-card p-3 p-lg-4 mb-4">
-  <h2 class="h5 fw-bold mb-2">Beneficiary subsidy assignments</h2>
-  <p class="text-muted small">Choose a predefined percentage or enter a custom amount for medicine and laboratory services separately. A zero percentage disables that category. Changes create a new rate version; historical transactions are preserved.</p>
+  <h2 class="h5 fw-bold mb-2">{% if is_ngo_admin %}Oversee beneficiary subsidies{% else %}Assign beneficiary subsidies{% endif %}</h2>
+  <p class="text-muted small">{% if is_ngo_admin %}Review the rates assigned by your NGO account, monitor every beneficiary and suspend or reinstate current coverage. The NGO account sets percentages and individual limits.{% else %}Choose a predefined percentage or enter a custom rate for medicine and laboratory services separately. A zero percentage disables that category. Your administrator controls suspended coverage.{% endif %} Changes preserve historical transactions.</p>
   <form method="get" action="{% url 'registration_account' %}" class="d-flex flex-wrap gap-2 mb-3">
     <input type="hidden" name="section" value="subsidies"><input class="form-control form-control-cg flex-fill" style="width:auto" name="q" value="{{ subsidy_query }}" maxlength="150" placeholder="Search name, email or Digital ID" aria-label="Search beneficiaries"><button class="btn btn-cg-outline">Search</button><a href="?section=subsidies" class="btn btn-cg-outline">Clear</a>
   </form>
@@ -33,6 +33,21 @@
     </div>
     {% if person.subsidy.assigned and not person.subsidy.active %}<p class="small text-muted">Assigned medicine: {{ person.subsidy.medicine_percentage|floatformat:"-2" }}%, laboratory: {{ person.subsidy.lab_percentage|floatformat:"-2" }}%. Not currently applicable; check eligibility and card status.</p>{% endif %}
     {% if person.subsidy.assigned %}<p class="small text-muted">Effective {{ person.subsidy.effective_from|date:"d M Y" }} · {% if person.subsidy.valid_through %}Valid through {{ person.subsidy.valid_through|date:"d M Y" }}{% else %}No fixed end date{% endif %}</p>{% endif %}
+    {% if is_ngo_admin %}
+      {% if person.subsidy_rate %}
+        <p class="small text-muted">Last revised by {{ person.subsidy_rate.recorded_by.email|default:person.subsidy_rate.recorded_by.username }}</p>
+        <details><summary class="btn btn-cg-outline btn-sm">{% if person.subsidy_rate.status == 'suspended' %}Reinstate{% else %}Suspend{% endif %} coverage</summary>
+          <form method="post" action="{% url 'live_subsidy_oversight' person.pk %}" class="mt-3">
+            {% csrf_token %}<input type="hidden" name="version" value="{{ person.subsidy_rate.pk }}">
+            <input type="hidden" name="status" value="{% if person.subsidy_rate.status == 'suspended' %}active{% else %}suspended{% endif %}">
+            <label class="cg-label" for="oversight-reason-{{ person.pk }}">Oversight reason</label>
+            <textarea class="form-control form-control-cg mb-2" id="oversight-reason-{{ person.pk }}" name="reason" rows="2" required maxlength="500"></textarea>
+            <button class="btn {% if person.subsidy_rate.status == 'suspended' %}btn-cg-primary{% else %}btn-outline-danger{% endif %} btn-sm">{% if person.subsidy_rate.status == 'suspended' %}Reinstate coverage{% else %}Suspend coverage{% endif %}</button>
+          </form>
+        </details>
+      {% else %}<p class="small text-muted mb-0">No current rate to manage. The NGO account can assign a new rate.</p>{% endif %}
+    {% else %}
+    {% if person.subsidy.status == 'suspended' %}<p class="small text-muted">Coverage is suspended by the administrator. Updating rates does not reinstate coverage.</p>{% endif %}
     <details><summary class="btn btn-cg-outline btn-sm">{% if person.subsidy.assigned %}Update{% else %}Assign{% endif %} subsidy</summary>
       <form method="post" action="{% url 'live_assign_subsidy' person.pk %}" class="mt-3">
         {% csrf_token %}<input type="hidden" name="version" value="{{ person.subsidy_rate.pk|default:0 }}">
@@ -40,7 +55,6 @@
           <div class="col-md-4"><label class="cg-label" for="medicine-{{ person.pk }}">Medicine (%)</label><input class="form-control form-control-cg" id="medicine-{{ person.pk }}" name="medicine_percentage" type="number" min="0" max="100" step=".01" list="percentage-presets" value="{{ person.subsidy.medicine_percentage|default_if_none:0|floatformat:"2u" }}" required></div>
           <div class="col-md-4"><label class="cg-label" for="lab-{{ person.pk }}">Laboratory (%)</label><input class="form-control form-control-cg" id="lab-{{ person.pk }}" name="lab_percentage" type="number" min="0" max="100" step=".01" list="percentage-presets" value="{{ person.subsidy.lab_percentage|default_if_none:0|floatformat:"2u" }}" required></div>
           <div class="col-md-4"><label class="cg-label" for="limit-{{ person.pk }}">Monthly limit (PKR)</label><input class="form-control form-control-cg" id="limit-{{ person.pk }}" name="monthly_limit" type="number" min="0" max="99999999.99" step=".01" value="{{ person.monthly_limit|floatformat:"2u" }}" required></div>
-          <div class="col-md-4"><label class="cg-label" for="status-{{ person.pk }}">Rate status</label><select class="form-select" name="status" id="status-{{ person.pk }}"><option value="active">Active</option><option value="suspended" {% if person.subsidy.status == 'suspended' %}selected{% endif %}>Suspended</option></select></div>
           <div class="col-md-4"><label class="cg-label" for="valid-{{ person.pk }}">Valid through (optional)</label><input class="form-control form-control-cg" id="valid-{{ person.pk }}" type="date" name="valid_through" {% if person.subsidy_rate and person.subsidy.valid_through %}value="{{ person.subsidy.valid_through|date:'Y-m-d' }}"{% endif %}></div>
           <div class="col-12"><label class="cg-label" for="reason-{{ person.pk }}">Assignment reason</label><textarea class="form-control form-control-cg" id="reason-{{ person.pk }}" name="reason" rows="2" required maxlength="500"></textarea></div>
         </div><div class="row g-2 mt-2 mb-3">
@@ -50,6 +64,7 @@
         <button class="btn btn-cg-primary">Save assignment</button>
       </form>
     </details>
+    {% endif %}
   </article>
   {% empty %}<p class="text-muted mb-0">No matching beneficiaries.</p>{% endfor %}
   <div class="d-flex gap-2 align-items-center">

@@ -16,6 +16,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("account/select-ngo/", registration_portal.select_ngo, name="registration_select_ngo"),
         path("ngo/aid/", aid_portal.submit, name="live_ngo_aid"),
         path("ngo/subsidies/<int:pk>/assign/", subsidy_portal.assign_view, name="live_assign_subsidy"),
+        path("ngo/subsidies/<int:pk>/oversight/", subsidy_portal.oversight_view, name="live_subsidy_oversight"),
         path("ngo/subsidies/budget/", subsidy_portal.budget_view, name="live_subsidy_budget"),
         path("ngo/partners/register/", register_partner, name="ngo_register_partner"),
         path("ngo/beneficiaries/register/", registration_portal.ngo_register_beneficiary, name="live_ngo_register_beneficiary"),

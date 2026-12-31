@@ -45,8 +45,14 @@
   {% include "ngo/task_link.html" with key="register" label="Beneficiary registration" icon="person-plus" %}
   {% include "ngo/task_link.html" with key="beneficiaries" label="Beneficiary records" icon="people" unlocked=True %}
   {% include "ngo/task_link.html" with key="digital-ids" label="Digital ID cards" icon="person-vcard" %}
+  {% if aid_enabled %}
+    {% if is_ngo_admin %}
+      {% include "ngo/task_link.html" with key="subsidies" label="Subsidy oversight" icon="wallet2" %}
+    {% else %}
+      {% include "ngo/task_link.html" with key="subsidies" label="Assign subsidies" icon="wallet2" %}
+    {% endif %}
+  {% endif %}
   {% if is_ngo_admin and aid_enabled %}
-    {% include "ngo/task_link.html" with key="subsidies" label="Subsidy management" icon="wallet2" %}
     {% include "ngo/task_link.html" with key="eligibility" label="Eligibility reviews" icon="clipboard-check" %}
     {% include "ngo/task_link.html" with key="planner" label="Food allocation" icon="diagram-3" %}
   {% endif %}
@@ -64,7 +70,7 @@
       <h1 class="h4 fw-bold mb-0">
         {% if form_role == "sponsor" %}Add sponsor{% elif form_role %}Add service provider
         {% elif task_title %}{{ task_title }}
-        {% elif section == "subsidies" %}Subsidy management
+        {% elif section == "subsidies" %}{% if is_ngo_admin %}Subsidy oversight{% else %}Assign subsidies{% endif %}
         {% elif section == "eligibility" %}Eligibility reviews
         {% elif section == "planner" %}Food allocation
         {% elif section == "applications" %}Registration requests

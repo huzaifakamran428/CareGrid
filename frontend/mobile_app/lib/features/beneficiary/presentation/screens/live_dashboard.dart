@@ -417,47 +417,11 @@ class _LiveDashboardState extends State<LiveDashboard> {
       icon: const Icon(Icons.badge_outlined),
       label: const Text('Open Digital ID Pass'));
 
-  Widget _digitalIdSubsidy() {
-    // Prefer the current Digital ID response; older servers expose welfare on
-    // the profile only. Never display example data for a live beneficiary.
-    final subsidy = widget.card['subsidy'] as Data?;
-    final plan = widget.card.containsKey('subsidy') ? subsidy : _plan;
-    if (plan == null) {
-      return const Text('Subsidy information is unavailable. Contact your NGO.');
-    }
-    final status = subsidy?['status'];
-    return Panel(children: [
-      Text('Current subsidy entitlements',
-          style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 10),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.medication_outlined),
-        title: const Text('Medicine subsidy'),
-        trailing: Text('${_active ? plan['medicine_percent'] : 0}%'),
-      ),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.science_outlined),
-        title: const Text('Laboratory subsidy'),
-        trailing: Text('${_active ? plan['lab_percent'] : 0}%'),
-      ),
-      Text('Assigned by: ${widget.card['ngo_name'] ?? widget.profile['ngo_name'] ?? 'Your NGO'}'),
-      Text('Monthly allowance: ${money(subsidy?['monthly_limit'] ?? plan['limit'])}'),
-      if (subsidy?['effective_from'] != null)
-        Text('Rate validity: ${dateText(subsidy?['effective_from'])} — ${subsidy?['valid_through'] == null ? 'No fixed end date' : dateText(subsidy?['valid_through'])}'),
-      if (status != null)
-        Text(status == 'active' ? 'Subsidy status: Active' : 'Subsidy status: $status. Contact your NGO.'),
-      const Text('Actual coverage depends on eligibility, remaining allowance and authorized NGO funds.'),
-    ]);
-  }
-
   Widget _body() {
     if (_showPass)
       return _scroll([
         widget.identity,
         if (_active) ...[
-          Text('Expires: ${dateText(widget.card['expires_at'])}'),
           OutlinedButton.icon(
               onPressed: () async {
                 await Clipboard.setData(
@@ -469,7 +433,8 @@ class _LiveDashboardState extends State<LiveDashboard> {
               icon: const Icon(Icons.copy),
               label: const Text('Copy Digital ID')),
         ],
-        _digitalIdSubsidy(),
+        const Text(
+            'Internal CareGrid record, not a government ID. Coverage depends on eligibility, allowance and authorized funds.'),
         Text(
             'Last updated: ${dateText(widget.card['updated_at'], time: true)}'),
         const Text(

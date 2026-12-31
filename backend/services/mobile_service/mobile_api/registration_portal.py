@@ -192,7 +192,7 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
     if section in (PREMIUM|{"register","applications"}) and not app.full_access:
         return HttpResponseForbidden("Full access requires the first five trial days or an active annual license.")
-    if section in ("operations","applications","eligibility","planner","subsidies") and not is_ngo_admin:
+    if section in ("operations","applications","eligibility","planner") and not is_ngo_admin:
         return HttpResponseForbidden("NGO administrator required.")
     if section not in ({"overview","register","beneficiaries","license","applications"}|PREMIUM):
         section="overview"
