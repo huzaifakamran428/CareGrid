@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .authentication import token_hash
 from .models import Beneficiary, EmailChallenge, MobileSession, RegistrationApplication
-from .roles import mobile_role
+from .roles import mobile_role, demo_login_enabled
 from django.conf import settings
 from . import core
 from rest_framework.exceptions import PermissionDenied
@@ -48,7 +48,6 @@ class Login(APIView):
             user = get_user_model().objects.select_for_update().get(pk=user.pk)
             if not allowed(user):
                 return invalid_login()
-            from .registration_portal import demo_login_enabled
             if demo_login_enabled(user):
                 role = mobile_role(user)
                 if not role or not user.check_password(form.validated_data["password"]):
