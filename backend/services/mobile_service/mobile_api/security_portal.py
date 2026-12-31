@@ -10,6 +10,7 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
@@ -18,7 +19,7 @@ from .account_security import (SecurityError, binding, consume_email_proof, decr
     new_recovery_codes, profile, qr_png, record_email, revoke_challenges,
     verified, verify_challenge, verify_email_proof)
 from .password_recovery import private_page
-from .models import AccountSecurity
+from .models import AccountSecurity, NgoAdministrator
 
 def grant_valid(request, user=None):
     user = user or request.user
@@ -65,7 +66,8 @@ def preferences(request):
     from .registration_portal import destination
     if not request.user.is_authenticated:
         return redirect("web_login")
-    if not destination(request.user):
+    target = destination(request.user)
+    if not target:
         return redirect("web_login")
     user = request.user
     error = notice = None
@@ -81,6 +83,9 @@ def preferences(request):
                 challenge = issue_challenge(user,purpose="security")
                 request.session["cg_security_challenge"] = {"id":str(challenge.pk),"method":challenge.method}
                 notice = "Enter your current verification code."
+            elif action == "restart":
+                clear_grant(request)
+                notice = "Security settings are locked. Confirm your identity to continue."
             elif action == "verify":
                 pending = request.session.get("cg_security_challenge",{})
                 confirmed = verify_challenge(pending.get("id"),request.POST.get("code",""),
@@ -187,6 +192,12 @@ def preferences(request):
         except SecurityError:
             request.session.pop("cg_totp_pending",None)
             error = "Authenticator setup expired. Start again."
+    # Use the real role-specific workspace navigation; a membership-disabled
+    # feature is still disabled and security never grants extra role access.
+    from .registration import ngo_for_user
+    from .ngo_sections import SERVICE_TASKS, INSIGHT_TASKS
+    application = ngo_for_user(user) if target == "registration_account" else None
+    ngo_sidebar = bool(application and application.membership_active)
     return private_page(render(request,"security/preferences.html",{
         "email":user.email,"email_verified":verified(user,security),
         "totp_enabled":bool(security and security.totp_ciphertext),
@@ -194,5 +205,9 @@ def preferences(request):
         "unlocked":unlocked,"challenge":request.session.get("cg_security_challenge"),
         "email_pending":request.session.get("cg_email_pending") if unlocked else None,
         "manual_key":manual_key,"qr":qr,"recovery":recovery,"error":error,"notice":notice,
-        "back_url":"/workflows/" if user.is_superuser else "/account/",
+        "back_url":reverse(target), "security_workspace":True,
+        "ngo_sidebar":ngo_sidebar, "application":application, "section":"security",
+        "is_ngo_admin":bool(ngo_sidebar and NgoAdministrator.objects.filter(ngo=application,user=user).exists()),
+        "service_tasks":SERVICE_TASKS, "insight_tasks":INSIGHT_TASKS, "aid_enabled":True,
+        "workspace_label":"Membership management" if target == "registration_reviews" else "Workspace",
     },status=400 if error else 200))

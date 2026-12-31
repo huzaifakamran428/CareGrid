@@ -16,7 +16,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .account_security import digest, decrypt, issue_email_proof, profile, record_email
-from .models import AccountSecurity, EmailChallenge, EmailOwnershipChallenge, MobileSession, RegistrationApplication, Beneficiary
+from .models import AccountSecurity, EmailChallenge, EmailOwnershipChallenge, MobileSession, RegistrationApplication, Beneficiary, NgoAdministrator
 from .authentication import token_hash
 
 
@@ -57,6 +57,75 @@ class AccountSecurityTests(TestCase):
 
     def code(self):
         return re.search(r"\b[0-9]{6}\b",mail.outbox[-1].body).group()
+
+    @override_settings(ALLOWED_HOSTS=["care-grid.duckdns.org"], CSRF_TRUSTED_ORIGINS=[])
+    def test_https_security_forms_require_csrf_but_allow_same_origin_referer(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        host = "care-grid.duckdns.org"
+        url = reverse("security_preferences")
+        base = {"secure":True, "HTTP_HOST":host}
+        referer = dict(base, HTTP_REFERER="https://"+host+url)
+        response = client.get(url, **base)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response["Referrer-Policy"],"same-origin")
+        self.assertContains(response,'<meta name="referrer" content="same-origin">')
+        self.assertContains(response,'href="/account/security/" aria-current="page"')
+        self.assertContains(response,"Confirm your identity")
+        self.assertNotContains(response,"<h2>Registered email</h2>")
+        self.assertNotContains(response,"Set up Google Authenticator")
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',response.content.decode()).group(1)
+        data = {"action":"reauth","password":self.password,"csrfmiddlewaretoken":token}
+        # Safari/HTTPS fallback: no Origin, but a same-origin Referer is expected.
+        denied = client.post(url,data,**base)
+        self.assertContains(denied,"Refresh your secure session",status_code=403)
+        self.assertEqual(denied["Referrer-Policy"],"same-origin")
+        self.assertContains(client.post(url,data,**dict(base,HTTP_ORIGIN="https://other.example")),"Refresh your secure session",status_code=403)
+        self.assertEqual(client.post(url,{"action":"reauth","password":self.password},**referer).status_code,403)
+        self.assertFalse(EmailChallenge.objects.filter(user=self.owner,purpose="security").exists())
+        verified_password = client.post(url,data,**referer)
+        self.assertContains(verified_password,"Enter your current verification code")
+        self.assertNotContains(verified_password,"<h2>Registered email</h2>")
+        self.assertContains(verified_password,"Start verification again")
+        result = client.post(url,{"action":"verify","code":self.code(),"csrfmiddlewaretoken":token},**referer)
+        self.assertContains(result,"Identity verified")
+        self.assertContains(result,"<h2>Registered email</h2>")
+        self.assertContains(result,"Link Google account")
+        self.assertLess(result.content.index(b'id="unlock"'),result.content.index(b'<h2>Registered email</h2>'))
+        result = client.post(url,{"action":"restart","csrfmiddlewaretoken":token},**referer)
+        self.assertContains(result,"Confirm your identity")
+        self.assertNotContains(result,"Link Google account")
+        self.assertNotIn("cg_security_grant",client.session)
+
+    @override_settings(ALLOWED_HOSTS=["care-grid.duckdns.org"], CSRF_TRUSTED_ORIGINS=[])
+    def test_https_reset_form_keeps_private_referrer_and_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        host = "care-grid.duckdns.org"
+        url = reverse("security_reset_request")
+        base = {"secure":True, "HTTP_HOST":host}
+        response = client.get(url,**base)
+        self.assertEqual(response["Referrer-Policy"],"same-origin")
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',response.content.decode()).group(1)
+        data = {"email":self.user.email,"csrfmiddlewaretoken":token}
+        with patch("mobile_api.password_recovery.send_reset") as send:
+            self.assertEqual(client.post(url,data,**base).status_code,403)
+            send.assert_not_called()
+            self.assertContains(client.post(url,data,**dict(base,HTTP_REFERER="https://"+host+url)),"reset link has been requested")
+            send.assert_called_once_with(self.user.email)
+
+    def test_security_sidebar_available_for_ngo_owner_and_admin(self):
+        admin = self.users.create_user("ngo-admin@sample.test",email="ngo-admin@sample.test",password=self.password)
+        NgoAdministrator.objects.create(ngo=self.ngo,user=admin)
+        for user,label in ((self.owner,"Assign subsidies"),(admin,"Subsidy oversight")):
+            self.client.force_login(user)
+            dash=self.client.get(reverse("registration_account"))
+            self.assertContains(dash,'href="/account/security/"')
+            security=self.client.get(reverse("security_preferences"))
+            self.assertContains(security,'id="live-ngo-sidebar"')
+            self.assertContains(security,'href="/account/security/" aria-current="page"')
+            self.assertContains(security,label)
+            self.assertNotContains(security,"<h2>Registered email</h2>")
+            self.client.logout()
 
     def test_public_signup_requires_exact_one_use_email_proof(self):
         email = "new@sample.test"

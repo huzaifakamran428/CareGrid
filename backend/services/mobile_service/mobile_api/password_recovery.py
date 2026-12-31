@@ -59,12 +59,31 @@ def send_reset(email):
 
 
 def private_page(response):
-    response["Referrer-Policy"] = "no-referrer"
+    # Same-origin form submissions must retain a referrer when Safari omits
+    # Origin. Never disclose password/reset or account URLs cross-origin.
+    response["Referrer-Policy"] = "same-origin"
     response["Content-Security-Policy"] = (
         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         "form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'")
     response["Cache-Control"] = "no-store, private"
     return response
+
+
+def security_csrf_failure(request, reason=""):
+    """Keep CSRF rejection strict; offer a fresh safe GET for stale form pages."""
+    from django.views.csrf import csrf_failure
+    path = request.path_info
+    if not settings.CAREGRID_INTEGRATED_ADMIN or not path.startswith(("/account/security/", "/password/reset/", "/auth/google/")):
+        return csrf_failure(request, reason=reason)
+    if path.startswith("/password/reset/"):
+        retry_url, retry_label = reverse("security_reset_request"), "Request a new reset link"
+    elif getattr(request, "user", None) and request.user.is_authenticated:
+        retry_url, retry_label = reverse("security_preferences"), "Reopen Security Preferences"
+    else:
+        retry_url, retry_label = reverse("web_login"), "Return to sign in"
+    return private_page(render(request, "security/csrf_retry.html", {
+        "retry_url": retry_url, "retry_label": retry_label,
+    }, status=403))
 
 
 @never_cache
