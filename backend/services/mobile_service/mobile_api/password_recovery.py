@@ -73,10 +73,12 @@ def security_csrf_failure(request, reason=""):
     """Keep CSRF rejection strict; offer a fresh safe GET for stale form pages."""
     from django.views.csrf import csrf_failure
     path = request.path_info
-    if not settings.CAREGRID_INTEGRATED_ADMIN or not path.startswith(("/account/security/", "/password/reset/", "/auth/google/")):
+    if not settings.CAREGRID_INTEGRATED_ADMIN or not (path == reverse("web_login") or path.startswith(("/account/security/", "/password/reset/", "/auth/google/"))):
         return csrf_failure(request, reason=reason)
     if path.startswith("/password/reset/"):
         retry_url, retry_label = reverse("security_reset_request"), "Request a new reset link"
+    elif path == reverse("web_login"):
+        retry_url, retry_label = reverse("web_login"), "Reload sign-in page"
     elif getattr(request, "user", None) and request.user.is_authenticated:
         retry_url, retry_label = reverse("security_preferences"), "Reopen Security Preferences"
     else:

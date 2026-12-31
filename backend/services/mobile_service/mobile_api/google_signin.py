@@ -99,15 +99,19 @@ def exchange(code,flow):
 @never_cache
 @require_GET
 def callback(request):
-    from .registration_portal import destination, begin_sign_in
-    flow=request.session.pop("cg_google_flow",{})
+    from .registration_portal import destination, complete_sign_in
+    flow=request.session.get("cg_google_flow",{})
     mode=flow.get("mode")
     fallback="security_preferences" if mode=="link" and request.user.is_authenticated else "web_login"
     try:
         if (not google_configured() or not flow or mode not in ("login","link","mobile") or
             flow.get("until",0)<=timezone.now().timestamp() or
-            not constant_time_compare(str(request.GET.get("state","")),flow.get("state","")) or
-            not 0<len(request.GET.get("code",""))<=4096):
+            not constant_time_compare(str(request.GET.get("state","")),flow.get("state",""))):
+            raise SecurityError("Google sign-in expired or was cancelled. Start again.")
+        # A stale callback must not consume a newer authorization attempt.
+        # A matched callback, including a cancellation, consumes its state once.
+        request.session.pop("cg_google_flow",None)
+        if not 0<len(request.GET.get("code",""))<=4096:
             raise SecurityError("Google sign-in expired or was cancelled. Start again.")
         sub,email=exchange(request.GET["code"],flow)
         if mode=="link":
@@ -124,12 +128,12 @@ def callback(request):
                 security.google_sub=sub
                 change_complete(request,user,security)
             notify(email,"Google sign-in was linked to your CareGrid account.")
-            messages.success(request,"Google sign-in linked. Your selected second factor still applies.")
+            messages.success(request,"Google sign-in linked. On the website, you can sign in with Google without another CareGrid code. Password sign-in and security settings still require your selected verification method.")
             return redirect("security_preferences")
         if request.user.is_authenticated and mode=="login":
             raise SecurityError("Sign out before starting Google sign-in.")
         security=AccountSecurity.objects.select_related("user").filter(google_sub=sub).first()
-        if not security or not verified(security.user,security) or email!=security.user.email.lower() or not destination(security.user):
+        if not security or not security.user.is_active or not verified(security.user,security) or email!=security.user.email.lower() or not destination(security.user):
             raise SecurityError("Google is not linked to an available CareGrid account. Sign in normally and link it in Security Preferences.")
         if mode == "mobile":
             from .roles import mobile_role
@@ -145,8 +149,22 @@ def callback(request):
                 handoff.challenge=issue_challenge(security.user,google_sub=sub)
                 handoff.save(update_fields=["challenge"])
             return private_page(render(request,"security/mobile_google.html",{"complete":True}))
-        # Google is a first factor, not a way around email OTP or authenticator.
-        response=begin_sign_in(request,security.user,google_sub=sub)
+        # Linked Google is an explicit alternative web sign-in method. Do not
+        # issue a CareGrid OTP here. Recheck the link, verified email, account
+        # and role under the same lock order as security preference changes.
+        with transaction.atomic():
+            user=get_user_model().objects.select_for_update().filter(pk=security.user_id).first()
+            current=AccountSecurity.objects.select_for_update().filter(user=user,google_sub=sub).first() if user else None
+            if not user or not user.is_active or not current or not verified(user,current) or email!=user.email.lower() or not destination(user):
+                raise SecurityError("Google is not linked to an available CareGrid account. Sign in normally and link it in Security Preferences.")
+            # Google authenticates the session, not sensitive account changes.
+            # Discard any old local login/step-up progress before rotating the
+            # session and CSRF token with Django's normal sign-in function.
+            from .security_portal import clear_grant
+            clear_grant(request)
+            response=complete_sign_in(request,user)
+        # No HTML form is rendered at the callback, and the authorization code
+        # in its URL is not sent as a referrer to the destination.
         response["Referrer-Policy"]="no-referrer"
         return response
     except SecurityError as exc:
@@ -155,7 +173,9 @@ def callback(request):
         messages.error(request,"Google sign-in could not be verified. Try again.")
     if mode=="mobile":
         return private_page(render(request,"security/mobile_google.html",{"error":"Google sign-in did not complete. Return to the app and try again."},status=400))
-    return redirect(fallback)
+    response=redirect(fallback)
+    response["Referrer-Policy"]="no-referrer"
+    return response
 
 
 @never_cache

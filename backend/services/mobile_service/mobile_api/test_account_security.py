@@ -401,7 +401,7 @@ class AccountSecurityTests(TestCase):
         self.assertContains(self.client.get(path),"invalid, expired, or already used")
         self.assertFalse(self.client.session.get("_auth_user_id"))
 
-    def test_google_link_is_explicit_and_login_requires_second_factor(self):
+    def test_google_link_is_explicit_and_web_login_skips_recent_otp(self):
         self.unlock()
         response=self.client.post(reverse("google_start"),{"mode":"link"})
         self.assertEqual(response.status_code,302)
@@ -413,7 +413,7 @@ class AccountSecurityTests(TestCase):
             self.assertRedirects(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),reverse("security_preferences"))
         self.assertEqual(profile(self.user).google_sub,"google-subject")
         self.client.logout()
-        EmailChallenge.objects.update(created_at=timezone.now()-timedelta(minutes=2))
+        issue_challenge(self.user)
         self.client.post(reverse("google_start"),{"mode":"login"})
         flow=self.client.session["cg_google_flow"]
         with patch("mobile_api.google_signin.exchange",return_value=("unlinked-subject",self.user.email)):
@@ -421,16 +421,106 @@ class AccountSecurityTests(TestCase):
         self.assertFalse(self.client.session.get("_auth_user_id"))
         self.client.post(reverse("google_start"),{"mode":"login"})
         flow=self.client.session["cg_google_flow"]
-        with patch("mobile_api.google_signin.exchange",return_value=("google-subject",self.user.email)):
-            self.assertContains(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),"Verify your email")
+        before=EmailChallenge.objects.filter(user=self.user).count()
+        outbox=len(mail.outbox)
+        with patch("mobile_api.google_signin.exchange",return_value=("google-subject",self.user.email)) as exchange:
+            response=self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"})
+            self.assertRedirects(response,reverse("registration_account"),fetch_redirect_response=False)
+            self.assertEqual(response["Referrer-Policy"],"no-referrer")
+            self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"})
+            exchange.assert_called_once()
+        self.assertEqual(self.client.session["_auth_user_id"],str(self.user.pk))
+        self.assertEqual(EmailChallenge.objects.filter(user=self.user).count(),before)
+        self.assertEqual(len(mail.outbox),outbox)
+        self.assertNotIn("cg_registration_challenge",self.client.session)
+        self.assertNotIn("cg_security_grant",self.client.session)
+        self.assertContains(self.client.get(reverse("security_preferences")),"Confirm your identity")
+
+    def test_google_web_totp_account_does_not_skip_sensitive_verification(self):
+        security=record_email(self.user)
+        security.google_sub="totp-google-subject"
+        security.totp_ciphertext=encrypt(pyotp.random_base32())
+        security.save(update_fields=["google_sub","totp_ciphertext"])
+        self.client.post(reverse("google_start"),{"mode":"login"})
+        flow=self.client.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("totp-google-subject",self.user.email)):
+            self.assertRedirects(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),reverse("registration_account"),fetch_redirect_response=False)
+        self.assertFalse(EmailChallenge.objects.filter(user=self.user).exists())
+        self.assertContains(self.client.get(reverse("security_preferences")),"Confirm your identity")
+        self.assertNotContains(self.client.get(reverse("security_preferences")),"Link Google account")
+        self.client.logout()
+        result=self.client.post(reverse("web_login"),{"action":"login","username":self.user.email,"password":self.password})
+        self.assertContains(result,"Authenticator")
         self.assertFalse(self.client.session.get("_auth_user_id"))
-        self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":self.code()}),reverse("registration_account"))
+        self.assertTrue(EmailChallenge.objects.filter(user=self.user,method="totp").exists())
+
+    def test_google_web_rejects_unavailable_or_changed_account(self):
+        security=record_email(self.user)
+        security.google_sub="linked-subject"
+        security.save(update_fields=["google_sub"])
+        for subject,email,active,blocked in [
+            ("different-subject",self.user.email,True,False),
+            ("linked-subject","other@example.test",True,False),
+            ("linked-subject",self.user.email,False,False),
+            ("linked-subject",self.user.email,True,True),
+        ]:
+            with self.subTest(subject=subject,email=email,active=active,blocked=blocked):
+                self.users.filter(pk=self.user.pk).update(is_active=active)
+                Beneficiary.objects.filter(user=self.user).update(account_status="blocked" if blocked else "active")
+                self.client.post(reverse("google_start"),{"mode":"login"})
+                flow=self.client.session["cg_google_flow"]
+                with patch("mobile_api.google_signin.exchange",return_value=(subject,email)):
+                    self.assertRedirects(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),reverse("web_login"))
+                self.assertFalse(self.client.session.get("_auth_user_id"))
+        self.assertFalse(EmailChallenge.objects.filter(user=self.user).exists())
+
+    @override_settings(ALLOWED_HOSTS=["care-grid.duckdns.org"], CSRF_TRUSTED_ORIGINS=[])
+    def test_google_https_independent_form_and_csrf_remain_strict(self):
+        security=record_email(self.user)
+        security.google_sub="https-subject"
+        security.save(update_fields=["google_sub"])
+        client=Client(enforce_csrf_checks=True)
+        host="care-grid.duckdns.org"
+        base={"secure":True,"HTTP_HOST":host}
+        login_url=reverse("web_login")
+        referer=dict(base,HTTP_REFERER="https://"+host+login_url)
+        page=client.get(login_url,**base)
+        self.assertEqual(page["Referrer-Policy"],"same-origin")
+        self.assertContains(page,'id="googleLogin"')
+        self.assertContains(page,"img/google-g-logo.png")
+        token=re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',page.content.decode()).group(1)
+        start=reverse("google_start")
+        self.assertContains(client.post(start,{"mode":"login"},**referer),"Refresh your secure session",status_code=403)
+        data={"mode":"login","csrfmiddlewaretoken":token}
+        self.assertEqual(client.post(start,data,**dict(base,HTTP_ORIGIN="https://other.example")).status_code,403)
+        self.assertNotIn("cg_google_flow",client.session)
+        response=client.post(start,data,**referer)
+        self.assertEqual(urlsplit(response["Location"]).hostname,"accounts.google.com")
+        flow=client.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("https-subject",self.user.email)):
+            response=client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"},**base)
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(response["Location"],reverse("registration_account"))
+        self.assertEqual(response["Referrer-Policy"],"no-referrer")
+        self.assertEqual(client.session["_auth_user_id"],str(self.user.pk))
+        secure_url=reverse("security_preferences")
+        page=client.get(secure_url,**base)
+        self.assertEqual(page["Referrer-Policy"],"same-origin")
+        secure_referer=dict(base,HTTP_REFERER="https://"+host+secure_url)
+        self.assertContains(client.post(secure_url,{"action":"reauth","password":self.password,"csrfmiddlewaretoken":token},**secure_referer),"Refresh your secure session",status_code=403)
+        fresh_token=re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',page.content.decode()).group(1)
+        self.assertEqual(client.post(secure_url,{"action":"reauth","password":self.password,"csrfmiddlewaretoken":fresh_token},**secure_referer).status_code,302)
+        self.assertTrue(EmailChallenge.objects.filter(user=self.user,purpose="security").exists())
+        client.logout()
+        self.assertContains(client.post(login_url,{},**referer),"Reload sign-in page",status_code=403)
 
     def test_google_wrong_state_never_exchanges_token(self):
         self.client.post(reverse("google_start"),{"mode":"login"})
+        flow=self.client.session["cg_google_flow"]
         with patch("mobile_api.google_signin.exchange") as exchange:
             self.assertRedirects(self.client.get(reverse("google_callback"),{"state":"wrong","code":"mock-code"}),reverse("web_login"))
             exchange.assert_not_called()
+        self.assertEqual(self.client.session["cg_google_flow"],flow)
 
     def test_mobile_google_handoff_requires_private_poll_proof_and_second_factor(self):
         security=record_email(self.user)

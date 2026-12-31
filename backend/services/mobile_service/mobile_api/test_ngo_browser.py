@@ -19,6 +19,49 @@ from .models import EmailChallenge, NgoAdministrator, RegistrationApplication
 
 @skipUnless(os.getenv("CAREGRID_BROWSER_TESTS") == "1", "Browser tests run in portal CI")
 class NgoDashboardBrowserTests(StaticLiveServerTestCase):
+    @override_settings(CAREGRID_GOOGLE_CLIENT_ID="test-client-id",
+        CAREGRID_GOOGLE_CLIENT_SECRET="test-client-secret",
+        CAREGRID_PUBLIC_ORIGIN="https://care-grid.duckdns.org")
+    def test_google_button_has_logo_and_does_not_submit_password_form(self):
+        from playwright.sync_api import sync_playwright, expect
+        from urllib.parse import parse_qs, urlsplit
+        from unittest.mock import patch
+
+        # Browser automation follows real form submissions and HTTP redirects.
+        # Keep the provider destination local: Chromium may not intercept a
+        # cross-origin redirect's second request via Playwright's routing.
+        # The HTTPS backend test independently checks the real Google host.
+        provider = self.live_server_url + "/login/"
+        with patch("mobile_api.google_signin.AUTH_ENDPOINT", provider), sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(8000)
+            page.route("https://**/*", lambda route: route.abort())
+            page.goto(self.live_server_url + "/login/")
+            google = page.get_by_role("button", name="Continue with Google", exact=True)
+            expect(google).to_be_visible()
+            expect(google.locator("img")).to_be_visible()
+            self.assertGreater(google.locator("img").evaluate("(img) => img.naturalWidth"), 0)
+            page.locator("#signupTab").click()
+            expect(google).to_be_hidden()
+            page.locator("#loginTab").click()
+            expect(google).to_be_visible()
+            expect(page.locator("#password")).to_have_value("")
+            with page.expect_response(lambda response: response.url.endswith("/auth/google/start/")
+                                      and response.request.method == "POST") as submitted:
+                google.click()
+            response = submitted.value
+            self.assertEqual(response.status, 302, "Google form must POST successfully")
+            redirect_url = response.headers["location"]
+            self.assertTrue(redirect_url.startswith(provider + "?"), redirect_url)
+            page.wait_for_url(provider + "?*", wait_until="commit")
+            query = parse_qs(urlsplit(redirect_url).query)
+            self.assertEqual(query["code_challenge_method"], ["S256"])
+            self.assertEqual(query["redirect_uri"], ["https://care-grid.duckdns.org/auth/google/callback/"])
+            self.assertIn("state", query)
+            self.assertIn("nonce", query)
+            browser.close()
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_dashboard_and_provider_signup(self):
         from playwright.sync_api import sync_playwright
