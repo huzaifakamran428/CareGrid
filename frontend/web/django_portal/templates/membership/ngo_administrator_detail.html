@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}CareGrid — Manage NGO administrator{% endblock %}
+{% block site_header %}
+<nav class="navbar cg-membership cg-navbar navbar-dark px-4 py-3"><a class="navbar-brand fw-bold" href="{% url 'registration_reviews' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="bg-white rounded-3 p-1 me-2">Care<span style="color:var(--cg-amber)">Grid</span></a><div class="d-flex align-items-center gap-3"><span class="text-white small">Membership Admin</span><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm">Sign Out</button></form></div></nav>
+{% endblock %}
+{% block content %}
+<main class="container py-4 py-lg-5" style="max-width:850px">
+  <a class="btn btn-cg-outline btn-sm mb-3" href="{% url 'ngo_administrators' %}"><i class="bi bi-arrow-left me-1"></i>NGO administrators</a>
+  <h1 class="h3 fw-bold">{% if item.ngo_administrator %}Manage{% else %}Create{% endif %} NGO administrator</h1>
+  <p class="text-muted">{{ item.full_name }} · {{ item.user.email }}</p>
+  {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}">{{ message }}</div>{% endfor %}
+  <section class="cg-card p-3 p-md-4 mb-4">
+    {% if item.ngo_administrator %}
+    <h2 class="h5 fw-bold">Administrator credentials</h2>
+    <p class="small text-muted">The designated administrator can manage this NGO's operations. Updating credentials revokes existing sign-in sessions.</p>
+    <form method="post" action="{% url 'live_manage_ngo_admin' item.pk %}">
+      {% csrf_token %}<input type="hidden" name="action" value="credentials">
+      <label class="cg-label" for="email">Admin email</label><input type="email" id="email" name="email" value="{{ item.ngo_administrator.user.email }}" class="form-control form-control-cg mb-3" required maxlength="150">
+      <label class="cg-label" for="password">New password (optional)</label><input type="password" id="password" name="password" autocomplete="new-password" class="form-control form-control-cg mb-3" minlength="10" maxlength="128">
+      <label class="cg-label" for="confirmation">Confirm new password</label><input type="password" id="confirmation" name="confirm_password" autocomplete="new-password" class="form-control form-control-cg mb-3" minlength="10" maxlength="128">
+      <button class="btn btn-cg-primary">Save credentials</button>
+    </form>
+    {% else %}
+    <h2 class="h5 fw-bold">Administrator account</h2>
+    <p class="small text-muted">Use a separate, unused email and a temporary password of at least 10 characters. The administrator will sign in with email verification and will not be a system administrator.</p>
+    <form method="post" action="{% url 'live_create_ngo_admin' item.pk %}">
+      {% csrf_token %}
+      <label class="cg-label" for="email">Separate admin email</label><input type="email" id="email" name="email" class="form-control form-control-cg mb-3" required maxlength="150">
+      <label class="cg-label" for="password">Temporary password</label><input type="password" id="password" name="password" autocomplete="new-password" class="form-control form-control-cg mb-3" required minlength="10" maxlength="128">
+      <label class="cg-label" for="confirmation">Confirm password</label><input type="password" id="confirmation" name="confirm_password" autocomplete="new-password" class="form-control form-control-cg mb-3" required minlength="10" maxlength="128">
+      <button class="btn btn-cg-primary">Create administrator</button>
+    </form>
+    {% endif %}
+  </section>
+  {% if item.ngo_administrator %}
+  <section class="cg-card p-3 p-md-4 border border-danger">
+    <h2 class="h5 fw-bold">Revoke administrator access</h2><p class="small text-muted">Removing this administrator revokes access and sessions. Existing NGO records and activity history are retained.</p>
+    <form method="post" action="{% url 'live_manage_ngo_admin' item.pk %}" onsubmit="return confirm('Remove this administrator and revoke access? NGO records will be retained.')">
+      {% csrf_token %}<button class="btn btn-outline-danger" name="action" value="remove">Remove administrator</button>
+    </form>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

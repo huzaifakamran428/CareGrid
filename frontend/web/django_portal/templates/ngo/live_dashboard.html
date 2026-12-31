@@ -46,6 +46,7 @@
   {% include "ngo/task_link.html" with key="beneficiaries" label="Beneficiary records" icon="people" unlocked=True %}
   {% include "ngo/task_link.html" with key="digital-ids" label="Digital ID cards" icon="person-vcard" %}
   {% if is_ngo_admin and aid_enabled %}
+    {% include "ngo/task_link.html" with key="subsidies" label="Subsidy management" icon="wallet2" %}
     {% include "ngo/task_link.html" with key="eligibility" label="Eligibility reviews" icon="clipboard-check" %}
     {% include "ngo/task_link.html" with key="planner" label="Food allocation" icon="diagram-3" %}
   {% endif %}
@@ -63,6 +64,7 @@
       <h1 class="h4 fw-bold mb-0">
         {% if form_role == "sponsor" %}Add sponsor{% elif form_role %}Add service provider
         {% elif task_title %}{{ task_title }}
+        {% elif section == "subsidies" %}Subsidy management
         {% elif section == "eligibility" %}Eligibility reviews
         {% elif section == "planner" %}Food allocation
         {% elif section == "applications" %}Registration requests
@@ -134,6 +136,8 @@
 {% if section == 'beneficiaries' %}<form method="get" action="{% url 'registration_account' %}" class="d-flex flex-wrap gap-2 mb-3"><input type="hidden" name="section" value="beneficiaries"><input name="q" maxlength="150" class="form-control form-control-cg flex-fill" style="width:auto;min-width:180px" placeholder="Search name, email or Digital ID" aria-label="Search beneficiaries" value="{{ search_query }}"><button class="btn btn-cg-primary">Search</button><a class="btn btn-cg-outline" href="{% url 'registration_account' %}?section=beneficiaries">Clear</a></form>{% endif %}
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Digital ID</th><th>Beneficiary</th><th>Email</th><th>Account status</th><th>Card status</th>{% if section == 'beneficiaries' and application.full_access %}<th>Actions</th>{% endif %}</tr></thead><tbody>{% for person in beneficiaries %}<tr><td>{{ person.digital_id|default:"Not issued" }}</td><td>{{ person.full_name }}</td><td>{{ person.user.email }}</td><td><span class="badge {% if person.account_status == 'active' %}badge-active{% else %}badge-suspended{% endif %}">{{ person.get_account_status_display }}</span></td><td>{{ person.get_card_status_display }}</td>{% if section == 'beneficiaries' and application.full_access %}<td><button type="button" class="btn btn-cg-outline btn-sm" data-beneficiary-edit="cg-edit-{{ person.pk }}"><i class="bi bi-pencil-square me-1"></i>Edit Details</button></td>{% endif %}</tr>{% empty %}<tr><td colspan="{% if section == 'beneficiaries' and application.full_access %}6{% else %}5{% endif %}">{% if search_query %}No matching beneficiaries.{% else %}No beneficiaries assigned to this NGO yet.{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% if section == 'overview' %}<a class="btn btn-cg-outline btn-sm" href="{% url 'registration_account' %}?section=beneficiaries">View all beneficiaries</a>{% endif %}</div>
 {% if section == 'beneficiaries' %}{% include 'ngo/beneficiary_edit_dialogs.html' %}{% endif %}
+{% elif section == 'subsidies' %}
+{% include 'ngo/subsidies.html' %}
 {% elif section == 'digital-ids' %}
 {% include 'ngo/digital_cards.html' %}
 {% elif section == 'operations' %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}CareGrid — NGO administrators{% endblock %}
+{% block site_header %}
+<nav class="navbar cg-membership cg-navbar navbar-dark px-4 py-3"><a class="navbar-brand fw-bold" href="{% url 'registration_reviews' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="bg-white rounded-3 p-1 me-2">Care<span style="color:var(--cg-amber)">Grid</span></a><div class="d-flex align-items-center gap-3"><span class="text-white small">Membership Admin</span><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm">Sign Out</button></form></div></nav>
+{% endblock %}
+{% block content %}
+<main class="container py-4 py-lg-5">
+  <a class="btn btn-cg-outline btn-sm mb-3" href="{% url 'registration_reviews' %}"><i class="bi bi-arrow-left me-1"></i>Memberships</a>
+  <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-4">
+    <div><h1 class="h3 fw-bold">NGO administrators</h1><p class="text-muted mb-0">Create or manage a designated administrator for each approved NGO. Licensing and account access are managed separately.</p></div>
+    <span class="badge badge-active">{{ organizations.paginator.count }} organizations</span>
+  </div>
+  {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}">{{ message }}</div>{% endfor %}
+  <section class="cg-card p-3 p-md-4">
+    <form method="get" class="d-flex flex-wrap gap-2 mb-3"><input class="form-control form-control-cg flex-fill" style="width:auto" name="q" value="{{ query }}" maxlength="150" placeholder="NGO name or email" aria-label="Search administrators"><button class="btn btn-cg-primary">Search</button><a class="btn btn-cg-outline" href="{% url 'ngo_administrators' %}">Clear</a></form>
+    <div class="table-responsive"><table class="table align-middle"><thead><tr><th>NGO</th><th>Designated administrator</th><th>License</th><th>Actions</th></tr></thead><tbody>
+      {% for item in organizations %}<tr>
+      <td><strong>{{ item.full_name }}</strong><br><small class="text-muted">{{ item.user.email }}</small></td>
+      <td>{% if item.ngo_administrator %}{{ item.ngo_administrator.user.email }}{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+      <td><span class="badge {% if item.membership_active %}badge-active{% else %}badge-suspended{% endif %}">{{ item.license_status }}</span></td>
+      <td><a class="btn btn-cg-outline btn-sm" href="{% url 'ngo_administrator_detail' item.pk %}">{% if item.ngo_administrator %}Manage administrator{% else %}Create administrator{% endif %}</a></td></tr>
+      {% empty %}<tr><td colspan="4">No matching approved NGOs.</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="d-flex align-items-center gap-2">
+      {% if organizations.has_previous %}<a class="btn btn-cg-outline btn-sm" href="?q={{ query|urlencode }}&amp;page={{ organizations.previous_page_number }}">Previous</a>{% endif %}
+      <span class="small text-muted">Page {{ organizations.number }} of {{ organizations.paginator.num_pages }}</span>
+      {% if organizations.has_next %}<a class="btn btn-cg-outline btn-sm" href="?q={{ query|urlencode }}&amp;page={{ organizations.next_page_number }}">Next</a>{% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}

@@ -98,7 +98,16 @@ void main() {
                 'full_name': 'Portal User',
                 'cnic': 'Not recorded',
                 'address': 'City',
-                'issued_at': '2026-01-20'
+                'issued_at': '2026-01-20',
+                'ngo_name': 'Portal NGO',
+                'subsidy': {
+                  'status': 'active',
+                  'medicine_percent': 40,
+                  'lab_percent': 75,
+                  'monthly_limit': 12345,
+                  'effective_from': '2026-01-21T00:00:00Z',
+                  'valid_through': '2030-01-01'
+                }
               });
             if (path.endsWith('/workflows/lab/')) {
               if (r.method == 'POST') {
@@ -147,6 +156,11 @@ void main() {
       expect(find.textContaining('Rs. 12,045 / Rs. 12,345'), findsOneWidget);
       await press('Open Digital ID Pass');
       expect(find.text('Copy Digital ID'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Medicine subsidy'), 100);
+      await tester.pumpAndSettle();
+      expect(find.text('40%'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
+      expect(find.text('Subsidy status: Active'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, -550));

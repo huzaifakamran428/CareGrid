@@ -37,6 +37,16 @@ class PersonalSubsidyRate(models.Model):
         decimal_places=2,
     )
 
+    # NULL is a legacy rate: the original percentage applies to that category.
+    medicine_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    lab_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+
+    def percent_for(self, kind):
+        if kind not in ("medicine", "lab"):
+            raise ValueError("Unknown subsidy category")
+        value = getattr(self, kind + "_percentage")
+        return self.percentage if value is None else value
+
     status = models.CharField(
         max_length=16,
         choices=Status.choices,
@@ -79,6 +89,16 @@ class PersonalSubsidyRate(models.Model):
                     percentage__lte=100,
                 ),
                 name='finance_personal_rate_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(medicine_percentage__isnull=True) | models.Q(
+                    medicine_percentage__gte=0, medicine_percentage__lte=100),
+                name='finance_medicine_rate_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(lab_percentage__isnull=True) | models.Q(
+                    lab_percentage__gte=0, lab_percentage__lte=100),
+                name='finance_lab_rate_range',
             ),
             models.CheckConstraint(
                 condition=(
