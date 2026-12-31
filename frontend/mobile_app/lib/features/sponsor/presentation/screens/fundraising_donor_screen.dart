@@ -1,3 +1,4 @@
+import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
@@ -140,6 +141,7 @@ class _FundraisingState extends State<FundraisingDonorScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const DeliveryRoute(inverse: true),
                   Text(
                     'FOOD SUPPORT',
                     style: TextStyle(
