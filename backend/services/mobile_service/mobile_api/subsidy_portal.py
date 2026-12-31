@@ -1,0 +1,192 @@
+"""CAR-211: tenant-scoped assignment of versioned medicine and laboratory subsidies."""
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+
+from django import forms
+from django.conf import settings
+from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import OuterRef, Q, Subquery
+from django.http import HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from services.finance_service.apps.live_workflows.models import PersonalSubsidyRate, MonthlySubsidyBudget
+from services.finance_service.apps.live_workflows.rate_periods import current_rate
+from .eligibility import LOCAL, cases, today
+from .models import Beneficiary, NgoAdministrator, NgoActivity
+from .welfare import authorize_budget, lock_scope, usage
+from .workflow_common import audit, context, notice, require
+
+PRESETS = (0, 25, 40, 50, 75, 100)
+
+
+class AssignmentForm(forms.Form):
+    medicine_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
+    lab_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
+    monthly_limit = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
+    status = forms.ChoiceField(choices=PersonalSubsidyRate.Status.choices, required=False)
+    valid_through = forms.DateField(required=False)
+    reason = forms.CharField(max_length=500)
+    version = forms.IntegerField(min_value=0)
+
+
+class BudgetForm(forms.Form):
+    amount = forms.DecimalField(min_value=0, max_digits=12, decimal_places=2)
+
+
+def admin_context(request):
+    ctx = context(request.user)
+    require(ctx, "ngo", write=True)
+    if request.session.get("cg_membership_version", 0) != ctx.ngo.membership_access_version:
+        raise PermissionDenied("Sign in again.")
+    return ctx
+
+
+def assigned_rates(ngo, people):
+    """Return the latest started rate including expired periods, in one query."""
+    now = timezone.now()
+    latest = PersonalSubsidyRate.objects.filter(
+        ngo=ngo, beneficiary_id=OuterRef("beneficiary_id"), effective_from__lte=now,
+    ).order_by("-effective_from", "-pk").values("pk")[:1]
+    rows = PersonalSubsidyRate.objects.filter(
+        ngo=ngo, beneficiary__in=people, pk=Subquery(latest),
+    )
+    return {row.beneficiary_id: row for row in rows}
+
+
+def card_subsidy(ngo, person, rate, eligible):
+    """Nominal assignment and effective rates are distinct; no guaranteed payment."""
+    expired = bool(rate and rate.effective_until and rate.effective_until <= timezone.now())
+    active = bool(ngo.full_access and eligible and rate and not expired and rate.status == "active")
+    status = ("unassigned" if rate is None else "expired" if expired else
+              "suspended" if rate.status == "suspended" else "active" if active else "inactive")
+    return {
+        "assigned": rate is not None,
+        "active": active,
+        "status": status,
+        "medicine_percentage": rate.percent_for("medicine") if rate else None,
+        "lab_percentage": rate.percent_for("lab") if rate else None,
+        "medicine_percent": rate.percent_for("medicine") if active else Decimal("0"),
+        "lab_percent": rate.percent_for("lab") if active else Decimal("0"),
+        "monthly_limit": person.monthly_limit,
+        "effective_from": rate.effective_from if rate else None,
+        "effective_until": rate.effective_until if rate else None,
+        "valid_through": (rate.effective_until.astimezone(LOCAL).date() - timedelta(days=1)
+                          if rate and rate.effective_until and rate.effective_until.astimezone(LOCAL).time() == time.min
+                          else rate.effective_until.astimezone(LOCAL).date() if rate and rate.effective_until else None),
+    }
+
+
+def attach_card_subsidies(ngo, people):
+    people = list(people)
+    rates = assigned_rates(ngo, people)
+    reviews = cases(ngo, people)
+    for person in people:
+        person.subsidy = card_subsidy(ngo, person, rates.get(person.pk), reviews[person.pk].eligible)
+        person.subsidy_rate = rates.get(person.pk) if person.subsidy["status"] != "expired" else None
+    return people
+
+
+def section_context(request, ngo):
+    people = Beneficiary.objects.filter(ngo_reference=str(ngo.pk)).select_related("user").order_by("full_name", "pk")
+    query = request.GET.get("q", "").strip()[:150]
+    if query:
+        people = people.filter(Q(full_name__icontains=query) | Q(digital_id__icontains=query) | Q(user__email__icontains=query))
+    page = Paginator(people, 15).get_page(request.GET.get("page"))
+    page.object_list = attach_card_subsidies(ngo, page.object_list)
+    month = today().replace(day=1)
+    budget = MonthlySubsidyBudget.objects.filter(ngo=ngo, month=month).first()
+    committed = usage(ngo, month)
+    return {
+        "subsidy_people": page, "subsidy_presets": PRESETS, "subsidy_query": query,
+        "subsidy_month": month, "subsidy_budget": budget.amount if budget else Decimal("0"),
+        "subsidy_committed": committed,
+        "subsidy_available": max(Decimal("0"), (budget.amount if budget else Decimal("0")) - committed),
+    }
+
+
+@transaction.atomic
+def assign(ctx, person_id, data):
+    require(ctx, "ngo", write=True)
+    ngo = lock_scope(ctx)
+    if not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
+        raise PermissionDenied("NGO administrator required.")
+    person = get_object_or_404(Beneficiary.objects.select_for_update(), ngo_reference=str(ngo.pk), pk=person_id)
+    form = AssignmentForm(data)
+    if not form.is_valid():
+        raise ValidationError("; ".join(f"{key}: {error}" for key, errors in form.errors.items() for error in errors))
+    values = form.cleaned_data
+    now = timezone.now()
+    previous = current_rate(ngo, person, now)
+    if values["version"] != (previous.pk if previous else 0):
+        raise ValidationError("The assignment has changed. Reload and try again.")
+    if PersonalSubsidyRate.objects.filter(ngo=ngo, beneficiary=person, effective_from__gt=now).exists():
+        raise ValidationError("A future assignment already exists. Review that schedule before making changes.")
+    valid_through = values["valid_through"]
+    if valid_through and (valid_through < today() or valid_through.year >= 9999):
+        raise ValidationError("Choose a validity date on or after today.")
+    until = datetime.combine(valid_through + timedelta(days=1), time.min, LOCAL) if valid_through else None
+    committed = usage(ngo, today().replace(day=1), beneficiary=person.user)
+    if values["monthly_limit"] < committed:
+        raise ValidationError("The monthly limit cannot be below already committed subsidy.")
+    if previous:
+        if previous.effective_from >= now:
+            raise ValidationError("Please retry the assignment.")
+        previous.effective_until = now
+        previous.closed_by = ctx.user
+        previous.closed_at = now
+        previous.save(update_fields=["effective_until", "closed_by", "closed_at"])
+    row = PersonalSubsidyRate.objects.create(
+        ngo=ngo, beneficiary=person, percentage=values["medicine_percentage"],
+        medicine_percentage=values["medicine_percentage"], lab_percentage=values["lab_percentage"],
+        effective_from=now, effective_until=until, status=values["status"] or "active",
+        reason=values["reason"], recorded_by=ctx.user,
+    )
+    person.monthly_limit = values["monthly_limit"]
+    person.save(update_fields=["monthly_limit", "updated_at"])
+    audit(ctx, "subsidy.rate.assign", row)
+    NgoActivity.objects.create(ngo=ngo, actor=ctx.user, action="subsidy_rate_assigned",
+                               beneficiary_reference=str(person.pk))
+    notice(person.user, "Your NGO updated your medicine and laboratory subsidy. Open your Digital ID for current coverage.")
+    return row
+
+
+@never_cache
+@require_POST
+def assign_view(request, pk):
+    if settings.CAREGRID_SHARED_CORE:
+        return HttpResponseForbidden()
+    try:
+        ctx = admin_context(request)
+        assign(ctx, pk, request.POST)
+        messages.success(request, "Medicine and laboratory subsidy assignments saved.")
+    except PermissionDenied:
+        return HttpResponseForbidden("NGO administrator access required.")
+    except ValidationError as exc:
+        messages.error(request, str(exc.detail))
+    return redirect(reverse("registration_account") + "?section=subsidies")
+
+
+@never_cache
+@require_POST
+def budget_view(request):
+    if settings.CAREGRID_SHARED_CORE:
+        return HttpResponseForbidden()
+    try:
+        ctx = admin_context(request)
+        form = BudgetForm(request.POST)
+        if not form.is_valid():
+            raise ValidationError("Enter a valid non-negative PKR budget.")
+        authorize_budget(ctx, today().replace(day=1), form.cleaned_data["amount"])
+        messages.success(request, "Current-month subsidy budget authorized.")
+    except PermissionDenied:
+        return HttpResponseForbidden("NGO administrator access required.")
+    except ValidationError as exc:
+        messages.error(request, str(exc.detail))
+    return redirect(reverse("registration_account") + "?section=subsidies")

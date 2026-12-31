@@ -36,9 +36,14 @@
       <div class="cg-id-field"><dt>Digital ID</dt><dd class="cg-id-code">{{ person.digital_id }}</dd></div>
       <div class="cg-id-field"><dt>CNIC</dt><dd>{{ person.cnic|default:"Not recorded" }}</dd></div>
       <div class="cg-id-field"><dt>Residential address</dt><dd>{{ person.address|default:"Not recorded" }}</dd></div>
+      <div class="cg-id-field"><dt>Medicine subsidy</dt><dd>{{ person.subsidy.medicine_percent|floatformat:"-2" }}%{% if person.subsidy.assigned and not person.subsidy.active %} (inactive){% endif %}</dd></div>
+      <div class="cg-id-field"><dt>Laboratory subsidy</dt><dd>{{ person.subsidy.lab_percent|floatformat:"-2" }}%{% if person.subsidy.assigned and not person.subsidy.active %} (inactive){% endif %}</dd></div>
+      <div class="cg-id-field"><dt>Monthly subsidy limit</dt><dd>PKR {{ person.subsidy.monthly_limit|floatformat:2 }}</dd></div>
+      <div class="cg-id-field"><dt>Subsidy status</dt><dd>{{ person.subsidy.status|capfirst }}</dd></div>
+      {% if person.subsidy.assigned %}<div class="cg-id-field"><dt>Subsidy validity</dt><dd>{{ person.subsidy.effective_from|date:"d M Y" }} — {{ person.subsidy.valid_through|date:"d M Y"|default:"No fixed end date" }}</dd></div>{% endif %}
     </dl></div>
     <div class="cg-id-footer"><div><span class="cg-id-caption">Issued</span><br><strong>{{ person.issued_at|date:"d M Y" }}</strong></div><div><span class="cg-id-caption">Expires</span><br><strong>{{ person.expires_at|date:"d M Y"|default:"Not set" }}</strong></div></div>
-  </article><p class="small text-muted mt-3 mb-0">Internal CareGrid record · not a government identity document or independently verifiable credential.</p></div>
+  </article><p class="small text-muted mt-3 mb-0">Subsidies depend on current eligibility, available allowance and authorized NGO funds. Internal CareGrid record, not a government identity document.</p></div>
 </dialog>{% endif %}
 {% endfor %}
 <script>document.querySelectorAll('[data-card-dialog]').forEach(button=>button.addEventListener('click',()=>{const dialog=document.getElementById(button.dataset.cardDialog);if(!dialog)return;const photo=dialog.querySelector('[data-photo-src]');if(photo&&!photo.src){photo.addEventListener('load',()=>photo.hidden=false,{once:true});photo.addEventListener('error',()=>photo.hidden=true,{once:true});photo.src=photo.dataset.photoSrc;}dialog.showModal();}));</script>

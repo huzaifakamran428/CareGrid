@@ -4,7 +4,7 @@ from django.urls import include, path
 
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
-    from mobile_api import portal, registration_portal, aid_portal
+    from mobile_api import portal, registration_portal, aid_portal, subsidy_portal
     from mobile_api.workflow_api import workspace
     from mobile_api.ngo_sections import register_partner
     urlpatterns += [
@@ -15,11 +15,15 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("account/", registration_portal.account, name="registration_account"),
         path("account/select-ngo/", registration_portal.select_ngo, name="registration_select_ngo"),
         path("ngo/aid/", aid_portal.submit, name="live_ngo_aid"),
+        path("ngo/subsidies/<int:pk>/assign/", subsidy_portal.assign_view, name="live_assign_subsidy"),
+        path("ngo/subsidies/budget/", subsidy_portal.budget_view, name="live_subsidy_budget"),
         path("ngo/partners/register/", register_partner, name="ngo_register_partner"),
         path("ngo/beneficiaries/register/", registration_portal.ngo_register_beneficiary, name="live_ngo_register_beneficiary"),
         path("ngo/beneficiaries/<int:pk>/action/", registration_portal.ngo_beneficiary_action, name="live_ngo_beneficiary_action"),
         path("ngo/beneficiaries/<int:pk>/photo/", registration_portal.ngo_beneficiary_photo, name="live_ngo_beneficiary_photo"),
         path("ngo/beneficiaries/<int:pk>/edit/", registration_portal.ngo_beneficiary_edit, name="live_ngo_beneficiary_edit"),
+        path("membership/administrators/", registration_portal.ngo_administrators, name="ngo_administrators"),
+        path("membership/administrators/<uuid:pk>/", registration_portal.ngo_administrator_detail, name="ngo_administrator_detail"),
         path("membership/<uuid:pk>/administrator/", registration_portal.create_ngo_admin, name="live_create_ngo_admin"),
         path("membership/<uuid:pk>/administrator/manage/", registration_portal.manage_ngo_admin, name="live_manage_ngo_admin"),
         path("ngo/workspace/action/", registration_portal.ngo_workspace_action, name="live_ngo_workspace_action"),

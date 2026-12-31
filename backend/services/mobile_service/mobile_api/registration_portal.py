@@ -179,7 +179,7 @@ def account(request):
     return render(request,"registration/account.html",{"application":app,"membership":membership,"signup_ngos":eligible_ngos(app.role) if app.role != "ngo" and app.status=="pending" and not app.requested_ngo_id else []})
 
 MODULES = {key: title for key, title, _, _ in SERVICE_TASKS}
-PREMIUM = set(TITLES) | {"operations", "digital-ids", "eligibility", "planner"}
+PREMIUM = set(TITLES) | {"operations", "digital-ids", "eligibility", "planner", "subsidies"}
 
 
 def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_role=None):
@@ -192,7 +192,7 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
     is_ngo_admin=NgoAdministrator.objects.filter(ngo=app,user=request.user).exists()
     if section in (PREMIUM|{"register","applications"}) and not app.full_access:
         return HttpResponseForbidden("Full access requires the first five trial days or an active annual license.")
-    if section in ("operations","applications","eligibility","planner") and not is_ngo_admin:
+    if section in ("operations","applications","eligibility","planner","subsidies") and not is_ngo_admin:
         return HttpResponseForbidden("NGO administrator required.")
     if section not in ({"overview","register","beneficiaries","license","applications"}|PREMIUM):
         section="overview"
@@ -211,9 +211,15 @@ def ngo_dashboard(request,app,errors=None,form_values=None,status=200,*,partner_
                 person.display_card_status="Not issued"
             elif person.card_status=="active" and person.expires_at and person.expires_at<today:
                 person.display_card_status="Expired"
+    if section=="digital-ids":
+        from .subsidy_portal import attach_card_subsidies
+        shown=attach_card_subsidies(app, shown)
     module_records=NgoWorkspaceRecord.objects.filter(ngo=app).exclude(state="archived")
     task_data = section_data(request, app, section, is_ngo_admin, partner_role)
     task_data["aid_enabled"] = True
+    if section == "subsidies":
+        from .subsidy_portal import section_context
+        task_data.update(section_context(request, app))
     if section == "overview" and is_ngo_admin and app.full_access:
         from .eligibility import cases
         task_data["pending_reviews"] = sum(c.status != "Confirmed" for c in cases(app, records).values())
@@ -309,6 +315,31 @@ def ngo_register_beneficiary(request):
     return redirect("registration_account")
 
 @never_cache
+def ngo_administrators(request):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    query=request.GET.get("q", "").strip()[:150]
+    organizations=Application.objects.filter(role="ngo", status="approved").select_related(
+        "user", "ngo_administrator__user").order_by("full_name", "pk")
+    if query:
+        organizations=organizations.filter(Q(full_name__icontains=query) | Q(user__email__icontains=query) |
+                                           Q(ngo_administrator__user__email__icontains=query))
+    return render(request, "membership/ngo_administrators.html", {
+        "organizations":Paginator(organizations, 20).get_page(request.GET.get("page")), "query":query})
+
+
+@never_cache
+def ngo_administrator_detail(request, pk):
+    if not membership_admin(request.user):
+        return HttpResponseForbidden()
+    item=get_object_or_404(Application.objects.select_related("user", "ngo_administrator__user"),
+                           pk=pk, role="ngo", status="approved")
+    return render(request, "membership/ngo_administrator_detail.html", {"item":item})
+
+
+@never_cache
 @require_POST
 def create_ngo_admin(request,pk):
     if not membership_admin(request.user):
@@ -321,7 +352,7 @@ def create_ngo_admin(request,pk):
         return HttpResponseForbidden()
     except ValidationError as exc:
         messages.error(request," ".join(exc.messages))
-    return redirect("registration_reviews")
+    return redirect("ngo_administrator_detail", pk=pk)
 
 @never_cache
 @require_POST
@@ -336,7 +367,7 @@ def manage_ngo_admin(request,pk):
         return HttpResponseForbidden()
     except ValidationError as exc:
         messages.error(request," ".join(exc.messages))
-    return redirect("registration_reviews")
+    return redirect("ngo_administrator_detail", pk=pk)
 
 @never_cache
 @require_POST

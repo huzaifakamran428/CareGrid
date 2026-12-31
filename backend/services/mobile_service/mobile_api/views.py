@@ -136,7 +136,17 @@ class DigitalID(APIView):
             card_status = "not_issued"
         elif card_status == "active" and p.expires_at and p.expires_at < timezone.localdate():
             card_status = "expired"
+        from .subsidy_portal import attach_card_subsidies
+        from .workflow_common import context
+        subsidy = None
+        try:
+            ctx = context(request.user)
+        except PermissionDenied:
+            pass  # Legacy or unavailable NGO: never advertise an active entitlement.
+        else:
+            if ctx.role == "beneficiary":
+                subsidy = attach_card_subsidies(ctx.ngo, [p])[0].subsidy
         return Response({"digital_id": p.digital_id, "status": card_status,
                          "full_name": p.full_name, "cnic": p.cnic, "address": p.address,
                          "ngo_name": p.ngo_name, "issued_at": p.issued_at, "expires_at": p.expires_at,
-                         "updated_at": p.updated_at.isoformat()})
+                         "updated_at": p.updated_at.isoformat(), "subsidy": subsidy})

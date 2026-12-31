@@ -41,11 +41,13 @@ def allowance(beneficiary,ngo,*,exclude_booking=None,exclude_prescription=None,m
     funds=max(ZERO,(budget.amount if budget else ZERO)-total_used)
     rate=current_rate(ngo,beneficiary)
     eligible=cases(ngo,[beneficiary])[beneficiary.pk].eligible
-    percent=rate.percentage if rate and rate.status=="active" and eligible else ZERO
+    active=rate and rate.status=="active" and eligible
+    lab_percent=rate.percent_for("lab") if active else ZERO
+    medicine_percent=rate.percent_for("medicine") if active else ZERO
     return dict(month=month,limit=beneficiary.monthly_limit,used=used,
                 balance=max(ZERO,beneficiary.monthly_limit-used),
-                funds=funds,lab_percent=percent,medicine_percent=percent,
-                rate_id=rate.pk if rate else None,rate_percent=percent,eligible=eligible)
+                funds=funds,lab_percent=lab_percent,medicine_percent=medicine_percent,
+                rate_id=rate.pk if rate else None,rate_percent=medicine_percent,eligible=eligible)
 
 def quote(plan,price,kind):
     price=Decimal(str(price))
@@ -70,7 +72,7 @@ def record_quote(obj,plan,price,kind):
     obj.subsidy=detail["subsidy"]
     obj.funding_month=plan["month"]
     obj.subsidy_rate_id=plan["rate_id"]
-    obj.subsidy_rate_percent=plan["rate_percent"]
+    obj.subsidy_rate_percent=plan[kind+"_percent"]
     obj.subsidy_cap_reason=detail["reason"]
 
 def confirm_quote(obj,person,ngo,kind,price):
@@ -78,7 +80,7 @@ def confirm_quote(obj,person,ngo,kind,price):
     if obj.subsidy_rate_percent is None: return
     exclude=dict(exclude_booking=obj.pk) if kind=="lab" else dict(exclude_prescription=obj.pk)
     plan=allowance(person,ngo,month=obj.funding_month,**exclude)
-    if (plan["rate_id"]!=obj.subsidy_rate_id or plan["rate_percent"]!=obj.subsidy_rate_percent
+    if (plan["rate_id"]!=obj.subsidy_rate_id or plan[kind+"_percent"]!=obj.subsidy_rate_percent
             or discount(plan,price,kind)!=obj.subsidy):
         raise ValidationError("Subsidy quote changed. Cancel and obtain a fresh quote.")
 

@@ -43,6 +43,8 @@ def rate_summary(ngo, beneficiary, at=None):
     return {
         'status': rate.status,
         'percentage': rate.percentage,
+        'medicine_percentage': rate.percent_for('medicine'),
+        'lab_percentage': rate.percent_for('lab'),
         'effective_from': rate.effective_from,
         'effective_until': rate.effective_until,
     }
