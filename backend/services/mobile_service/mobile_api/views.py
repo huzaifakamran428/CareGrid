@@ -4,6 +4,10 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import make_password, check_password
 from .email_delivery import account_greeting_name, send_verification_code
 from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.http import HttpResponse
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
@@ -14,7 +18,7 @@ from .models import Beneficiary, EmailChallenge, MobileSession, RegistrationAppl
 from .roles import mobile_role
 from django.conf import settings
 from . import core
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 class LoginInput(serializers.Serializer):
     email = serializers.EmailField(max_length=150)
@@ -150,3 +154,48 @@ class DigitalID(APIView):
                          "full_name": p.full_name, "cnic": p.cnic, "address": p.address,
                          "ngo_name": p.ngo_name, "issued_at": p.issued_at, "expires_at": p.expires_at,
                          "updated_at": p.updated_at.isoformat(), "subsidy": subsidy})
+
+
+@method_decorator(never_cache, name="dispatch")
+class DigitalIDPhoto(APIView):
+    """Return only the authenticated beneficiary's current card photograph.
+
+    Use a small, normalized JPEG, never an original registration document,
+    arbitrary record ID, public URL or persistent client-side photo storage.
+    A missing or inactive card is not a session failure.
+    """
+
+    def get(self, request):
+        from .eligibility import today
+        from .photos import current_photo, normalize_photo
+        from .workflow_common import context
+
+        if settings.CAREGRID_SHARED_CORE:
+            core.require_snapshot(request.user)
+            raise NotFound("No card photograph available.")
+        person = current_profile(request)
+        if not (person.digital_id and person.digital_id.strip()
+                and person.card_status == "active" and person.issued_at
+                and person.expires_at and person.issued_at <= today() <= person.expires_at):
+            raise NotFound("No card photograph available.")
+        try:
+            ctx = context(request.user)
+        except PermissionDenied:
+            # Legacy local records without an approved tenant have no photo route.
+            raise NotFound("No card photograph available.")
+        if ctx.role != "beneficiary" or str(ctx.ngo.pk) != person.ngo_reference:
+            raise PermissionDenied("Beneficiary role required.")
+        try:
+            photo = current_photo(person, ctx.ngo)
+            if photo:
+                photo = normalize_photo(photo, thumbnail_size=(192, 256))
+        except ValidationError:
+            photo = None
+        if not photo:
+            raise NotFound("No card photograph available.")
+        response = HttpResponse(photo, content_type="image/jpeg")
+        response["Content-Disposition"] = 'inline; filename="digital-id-photo.jpg"'
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response

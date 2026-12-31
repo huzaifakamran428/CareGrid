@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import Login, Verify, Logout, Profile, AccountStatus, DigitalID
+from .views import Login, Verify, Logout, Profile, AccountStatus, DigitalID, DigitalIDPhoto
 from .registration import Signup, SignupNgos
 urlpatterns = [
     path("auth/signup/", Signup.as_view()),
@@ -7,6 +7,7 @@ urlpatterns = [
     path("auth/login/", Login.as_view()), path("auth/verify/", Verify.as_view()),
     path("auth/logout/", Logout.as_view()), path("beneficiary/me/", Profile.as_view()),
     path("beneficiary/me/status/", AccountStatus.as_view()), path("beneficiary/me/digital-id/", DigitalID.as_view()),
+    path("beneficiary/me/digital-id/photo/", DigitalIDPhoto.as_view(), name="mobile_digital_id_photo"),
 ]
 
 from .support import Complaints
