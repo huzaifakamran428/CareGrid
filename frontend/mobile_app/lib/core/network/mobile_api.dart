@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -155,6 +156,50 @@ class MobileApi {
   Future<Map<String, dynamic>> profile() => request('beneficiary/me/');
   Future<Map<String, dynamic>> status() => request('beneficiary/me/status/');
   Future<Map<String, dynamic>> digitalId() => request('beneficiary/me/digital-id/');
+
+  /// Fetch the current account's display thumbnail only. Never put bearer
+  /// credentials in a URL or use a redirect/public photo endpoint.
+  Future<Uint8List?> digitalIdPhoto() async {
+    if (_token == null) throw const MobileApiException('Sign in required.', 401);
+    const maxPhotoBytes = 256 * 1024;
+    try {
+      return await (() async {
+        final req = http.Request('GET', _uri('beneficiary/me/digital-id/photo/'));
+        req.followRedirects = false;
+        req.headers.addAll({
+          'Accept': 'image/jpeg, application/json',
+          'Authorization': 'Bearer $_token',
+        });
+        final response = await _client.send(req);
+        if (response.statusCode != 200 ||
+            response.headers['content-type']?.split(';').first != 'image/jpeg' ||
+            (response.contentLength ?? 0) > maxPhotoBytes) {
+          // Close a rejected response without waiting on stream cancellation.
+          // In particular an empty 404 must immediately clear the portrait.
+          response.stream.listen((_) {}).cancel().ignore();
+          if (response.statusCode == 401 || response.statusCode == 403) {
+            throw MobileApiException('Account access restricted.', response.statusCode);
+          }
+          return null;
+        }
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response.stream) {
+          if (bytes.length + chunk.length > maxPhotoBytes) return null;
+          bytes.add(chunk);
+        }
+        final photo = bytes.takeBytes();
+        return photo.length >= 4 && photo[0] == 0xff && photo[1] == 0xd8 &&
+                photo[photo.length - 2] == 0xff && photo.last == 0xd9
+            ? photo : null;
+      })().timeout(const Duration(seconds: 8));
+    } on MobileApiException {
+      rethrow;
+    } catch (_) {
+      // A missing or temporarily unavailable photo must not hide the card.
+      return null;
+    }
+  }
+
 
   String _workflowError(http.Response response) {
     if (response.statusCode >= 500) return 'Service temporarily unavailable.';

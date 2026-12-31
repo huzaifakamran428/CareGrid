@@ -4,6 +4,8 @@ import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:caregrid_mobile/features/ai_studio/presentation/screens/ai_studio.dart';
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'live_dashboard.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +32,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
   final _code = TextEditingController();
   final _form = GlobalKey<FormState>();
   Map<String, dynamic>? _profile, _card;
+  Uint8List? _photo;
   String? _challenge, _error;
   bool _busy = true, _remember = false, _refreshing = false;
   int _generation = 0;
@@ -91,9 +94,15 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
           ? await _api.digitalId()
           : <String, dynamic>{};
       if (!mounted || generation != _generation) return;
+      final photo = card['status'] == 'active'
+          ? await _api.digitalIdPhoto()
+          : null;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _profile = profile;
         _card = card;
+        // Reuse identical bytes to avoid churning Flutter's in-memory cache.
+        if (!listEquals(_photo, photo)) _photo = photo;
         _error = null;
       });
     } on MobileApiException catch (e) {
@@ -113,6 +122,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
         setState(() {
           _profile = null;
           _card = null;
+          _photo = null;
           _error = e.message;
         });
     } finally {
@@ -169,6 +179,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
       _busy = true;
       _profile = null;
       _card = null;
+      _photo = null;
       _error = null;
     });
     try {
@@ -260,6 +271,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
   Widget _cardView() => LiveDigitalIdCard(
         card: _card ?? const {},
         profile: _profile ?? const {},
+        photo: _photo,
       );
 
   Widget _field(String label, String key) => ListTile(

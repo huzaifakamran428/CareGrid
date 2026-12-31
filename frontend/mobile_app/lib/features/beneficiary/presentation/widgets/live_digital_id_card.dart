@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/brand_tokens.dart';
@@ -10,9 +12,11 @@ class LiveDigitalIdCard extends StatelessWidget {
     super.key,
     required this.card,
     required this.profile,
+    this.photo,
   });
 
   final Data card, profile;
+  final Uint8List? photo;
 
   String _value(String key, [String fallback = 'Not recorded']) =>
       card[key]?.toString().trim().isNotEmpty == true
@@ -155,8 +159,10 @@ class LiveDigitalIdCard extends StatelessWidget {
                             border: Border.all(color: CareGridPalette.mintBorder),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.person_outline,
-                              color: CareGridPalette.primary, size: 32),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(9),
+                            child: _CardPortrait(photo: active ? photo : null),
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(child: Column(
@@ -222,6 +228,57 @@ class LiveDigitalIdCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+// The thumbnail is held only for the live card. Evict decoded images when
+// replaced, blocked or signed out rather than leaving them in the image cache.
+class _CardPortrait extends StatefulWidget {
+  const _CardPortrait({required this.photo});
+  final Uint8List? photo;
+
+  @override
+  State<_CardPortrait> createState() => _CardPortraitState();
+}
+
+class _CardPortraitState extends State<_CardPortrait> {
+  static const _fallback = Icon(
+    Icons.person_outline,
+    key: ValueKey('digital-id-photo-fallback'),
+    color: CareGridPalette.primary,
+    size: 32,
+  );
+
+  @override
+  void didUpdateWidget(covariant _CardPortrait oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previous = oldWidget.photo;
+    if (previous != null && !identical(previous, widget.photo)) {
+      MemoryImage(previous).evict();
+    }
+  }
+
+  @override
+  void dispose() {
+    final photo = widget.photo;
+    if (photo != null) MemoryImage(photo).evict();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = widget.photo;
+    if (photo == null || photo.isEmpty) return _fallback;
+    return Image(
+      key: const ValueKey('digital-id-photo'),
+      image: MemoryImage(photo),
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      semanticLabel: 'Beneficiary photograph',
+      errorBuilder: (context, error, stackTrace) => _fallback,
     );
   }
 }

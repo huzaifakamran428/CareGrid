@@ -9,7 +9,7 @@ from .models import Beneficiary, BeneficiaryPhoto, NgoActivity, NgoAdministrator
 
 MAX_BYTES=5*1024*1024
 
-def normalize_photo(data):
+def normalize_photo(data, *, thumbnail_size=(600,800)):
     if not data or len(data)>MAX_BYTES:
         raise ValidationError("Choose a JPEG or PNG photograph no larger than 5 MB.")
     try:
@@ -23,7 +23,7 @@ def normalize_photo(data):
                 image.verify()
             with Image.open(BytesIO(data)) as image:
                 image=ImageOps.exif_transpose(image)
-                image.thumbnail((600,800))
+                image.thumbnail(thumbnail_size)
                 rgb=Image.new("RGB",image.size,"white")
                 rgba=image.convert("RGBA")
                 rgb.paste(rgba,mask=rgba.getchannel("A"))
