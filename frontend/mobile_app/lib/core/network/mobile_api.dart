@@ -174,7 +174,9 @@ class MobileApi {
         if (response.statusCode != 200 ||
             response.headers['content-type']?.split(';').first != 'image/jpeg' ||
             (response.contentLength ?? 0) > maxPhotoBytes) {
-          await response.stream.listen((_) {}).cancel();
+          // Close a rejected response without waiting on stream cancellation.
+          // In particular an empty 404 must immediately clear the portrait.
+          response.stream.listen((_) {}).cancel().ignore();
           if (response.statusCode == 401 || response.statusCode == 403) {
             throw MobileApiException('Account access restricted.', response.statusCode);
           }
