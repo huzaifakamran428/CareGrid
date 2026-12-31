@@ -26,7 +26,7 @@ class LiveDigitalIdCard extends StatelessWidget {
 
   Widget _rate(String label, IconData icon, String value) => Expanded(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
           decoration: BoxDecoration(
             color: CareGridPalette.paleMint,
             border: Border.all(color: CareGridPalette.mintBorder),
@@ -41,13 +41,13 @@ class LiveDigitalIdCard extends StatelessWidget {
                 Flexible(
                   child: Text(label,
                       style: const TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w700)),
+                          fontSize: 10, height: 1.15, fontWeight: FontWeight.w700)),
                 ),
               ]),
               const SizedBox(height: 2),
               Text(value,
                   style: const TextStyle(
-                      fontSize: 22,
+                      fontSize: 20, height: 1.1,
                       fontWeight: FontWeight.w800,
                       color: CareGridPalette.primaryDeep)),
             ],
@@ -96,55 +96,60 @@ class LiveDigitalIdCard extends StatelessWidget {
                 decoration: const BoxDecoration(
                   gradient: CareGridPalette.headerGradient,
                 ),
-                padding: const EdgeInsets.all(11),
-                child: Row(children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Image.asset('assets/images/caregrid_logo.png'),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('CareGrid · Digital ID',
-                          style: TextStyle(color: Colors.white, fontSize: 11)),
-                      Text(issuer,
-                          style: const TextStyle(color: Colors.white,
-                              fontSize: 13, fontWeight: FontWeight.w800)),
-                    ],
-                  )),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .16),
-                        borderRadius: BorderRadius.circular(20),
+                padding: const EdgeInsets.fromLTRB(11, 8, 11, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Image.asset('assets/images/caregrid_logo.png'),
                       ),
-                      child: Text(cardStatus.replaceAll('_', ' ').toUpperCase(),
-                          style: const TextStyle(color: Colors.white,
-                              fontSize: 10, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ]),
+                      const SizedBox(width: 7),
+                      const Expanded(
+                        child: Text('CareGrid',
+                            style: TextStyle(color: Colors.white, fontSize: 15,
+                                height: 1.1, fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .16),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(active ? 'ACTIVE' :
+                              'Status: ${cardStatus.replaceAll('_', ' ').toUpperCase()}',
+                              style: const TextStyle(color: Colors.white,
+                                  fontSize: 10, height: 1.1, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 5),
+                    Text(issuer,
+                        style: const TextStyle(color: Colors.white,
+                            fontSize: 12, height: 1.15, fontWeight: FontWeight.w700)),
+                  ],
+                ),
               ),
               Container(height: 3, color: CareGridPalette.gold),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                padding: const EdgeInsets.fromLTRB(10, 9, 10, 7),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Container(
-                          width: 52,
-                          height: 62,
+                          width: 47,
+                          height: 55,
                           decoration: BoxDecoration(
                             color: CareGridPalette.paleMint,
                             border: Border.all(color: CareGridPalette.mintBorder),
@@ -158,7 +163,7 @@ class LiveDigitalIdCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(name, style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w800)),
+                                fontSize: 14, height: 1.12, fontWeight: FontWeight.w800)),
                             if (active) ...[
                               const Text('Digital ID', style: TextStyle(
                                   fontSize: 10, color: CareGridPalette.secondaryText)),
@@ -171,7 +176,7 @@ class LiveDigitalIdCard extends StatelessWidget {
                         )),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(children: [
                       _rate('Medicine subsidy', Icons.medication_outlined,
                           percentage('medicine_percent')),
@@ -182,7 +187,7 @@ class LiveDigitalIdCard extends StatelessWidget {
                     const SizedBox(height: 7),
                     Wrap(spacing: 8, runSpacing: 3, children: [
                       Text('Subsidy status: ${_title(status)}',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(fontSize: 11, height: 1.12, fontWeight: FontWeight.w700)),
                       if (welfare != null)
                         Text('Monthly limit: ${money(subsidy?['monthly_limit'] ?? welfare['limit'])}',
                             style: const TextStyle(fontSize: 11)),
@@ -199,7 +204,7 @@ class LiveDigitalIdCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 color: CareGridPalette.paleMint,
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
