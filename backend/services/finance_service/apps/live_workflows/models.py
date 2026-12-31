@@ -537,6 +537,7 @@ class FundraisingAgentRun(models.Model):
     lease = models.UUIDField(null=True, blank=True)
     lease_until = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=80, blank=True)
+    review_notified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -562,6 +563,7 @@ class VideoSocialPublication(models.Model):
     status = models.CharField(max_length=16)
     receipt_id = models.CharField(max_length=120, blank=True)
     last_error = models.CharField(max_length=80, blank=True)
+    last_comment_poll_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -671,3 +673,37 @@ class CampaignVideoQuota(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(reserved__lte=20), name="creative_daily_quota_cap")]
+
+
+class SocialAccount(models.Model):
+    """One Page per NGO; disconnected Page IDs remain reserved to that tenant."""
+    ngo = models.OneToOneField("mobile_api.RegistrationApplication", on_delete=models.PROTECT, related_name="+")
+    page_id = models.CharField(max_length=40, unique=True)
+    display_name = models.CharField(max_length=200)
+    token_ciphertext = models.TextField(blank=True, default="")
+    scopes = models.JSONField(default=list)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    active = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=1)
+    messenger_subscribed = models.BooleanField(default=False)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class SocialOAuthFlow(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ngo = models.ForeignKey("mobile_api.RegistrationApplication", on_delete=models.CASCADE, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    membership_version = models.PositiveIntegerField()
+    state_digest = models.CharField(max_length=64, unique=True)
+    candidates_ciphertext = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=16, default="pending")
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SocialConnectionAttempt(models.Model):
+    """Bounded credential verification attempts; never records credentials."""
+    ngo = models.ForeignKey("mobile_api.RegistrationApplication", on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
