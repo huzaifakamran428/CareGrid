@@ -43,6 +43,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "mobile_api.middleware.SecuritySessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -158,3 +159,13 @@ LIVE_WORKFLOW_APPS = [
     for service in ("food", "lab", "pharmacy", "finance", "feedback", "notification", "admin")
 ]
 INSTALLED_APPS += LIVE_WORKFLOW_APPS
+
+# Fixed, trusted reset and OAuth callback origin; never derive sensitive links from Host.
+CAREGRID_PUBLIC_ORIGIN = os.getenv("CAREGRID_PUBLIC_ORIGIN", "https://care-grid.duckdns.org").rstrip("/")
+CAREGRID_GOOGLE_CLIENT_ID = os.getenv("CAREGRID_GOOGLE_CLIENT_ID", "").strip()
+CAREGRID_GOOGLE_CLIENT_SECRET = os.getenv("CAREGRID_GOOGLE_CLIENT_SECRET", "")
+PASSWORD_RESET_TIMEOUT = 1800
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
+    "email_proof": "10/hour", "email_proof_verify": "30/hour", "password_recovery": "5/hour",
+    "google_start": "10/hour", "google_poll": "60/min",
+})

@@ -1,0 +1,233 @@
+"""Synthetic, end-to-end verification of account security without live email or OAuth."""
+import re
+import secrets
+from datetime import timedelta
+from unittest.mock import patch
+from urllib.parse import urlsplit, parse_qs
+
+import pyotp
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from django.core import mail
+from django.core.cache import cache
+from django.test import TestCase, override_settings, Client
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .account_security import digest, decrypt, issue_email_proof, profile, record_email
+from .models import AccountSecurity, EmailChallenge, EmailOwnershipChallenge, MobileSession, RegistrationApplication, Beneficiary
+from .authentication import token_hash
+
+
+def email_proof_fixture(email):
+    """Fixture for existing registration tests. Dedicated tests exercise actual delivery/proof."""
+    token = secrets.token_urlsafe(32)
+    row = EmailOwnershipChallenge.objects.create(email=email.lower(),code_hash=make_password("123456"),
+        proof_hash=digest(token,"email-proof"),expires_at=timezone.now()+timedelta(minutes=10))
+    return f"{row.pk}.{token}"
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    CAREGRID_SHARED_CORE=False, CAREGRID_INTEGRATED_ADMIN=True,
+    CAREGRID_PUBLIC_ORIGIN="https://care-grid.duckdns.org",
+    CAREGRID_GOOGLE_CLIENT_ID="test-client-id",CAREGRID_GOOGLE_CLIENT_SECRET="test-client-secret")
+class AccountSecurityTests(TestCase):
+    api = "/api/mobile/v1/auth/"
+    password = "Synthetic-auth-password-42!"
+    def setUp(self):
+        cache.clear()
+        self.users = get_user_model().objects
+        now = timezone.localdate()
+        self.owner = self.users.create_user("owner@sample.test",email="owner@sample.test",password=self.password)
+        self.ngo = RegistrationApplication.objects.create(user=self.owner,role="ngo",status="approved",
+            full_name="Synthetic NGO",membership_plan="annual",membership_started_on=now,
+            membership_expires_on=now+timedelta(days=100))
+        self.user = self.users.create_user("test@sample.test",email="test@sample.test",password=self.password)
+        RegistrationApplication.objects.create(user=self.user,role="beneficiary",status="approved",requested_ngo=self.ngo)
+        Beneficiary.objects.create(user=self.user,ngo_reference=str(self.ngo.pk),ngo_name="Synthetic NGO",
+                                   full_name="Synthetic beneficiary",account_status="active")
+        self.client = APIClient()
+
+    def signup_payload(self,email):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return {"role":"sponsor","full_name":"Synthetic sponsor","email":email,
+                "phone":"03000000000","address":"Synthetic street","password":self.password,
+                "ngo_reference":str(self.ngo.pk),"identity":SimpleUploadedFile("id.pdf",b"%PDF-1.4 test")}
+
+    def code(self):
+        return re.search(r"\b[0-9]{6}\b",mail.outbox[-1].body).group()
+
+    def test_public_signup_requires_exact_one_use_email_proof(self):
+        email = "new@sample.test"
+        response = self.client.post(self.api+"signup/",self.signup_payload(email),format="multipart")
+        self.assertEqual(response.status_code,400)
+        self.assertFalse(self.users.filter(email=email).exists())
+        issued = self.client.post(self.api+"email/request/",{"email":email}).json()
+        self.assertFalse(self.users.filter(email=email).exists())
+        wrong = self.client.post(self.api+"email/verify/",{"challenge_id":issued["challenge_id"],"code":"invalid"})
+        self.assertEqual(wrong.status_code,400)
+        proof = self.client.post(self.api+"email/verify/",{"challenge_id":issued["challenge_id"],"code":self.code()}).json()["email_proof"]
+        wrong_email = self.signup_payload("other@sample.test")
+        wrong_email["email_proof"]=proof
+        self.assertEqual(self.client.post(self.api+"signup/",wrong_email,format="multipart").status_code,400)
+        payload = self.signup_payload(email);payload["email_proof"]=proof
+        self.assertEqual(self.client.post(self.api+"signup/",payload,format="multipart").status_code,201)
+        self.assertTrue(profile(self.users.get(email=email)).verified_at)
+        self.assertTrue(EmailOwnershipChallenge.objects.get(pk=issued["challenge_id"]).consumed)
+        self.assertEqual(self.client.post(self.api+"email/verify/",{"challenge_id":issued["challenge_id"],"code":self.code()}).status_code,400)
+
+    def test_email_proof_attempt_limit_and_delivery_failure(self):
+        issue = self.client.post(self.api+"email/request/",{"email":"new@sample.test"}).json()
+        for _ in range(5):
+            self.assertEqual(self.client.post(self.api+"email/verify/",{"challenge_id":issue["challenge_id"],"code":"incorrect"}).status_code,400)
+        self.assertEqual(self.client.post(self.api+"email/verify/",{"challenge_id":issue["challenge_id"],"code":self.code()}).status_code,400)
+        with patch("mobile_api.account_security.send_verification_code",side_effect=OSError):
+            r=self.client.post(self.api+"email/request/",{"email":"bad@sample.test"})
+        self.assertEqual(r.status_code,503)
+        self.assertTrue(EmailOwnershipChallenge.objects.get(email="bad@sample.test").consumed)
+
+    def unlock(self, user=None):
+        user=user or self.user
+        self.client.force_login(user)
+        EmailChallenge.objects.filter(user=user).update(created_at=timezone.now()-timedelta(minutes=2))
+        result=self.client.post(reverse("security_preferences"),{"action":"reauth","password":self.password})
+        self.assertContains(result,"Enter your current verification code")
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"verify","code":self.code()}),"Security settings unlocked")
+
+    def enable_totp(self):
+        self.unlock()
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"setup_totp"}),"data:image/png;base64,")
+        cipher=self.client.session["cg_totp_pending"]
+        secret=decrypt(cipher)
+        self.assertNotEqual(cipher,secret)
+        counter=int(timezone.now().timestamp())//30
+        response=self.client.post(reverse("security_preferences"),{"action":"confirm_totp","code":pyotp.TOTP(secret).generate_otp(counter)})
+        self.assertContains(response,"Save your recovery codes")
+        security=AccountSecurity.objects.get(user=self.user)
+        self.assertTrue(security.totp_ciphertext)
+        self.assertNotIn(secret,security.totp_ciphertext)
+        code=re.search(r'<code class="key">([0-9A-F]{16})</code>',response.content.decode()).group(1)
+        self.assertNotIn(code,security.recovery_digests)
+        self.assertEqual(len(security.recovery_digests),8)
+        self.assertNotContains(self.client.get(reverse("security_preferences")),code)
+        return secret,code,counter
+
+    def test_totp_enrollment_login_replay_recovery_and_no_email_downgrade(self):
+        secret,recovery,counter=self.enable_totp()
+        self.client.logout()
+        EmailChallenge.objects.update(created_at=timezone.now()-timedelta(minutes=2))
+        count=len(mail.outbox)
+        challenge=self.client.post(self.api+"login/",{"email":self.user.email,"password":self.password}).json()
+        self.assertEqual(challenge["method"],"totp")
+        self.assertEqual(len(mail.outbox),count)
+        reused=pyotp.TOTP(secret).generate_otp(counter)
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":challenge["challenge_id"],"code":reused}).status_code,401)
+        fresh=pyotp.TOTP(secret).generate_otp(counter+1)
+        # The next 30s slot is accepted; the counter cannot be replayed.
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":challenge["challenge_id"],"code":fresh}).status_code,200)
+        EmailChallenge.objects.update(created_at=timezone.now()-timedelta(minutes=2))
+        challenge=self.client.post(self.api+"login/",{"email":self.user.email,"password":self.password}).json()
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":challenge["challenge_id"],"code":fresh}).status_code,401)
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":challenge["challenge_id"],"code":recovery}).status_code,200)
+        EmailChallenge.objects.update(created_at=timezone.now()-timedelta(minutes=2))
+        challenge=self.client.post(self.api+"login/",{"email":self.user.email,"password":self.password}).json()
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":challenge["challenge_id"],"code":recovery}).status_code,401)
+        self.assertEqual(len(profile(self.user).recovery_digests),7)
+
+    def test_email_change_requires_old_factor_and_new_mailbox(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"request_email","email":"new@sample.test"}),"Confirm your password",status_code=400)
+        self.unlock()
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"request_email","email":"new@sample.test"}),"current address is unchanged")
+        self.user.refresh_from_db();self.assertEqual(self.user.email,"test@sample.test")
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"confirm_email","code":self.code()}),"New email verified")
+        self.user.refresh_from_db();self.assertEqual(self.user.email,"new@sample.test")
+        self.assertEqual(profile(self.user).verified_email,"new@sample.test")
+        self.assertEqual(profile(self.user).version,1)
+
+    def test_password_reset_link_single_use_revokes_mobile_preserves_totp(self):
+        secret,_,_=self.enable_totp()
+        self.client.logout()
+        MobileSession.objects.create(user=self.user,token_hash=token_hash("test-reset-session"),expires_at=timezone.now()+timedelta(hours=1))
+        count=len(mail.outbox)
+        self.assertEqual(self.client.post(self.api+"password/reset/",{"email":"missing@sample.test"}).status_code,200)
+        self.assertEqual(len(mail.outbox),count)
+        r=self.client.post(self.api+"password/reset/",{"email":self.user.email})
+        self.assertEqual(r.status_code,200)
+        url=re.search(r"https://care-grid.duckdns.org/password/reset/\S+",mail.outbox[-1].body).group()
+        path=urlsplit(url).path
+        response=self.client.get(path)
+        self.assertEqual(response.status_code,302)
+        clean=response["Location"]
+        self.assertContains(self.client.get(clean),"Choose your new password")
+        new="Changed-Synthetic-passphrase-864!"
+        self.assertRedirects(self.client.post(clean,{"new_password1":new,"new_password2":new}),reverse("security_reset_complete"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new))
+        self.assertFalse(MobileSession.objects.filter(user=self.user).exists())
+        self.assertEqual(decrypt(profile(self.user).totp_ciphertext),secret)
+        self.assertContains(self.client.get(path),"invalid, expired, or already used")
+        self.assertFalse(self.client.session.get("_auth_user_id"))
+
+    def test_google_link_is_explicit_and_login_requires_second_factor(self):
+        self.unlock()
+        response=self.client.post(reverse("google_start"),{"mode":"link"})
+        self.assertEqual(response.status_code,302)
+        query=parse_qs(urlsplit(response["Location"]).query)
+        self.assertEqual(query["code_challenge_method"],["S256"])
+        self.assertIn("nonce",query)
+        flow=self.client.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("google-subject",self.user.email)):
+            self.assertRedirects(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),reverse("security_preferences"))
+        self.assertEqual(profile(self.user).google_sub,"google-subject")
+        self.client.logout()
+        EmailChallenge.objects.update(created_at=timezone.now()-timedelta(minutes=2))
+        self.client.post(reverse("google_start"),{"mode":"login"})
+        flow=self.client.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("unlinked-subject",self.user.email)):
+            self.assertRedirects(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),reverse("web_login"))
+        self.assertFalse(self.client.session.get("_auth_user_id"))
+        self.client.post(reverse("google_start"),{"mode":"login"})
+        flow=self.client.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("google-subject",self.user.email)):
+            self.assertContains(self.client.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),"Verify your email")
+        self.assertFalse(self.client.session.get("_auth_user_id"))
+        self.assertRedirects(self.client.post(reverse("web_login"),{"action":"verify","code":self.code()}),reverse("registration_account"))
+
+    def test_google_wrong_state_never_exchanges_token(self):
+        self.client.post(reverse("google_start"),{"mode":"login"})
+        with patch("mobile_api.google_signin.exchange") as exchange:
+            self.assertRedirects(self.client.get(reverse("google_callback"),{"state":"wrong","code":"mock-code"}),reverse("web_login"))
+            exchange.assert_not_called()
+
+    def test_mobile_google_handoff_requires_private_poll_proof_and_second_factor(self):
+        security=record_email(self.user)
+        security.google_sub="mobile-google-subject"
+        security.save(update_fields=["google_sub"])
+        start=self.client.post(self.api+"google/mobile/start/",{}).json()
+        self.assertIn("/auth/google/mobile/",start["url"])
+        self.assertNotIn(start["poll_secret"],start["url"])
+        poll=self.api+"google/mobile/poll/"
+        payload={"id":start["id"],"poll_secret":start["poll_secret"]}
+        self.assertEqual(self.client.post(poll,{"id":start["id"],"poll_secret":"other"}).status_code,401)
+        self.assertEqual(self.client.post(poll,payload).json()["status"],"pending")
+        browser=Client()
+        path=urlsplit(start["url"]).path
+        self.assertContains(browser.get(path),"mobile sign-in")
+        self.assertEqual(browser.post(path).status_code,302)
+        flow=browser.session["cg_google_flow"]
+        with patch("mobile_api.google_signin.exchange",return_value=("mobile-google-subject",self.user.email)):
+            self.assertContains(browser.get(reverse("google_callback"),{"state":flow["state"],"code":"mock-code"}),"Return to the CareGrid app")
+        reply=self.client.post(poll,payload).json()
+        self.assertEqual(reply["status"],"ready")
+        self.assertNotIn("token",reply)
+        self.assertEqual(self.client.post(poll,payload).status_code,401)
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":reply["challenge_id"],"code":"000000"}).status_code,401)
+        self.assertEqual(self.client.post(self.api+"verify/",{"challenge_id":reply["challenge_id"],"code":self.code()}).status_code,200)
+
+    @override_settings(CAREGRID_GOOGLE_CLIENT_ID="",CAREGRID_GOOGLE_CLIENT_SECRET="")
+    def test_google_disabled_without_real_credentials(self):
+        self.assertEqual(self.client.get(self.api+"google/availability/").json(),{"enabled":False})
+        self.assertEqual(self.client.post(self.api+"google/mobile/start/",{}).status_code,503)
+        self.assertNotContains(self.client.get(reverse("web_login")),"Continue with Google")

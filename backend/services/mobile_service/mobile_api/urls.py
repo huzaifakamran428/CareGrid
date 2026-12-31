@@ -84,3 +84,17 @@ urlpatterns += [
     path("fundraising/social/runs/<int:run_id>/evaluation/", SocialEvaluationAPI.as_view()),
     path("fundraising/social/publications/<int:publication_id>/donation-evidence/", SocialDonationEvidenceAPI.as_view()),
 ]
+
+from .security_api import EmailProofRequest, EmailProofVerify, PasswordResetRequest
+urlpatterns += [
+    path("auth/email/request/", EmailProofRequest.as_view(), name="email_proof_request"),
+    path("auth/email/verify/", EmailProofVerify.as_view(), name="email_proof_verify"),
+    path("auth/password/reset/", PasswordResetRequest.as_view()),
+]
+
+from .security_api import GoogleAvailability, MobileGoogleStart, MobileGooglePoll
+urlpatterns += [
+    path("auth/google/availability/", GoogleAvailability.as_view()),
+    path("auth/google/mobile/start/", MobileGoogleStart.as_view()),
+    path("auth/google/mobile/poll/", MobileGooglePoll.as_view()),
+]

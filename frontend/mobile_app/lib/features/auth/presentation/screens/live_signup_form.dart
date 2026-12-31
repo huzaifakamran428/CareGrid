@@ -42,6 +42,73 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
   List<Map<String, dynamic>> _ngos = [];
   bool _loadingNgos = true;
   String? _ngoError;
+  String? _emailChallenge, _challengeEmail, _emailProof, _emailStatus;
+  final _emailCode = TextEditingController();
+  bool _emailBusy = false;
+
+  Future<void> _sendEmailCode() async {
+    final email = _fields['email']!.text.trim().toLowerCase();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _emailStatus = 'Enter a valid email address.');
+      return;
+    }
+    setState(() {
+      _emailBusy = true;
+      _emailChallenge = null;
+      _emailProof = null;
+      _emailStatus = null;
+      _emailCode.clear();
+    });
+    final api = MobileApi();
+    try {
+      final result = await api.request('auth/email/request/', data: {'email': email}, auth: false);
+      if (mounted && _fields['email']!.text.trim().toLowerCase() == email) {
+        setState(() {
+          _emailChallenge = result['challenge_id'] as String;
+          _challengeEmail = email;
+          _emailStatus = 'Code sent. Check your inbox.';
+        });
+      }
+    } on MobileApiException catch (e) {
+      if (mounted) setState(() => _emailStatus = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _emailStatus = "Unable to verify the email. Try again.");
+    } finally {
+      api.close();
+      if (mounted) setState(() => _emailBusy = false);
+    }
+  }
+
+  Future<void> _verifyEmailCode() async {
+    final challenge = _emailChallenge;
+    final email = _challengeEmail;
+    if (challenge == null || !RegExp(r'^\d{6}$').hasMatch(_emailCode.text.trim())) {
+      setState(() => _emailStatus = 'Request and enter the six-digit email code.');
+      return;
+    }
+    setState(() => _emailBusy = true);
+    final api = MobileApi();
+    try {
+      final result = await api.request('auth/email/verify/', data: {
+        'challenge_id': challenge, 'code': _emailCode.text.trim(),
+      }, auth: false);
+      if (mounted && _fields['email']!.text.trim().toLowerCase() == email &&
+          _emailChallenge == challenge) {
+        setState(() {
+          _emailProof = result['email_proof'] as String;
+          _emailCode.clear();
+          _emailStatus = 'Email verified. Submit your application within ten minutes.';
+        });
+      }
+    } on MobileApiException catch (e) {
+      if (mounted) setState(() => _emailStatus = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _emailStatus = "Unable to verify the email. Try again.");
+    } finally {
+      api.close();
+      if (mounted) setState(() => _emailBusy = false);
+    }
+  }
   @override
   void initState() {
     super.initState();
@@ -100,6 +167,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
 
   @override
   void dispose() {
+    _emailCode.dispose();
     for (final controller in _fields.values) {
       controller.dispose();
     }
@@ -133,7 +201,11 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
   }
 
   Future<void> _submit() async {
-    if (_busy || !(_form.currentState?.validate() ?? false)) return;
+    if (_busy || _emailBusy || !(_form.currentState?.validate() ?? false)) return;
+    if (_emailProof == null || _challengeEmail != _fields['email']!.text.trim().toLowerCase()) {
+      setState(() => _error = 'Verify your email address before submitting.');
+      return;
+    }
     if (_required[_role]!.any((k) => !_documents.containsKey(k))) {
       setState(
           () => _error = 'Attach every required document before submitting.');
@@ -151,6 +223,7 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
             entry.key: entry.key == 'password'
                 ? entry.value.text
                 : entry.value.text.trim(),
+        'email_proof': _emailProof!,
         'role': _role,
         'ngo_reference': _ngo!
       };
@@ -179,6 +252,13 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
           child: TextFormField(
             controller: _fields[key],
             enabled: !_busy,
+            onChanged: key == 'email' ? (_) => setState(() {
+              _emailProof = null;
+              _emailChallenge = null;
+              _challengeEmail = null;
+              _emailStatus = null;
+              _emailCode.clear();
+            }) : null,
             keyboardType: keyboard,
             inputFormatters: key == 'cnic' ? [CnicFormatter()] : null,
             obscureText: (key == 'password' || key == 'confirm') && _hide,
@@ -291,6 +371,26 @@ class _LiveSignupFormState extends State<LiveSignupForm> {
               _role == 'restaurant' ? 'Restaurant name' : 'Full legal name'),
           _field('email', 'Email address',
               keyboard: TextInputType.emailAddress, max: 150),
+          OutlinedButton.icon(
+            onPressed: _busy || _emailBusy ? null : _sendEmailCode,
+            icon: const Icon(Icons.email_outlined),
+            label: const Text('Send email verification code'),
+          ),
+          if (_emailChallenge != null && _emailProof == null) ...[
+            TextField(
+              controller: _emailCode, keyboardType: TextInputType.number,
+              maxLength: 6,
+              decoration: const InputDecoration(labelText: 'Email verification code'),
+            ),
+            FilledButton(onPressed: _emailBusy || _busy ? null : _verifyEmailCode,
+                child: const Text('Verify email')),
+          ],
+          if (_emailBusy) const LinearProgressIndicator(),
+          if (_emailStatus != null) Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(_emailStatus!),
+          ),
+          const SizedBox(height: 12),
           _field('phone', 'Phone number',
               keyboard: TextInputType.phone, max: 32),
           _field('address', 'Address', max: 500),

@@ -5,6 +5,7 @@ from django.urls import include, path
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
 if settings.CAREGRID_INTEGRATED_ADMIN:
     from mobile_api import portal, registration_portal, aid_portal, subsidy_portal
+    from mobile_api import security_portal, password_recovery, google_signin
     from mobile_api.workflow_api import workspace
     from mobile_api.ngo_sections import register_partner
     urlpatterns += [
@@ -13,6 +14,13 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("django-admin/", admin.site.urls),
         path("login/", registration_portal.gateway, name="web_login"),
         path("account/", registration_portal.account, name="registration_account"),
+        path("account/security/", security_portal.preferences, name="security_preferences"),
+        path("password/reset/", password_recovery.reset_request, name="security_reset_request"),
+        path("password/reset/<uidb64>/<token>/", password_recovery.ResetConfirm.as_view(), name="security_reset_confirm"),
+        path("password/reset/complete/", password_recovery.reset_complete, name="security_reset_complete"),
+        path("auth/google/start/", google_signin.start, name="google_start"),
+        path("auth/google/callback/", google_signin.callback, name="google_callback"),
+        path("auth/google/mobile/<uuid:pk>/",google_signin.mobile_browser,name="google_mobile_browser"),
         path("account/select-ngo/", registration_portal.select_ngo, name="registration_select_ngo"),
         path("ngo/aid/", aid_portal.submit, name="live_ngo_aid"),
         path("ngo/subsidies/<int:pk>/assign/", subsidy_portal.assign_view, name="live_assign_subsidy"),

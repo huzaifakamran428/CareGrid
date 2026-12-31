@@ -7,12 +7,15 @@ import '../../../../app/theme/brand_tokens.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/entities/portal_user.dart';
 import 'live_signup_form.dart';
+import '../../../../core/network/mobile_api.dart';
 
 class UnifiedAuthScreen extends StatefulWidget {
   final ValueChanged<PortalUser> onAuthenticated;
   final Future<void> Function(String email, String password, bool remember)?
       onLiveSignIn;
   final SubmitRegistration? onLiveSignup;
+  final Future<void> Function(bool remember)? onGoogleSignIn;
+  final VoidCallback? onCancelGoogle;
   final bool busy;
   final String? error;
   final bool allowDemoPreview;
@@ -21,6 +24,8 @@ class UnifiedAuthScreen extends StatefulWidget {
       required this.onAuthenticated,
       this.onLiveSignIn,
       this.onLiveSignup,
+      this.onGoogleSignIn,
+      this.onCancelGoogle,
       this.busy = false,
       this.error,
       this.allowDemoPreview = false});
@@ -945,6 +950,24 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
     );
   }
 
+  Future<void> _requestPasswordReset() async {
+    final email = _emailCtrl.text.trim();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter your registered email address first.')));
+      return;
+    }
+    final api = MobileApi();
+    try {
+      await api.request('auth/password/reset/', data: {'email': email}, auth: false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('If an eligible account exists, check your email for the password reset link.')));
+    } on MobileApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      api.close();
+    }
+  }
+
   Widget _buildLoginForm() {
     return Form(
       key: _loginFormKey,
@@ -977,6 +1000,10 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                 (v == null || v.isEmpty) ? 'Enter your password' : null,
           ),
           const SizedBox(height: 8),
+          if (_live)
+            Align(alignment: Alignment.centerRight,
+              child: TextButton(onPressed: widget.busy ? null : _requestPasswordReset,
+                child: const Text('Forgot password?'))),
           if (!_live)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -1031,6 +1058,15 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
           ),
+          if (_live && widget.onGoogleSignIn != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: widget.busy ? null : () => widget.onGoogleSignIn!(_keepSignedIn),
+              child: const Text('Continue with Google'),
+            ),
+          ],
+          if (_live && widget.onCancelGoogle != null)
+            TextButton(onPressed: widget.onCancelGoogle, child: const Text('Cancel Google sign-in')),
         ],
       ),
     );

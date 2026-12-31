@@ -1,9 +1,6 @@
-import secrets
-from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
-from django.contrib.auth.hashers import make_password, check_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from .email_delivery import account_greeting_name, send_verification_code
@@ -13,15 +10,17 @@ from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
-from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
+from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
 from .registration import submit_application, submit_self_registration, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
 from .portal import is_system_admin, mark_workspace
 from .ngo_sections import TITLES, SERVICE_TASKS, section_data
 
 def context():
-    return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{},"signup_ngos":eligible_ngos()}
+    from .security_portal import google_configured
+    return {"google_configured":google_configured(),"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{},"signup_ngos":eligible_ngos()}
 
 def signup_errors(detail):
     def flatten(value):
@@ -44,6 +43,7 @@ def destination(user):
         return "registration_account"
     return None
 
+@sensitive_post_parameters()
 @never_cache
 @require_http_methods(["GET","POST"])
 def gateway(request):
@@ -91,30 +91,25 @@ def gateway(request):
             return JsonResponse({"errors":ctx.get("errors",["Unable to validate the application."])}, status=400)
         return render(request,"registration/gateway.html",ctx)
     if action=="verify":
-        raw=request.session.get("cg_registration_challenge")
-        code=request.POST.get("code","")
-        if raw and len(code)==6 and code.isascii() and code.isdigit():
+        from .account_security import verify_challenge, SecurityError
+        raw = request.session.get("cg_registration_challenge")
+        try:
             with transaction.atomic():
-                challenge=EmailChallenge.objects.select_for_update().filter(pk=raw).first()
-                if challenge and not challenge.consumed and challenge.expires_at>timezone.now() and challenge.attempts<5:
-                    challenge.attempts+=1
-                    valid=check_password(code,challenge.code_hash)
-                    challenge.consumed=valid or challenge.attempts>=5
-                    challenge.save(update_fields=["attempts","consumed"])
-                    if valid and challenge.user.is_active and destination(challenge.user) and not is_system_admin(challenge.user):
-                        login(request,challenge.user,backend="django.contrib.auth.backends.ModelBackend")
-                        request.session.pop("cg_registration_challenge",None)
-                        request.session.set_expiry(43200)
-                        app = ngo_for_user(challenge.user)
-                        if app:
-                            request.session["cg_membership_version"] = app.membership_access_version
-                        return redirect(destination(challenge.user))
-        ctx["verify"]=True
+                user = verify_challenge(raw, request.POST.get("code",""),
+                                        allowed=lambda u: bool(destination(u)))
+                if user:
+                    return complete_sign_in(request,user)
+        except SecurityError as exc:
+            messages.error(request,str(exc))
+            ctx.update(verify=True, method=request.session.get("cg_registration_method","email"))
+            return render(request,"registration/gateway.html",ctx,status=exc.status)
+        ctx.update(verify=True, method=request.session.get("cg_registration_method","email"))
         messages.error(request,"Invalid or expired code. Return to sign in to request another.")
         return render(request,"registration/gateway.html",ctx,status=401)
     identifier=request.POST.get("username","").strip()[:150]
     password=request.POST.get("password","")[:256]
-    if "@" in identifier:
+    email_identifier = "@" in identifier
+    if email_identifier:
         identifier=identifier.lower()
         matches=list(get_user_model().objects.filter(email__iexact=identifier)[:2])
         if len(matches)==1:
@@ -126,32 +121,47 @@ def gateway(request):
     if user is None or not destination(user):
         messages.error(request,"Invalid credentials or account unavailable.")
         return render(request,"registration/gateway.html",ctx,status=401)
+    from .account_security import profile
+    security = profile(user)
+    if is_system_admin(user) and not email_identifier and not (security and (security.verified_at or security.totp_ciphertext)):
+        # Existing break-glass system superuser is preserved until email/MFA is enrolled.
+        return complete_sign_in(request,user)
+    return begin_sign_in(request,user,ctx)
+
+
+def complete_sign_in(request,user):
+    from .account_security import profile
+    login(request,user,backend="django.contrib.auth.backends.ModelBackend")
+    request.session.pop("cg_registration_challenge",None)
+    request.session.pop("cg_registration_method",None)
+    request.session.set_expiry(43200)
+    security = profile(user)
+    request.session["cg_security_version"] = security.version if security else 0
     if is_system_admin(user):
-        # Preserve the established local superuser sign-in workflow.
-        login(request,user)
         mark_workspace(request)
-        return redirect("live_workflows")
-    now=timezone.now()
-    code=f"{secrets.randbelow(1000000):06d}"
-    with transaction.atomic():
-        get_user_model().objects.select_for_update().get(pk=user.pk)
-        if EmailChallenge.objects.filter(user=user,created_at__gt=now-timedelta(seconds=60)).exists():
-            messages.error(request,"Please wait one minute before requesting another code.")
-            return render(request,"registration/gateway.html",ctx,status=429)
-        EmailChallenge.objects.filter(user=user,consumed=False).update(consumed=True)
-        challenge=EmailChallenge.objects.create(user=user,code_hash=make_password(code),expires_at=now+timedelta(minutes=5))
+    app = ngo_for_user(user)
+    if app:
+        request.session["cg_membership_version"] = app.membership_access_version
+    return redirect(destination(user))
+
+
+def begin_sign_in(request,user,ctx=None,google_sub=None):
+    from .account_security import issue_challenge, SecurityError
+    ctx = ctx if ctx is not None else context()
+    request.session.pop("cg_registration_challenge",None)
     try:
-        send_verification_code(user.email, code, account_greeting_name(user))
-    except Exception:
-        EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
-        messages.error(request,"Email delivery unavailable. Try again later.")
-        return render(request,"registration/gateway.html",ctx,status=503)
-    request.session["cg_registration_challenge"]=str(challenge.pk)
-    if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
-        messages.success(request, "Local test mode: check the Django terminal for your verification code.")
-    else:
-        messages.success(request, "Verification code sent to your registered email. Check your inbox and spam folder.")
-    ctx["verify"]=True
+        challenge = issue_challenge(user, sender=send_verification_code,google_sub=google_sub)
+    except SecurityError as exc:
+        messages.error(request,str(exc))
+        return render(request,"registration/gateway.html",ctx,status=exc.status)
+    request.session["cg_registration_challenge"] = str(challenge.pk)
+    request.session["cg_registration_method"] = challenge.method
+    if challenge.method == "email":
+        if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+            messages.success(request,"Local test mode: check the Django terminal for your verification code.")
+        else:
+            messages.success(request,"Verification code sent to your registered email. Check your inbox and spam folder.")
+    ctx.update(verify=True,method=challenge.method)
     return render(request,"registration/gateway.html",ctx)
 
 @never_cache

@@ -108,10 +108,36 @@ class MobileApi {
     catch (_) { throw const MobileApiException('Unable to upload documents. Check your connection.'); }
   }
 
+  String _loginMethod = "email";
+  String get loginMethod => _loginMethod;
+
+  Uri portalUri(String path) {
+    final base = _uri('');
+    return base.replace(path: path, query: null, fragment: null);
+  }
+
+  Uri googleBrowserUri(String value) {
+    final url = Uri.tryParse(value);
+    final base = _uri('');
+    if (url == null || url.scheme != base.scheme || url.host != base.host ||
+        url.port != base.port || url.userInfo.isNotEmpty || url.hasQuery ||
+        url.hasFragment || !url.path.startsWith('/auth/google/mobile/')) {
+      throw const MobileApiException('Invalid Google sign-in address.');
+    }
+    return url;
+  }
+
+  Future<Map<String, dynamic>> beginGoogle() =>
+      request('auth/google/mobile/start/',data: {},auth: false);
+
+  Future<Map<String, dynamic>> pollGoogle(String id,String secret) =>
+      request('auth/google/mobile/poll/',data: {'id':id,'poll_secret':secret},auth: false);
+
   Future<String> login(String email, String password) async {
     final data = await request('auth/login/', data: {'email': email.trim(), 'password': password}, auth: false);
     final challenge = data['challenge_id'];
     if (challenge is! String || challenge.isEmpty) throw const MobileApiException('Invalid sign-in response.');
+    _loginMethod = data["method"] == "totp" ? "totp" : "email";
     return challenge;
   }
 

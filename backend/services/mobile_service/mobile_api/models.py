@@ -43,6 +43,43 @@ class EmailChallenge(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     consumed = models.BooleanField(default=False)
+    method = models.CharField(max_length=12, default="email")
+    purpose = models.CharField(max_length=12, default="login")
+    binding = models.CharField(max_length=64, blank=True)
+
+class AccountSecurity(models.Model):
+    """Server-side account proof and encrypted authenticator enrollment."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    verified_email = models.EmailField(max_length=150, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    totp_ciphertext = models.TextField(blank=True, editable=False)
+    last_counter = models.BigIntegerField(default=-1, editable=False)
+    recovery_digests = models.JSONField(default=list, editable=False)
+    google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True, editable=False)
+    version = models.PositiveIntegerField(default=0)
+
+class EmailOwnershipChallenge(models.Model):
+    """No User/Application is created until a proof for the exact email is consumed."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField(max_length=150, db_index=True)
+    code_hash = models.CharField(max_length=255)
+    proof_hash = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["email", "created_at"], name="cg_email_proof_recent_idx")]
+
+class MobileGoogleFlow(models.Model):
+    """Short-lived browser handoff; no access token or Google credential is stored."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    poll_hash = models.CharField(max_length=64, editable=False)
+    expires_at = models.DateTimeField()
+    opened = models.BooleanField(default=False)
+    consumed = models.BooleanField(default=False)
+    challenge = models.ForeignKey(EmailChallenge, null=True, blank=True, on_delete=models.CASCADE)
 
 class MobileSession(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
