@@ -1,7 +1,6 @@
 import secrets
 from datetime import timedelta
 from django.contrib.auth import authenticate, get_user_model
-from django.contrib.auth.hashers import make_password, check_password
 from .email_delivery import account_greeting_name, send_verification_code
 from django.db import transaction
 from django.core.exceptions import ValidationError
@@ -14,7 +13,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .authentication import token_hash
-from .models import Beneficiary, EmailChallenge, MobileSession, RegistrationApplication
+from .models import Beneficiary, MobileSession, RegistrationApplication
 from .roles import mobile_role
 from django.conf import settings
 from . import core
@@ -26,7 +25,7 @@ class LoginInput(serializers.Serializer):
 
 class VerifyInput(serializers.Serializer):
     challenge_id = serializers.UUIDField()
-    code = serializers.RegexField(r"^[0-9]{6}$")
+    code = serializers.CharField(min_length=6,max_length=16,trim_whitespace=True)
 
 def allowed(user):
     return mobile_role(user) is not None
@@ -46,23 +45,12 @@ class Login(APIView):
         user = authenticate(request, username=email, password=form.validated_data["password"])
         if not allowed(user) or user.email.lower() != email:
             return invalid_login()
-        now = timezone.now()
-        code = f"{secrets.randbelow(1000000):06d}"
-        with transaction.atomic():
-            user = get_user_model().objects.select_for_update().get(pk=user.pk)
-            if not allowed(user):
-                return invalid_login()
-            if EmailChallenge.objects.filter(user=user, created_at__gt=now-timedelta(seconds=60)).exists():
-                return Response({"detail": "Please wait before requesting another code."}, status=429)
-            EmailChallenge.objects.filter(user=user, consumed=False).update(consumed=True)
-            challenge = EmailChallenge.objects.create(user=user, code_hash=make_password(code),
-                expires_at=now+timedelta(minutes=5))
+        from .account_security import issue_challenge, SecurityError
         try:
-            send_verification_code(user.email, code, account_greeting_name(user))
-        except Exception:
-            EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
-            return Response({"detail": "Email delivery unavailable. Try again later."}, status=503)
-        return Response({"challenge_id": str(challenge.pk), "expires_in": 300})
+            challenge = issue_challenge(user, sender=send_verification_code)
+        except SecurityError as exc:
+            return Response({"detail":str(exc)}, status=exc.status)
+        return Response({"challenge_id":str(challenge.pk),"expires_in":300,"method":challenge.method})
 
 class Verify(APIView):
     authentication_classes = []
@@ -72,24 +60,22 @@ class Verify(APIView):
     def post(self, request):
         form = VerifyInput(data=request.data)
         form.is_valid(raise_exception=True)
+        from .account_security import verify_challenge, SecurityError
         now = timezone.now()
-        with transaction.atomic():
-            challenge = EmailChallenge.objects.select_for_update().filter(pk=form.validated_data["challenge_id"]).first()
-            if not challenge or challenge.consumed or challenge.expires_at <= now or challenge.attempts >= 5:
-                return Response({"detail": "Invalid or expired code."}, status=401)
-            challenge.attempts += 1
-            valid = check_password(form.validated_data["code"], challenge.code_hash)
-            if valid or challenge.attempts >= 5:
-                challenge.consumed = True
-            challenge.save(update_fields=["attempts", "consumed"])
-            role = mobile_role(challenge.user) if valid else None
-            if not valid or not role:
-                return Response({"detail": "Invalid or expired code."}, status=401)
-            token = secrets.token_urlsafe(32)
-            MobileSession.objects.filter(user=challenge.user, expires_at__lte=now).delete()
-            MobileSession.objects.create(user=challenge.user, token_hash=token_hash(token),
-                                         expires_at=now+timedelta(hours=12))
-        return Response({"token": token, "expires_in": 43200, "role": role})
+        try:
+            with transaction.atomic():
+                user = verify_challenge(form.validated_data["challenge_id"], form.validated_data["code"], allowed=allowed)
+                if not user:
+                    return Response({"detail":"Invalid or expired code."},status=401)
+                role = mobile_role(user)
+                if not role:
+                    return invalid_login()
+                token = secrets.token_urlsafe(32)
+                MobileSession.objects.filter(user=user,expires_at__lte=now).delete()
+                MobileSession.objects.create(user=user,token_hash=token_hash(token),expires_at=now+timedelta(hours=12))
+        except SecurityError as exc:
+            return Response({"detail":str(exc)},status=exc.status)
+        return Response({"token":token,"expires_in":43200,"role":role})
 
 class Logout(APIView):
     def post(self, request):

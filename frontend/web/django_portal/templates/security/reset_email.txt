@@ -1,0 +1,9 @@
+Hello {{ name }},
+
+A password reset was requested for your CareGrid account. To choose a new password, open the private link below within 30 minutes:
+
+{{ reset_url }}
+
+If you did not request this change, ignore this message. Your current password and verification method remain unchanged.
+
+CareGrid — Compassion. Connected.

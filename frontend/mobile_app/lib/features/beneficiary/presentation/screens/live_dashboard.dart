@@ -2,6 +2,7 @@
 import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
@@ -475,6 +476,21 @@ class _LiveDashboardState extends State<LiveDashboard> {
                   subtitle: SelectableText(
                       '${widget.profile[field.key] ?? "Not recorded"}')),
             const Text('Your NGO manages profile changes.'),
+            OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  final url = widget.api.portalUri('/account/security/');
+                  if (!await launchUrl(url, mode: LaunchMode.externalApplication) && mounted) {
+                    await Clipboard.setData(ClipboardData(text: url.toString()));
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Security settings link copied. Open it in your browser.')));
+                  }
+                } catch (_) {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Open Security Preferences in the CareGrid web portal.')));
+                }
+              },
+              icon: const Icon(Icons.security),
+              label: const Text('Security Preferences'),
+            ),
           ]),
           _passButton(),
           _decision(),

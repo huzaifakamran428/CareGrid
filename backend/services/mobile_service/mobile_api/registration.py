@@ -128,6 +128,12 @@ def submit_application(data, uploads):
 def submit_self_registration(data, uploads):
     """Only the public web and mobile forms use this entry point."""
     app = submit_application(data, uploads)
+    from .account_security import consume_email_proof, record_email, SecurityError
+    try:
+        consume_email_proof(app.user.email, data.get("email_proof", ""))
+    except SecurityError as exc:
+        raise serializers.ValidationError({"email": str(exc)}) from exc
+    record_email(app.user)
     if app.role == "sponsor":
         # Self-registration has no human reviewer. Keep the validated NGO link.
         app.status = "approved"
@@ -198,6 +204,10 @@ def update_ngo_admin(ngo_id, reviewer, action, email="", password="", confirmati
                 users=get_user_model().objects.exclude(pk=user.pk)
                 if users.filter(email__iexact=email).exists() or users.filter(username__iexact=email).exists():
                     raise ValidationError("This email is already in use.")
+                from .account_security import profile
+                security = profile(user)
+                if email != user.email.lower() and security and security.verified_at:
+                    raise ValidationError("The administrator must verify a new address in their Security Preferences.")
                 user.email=email
                 user.username=email
                 if password or confirmation:

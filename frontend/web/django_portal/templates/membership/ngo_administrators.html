@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}CareGrid — NGO administrators{% endblock %}
 {% block site_header %}
-<nav class="navbar cg-membership cg-navbar navbar-dark px-4 py-3"><a class="navbar-brand fw-bold" href="{% url 'registration_reviews' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="bg-white rounded-3 p-1 me-2">Care<span style="color:var(--cg-amber)">Grid</span></a><div class="d-flex align-items-center gap-3"><span class="text-white small">Membership Admin</span><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm">Sign Out</button></form></div></nav>
+<nav class="navbar cg-membership cg-navbar navbar-dark px-4 py-3"><a class="navbar-brand fw-bold" href="{% url 'registration_reviews' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="bg-white rounded-3 p-1 me-2">Care<span style="color:var(--cg-amber)">Grid</span></a><div class="d-flex align-items-center gap-3"><span class="text-white small">Membership Admin</span><a class="btn btn-sm btn-cg-outline" href="{% url 'security_preferences' %}">Security</a><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm">Sign Out</button></form></div></nav>
 {% endblock %}
 {% block content %}
 <main class="container py-4 py-lg-5">

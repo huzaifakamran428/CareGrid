@@ -5,6 +5,9 @@ from datetime import timedelta
 from unittest import skipUnless
 
 from django.conf import settings
+from django.test import override_settings
+from django.core import mail
+import re
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.utils import timezone
@@ -14,6 +17,7 @@ from .models import NgoAdministrator, RegistrationApplication
 
 @skipUnless(os.getenv("CAREGRID_BROWSER_TESTS") == "1", "Browser tests run in portal CI")
 class NgoDashboardBrowserTests(StaticLiveServerTestCase):
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_dashboard_and_provider_signup(self):
         from playwright.sync_api import sync_playwright
 
@@ -123,6 +127,12 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             page.locator("#doc_identity").set_input_files(
                 {"name": "sample.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 test"}
             )
+            page.locator("#sendSignupCode").click()
+            page.locator("#emailProofStatus").get_by_text("Code sent", exact=False).wait_for()
+            code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+            page.locator("#signupCode").fill(code)
+            page.locator("#verifySignupCode").click()
+            page.locator("#emailProofStatus").get_by_text("Email verified", exact=False).wait_for()
             page.get_by_role("button", name="Register sponsor", exact=True).click()
             page.locator("#gatewayFeedback").get_by_text("Sponsor registered.", exact=False).wait_for()
             context.add_cookies([{"name": cookie, "value": session, "url": self.live_server_url}])

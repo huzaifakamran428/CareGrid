@@ -129,7 +129,8 @@ class WorkflowTests(TestCase):
         cache.clear()
         for channel in ("web", "mobile"):
             data = self.sponsor_data(channel)
-            data.update(ngo_reference=str(self.ngo.pk), action="signup")
+            from .test_account_security import email_proof_fixture
+            data.update(ngo_reference=str(self.ngo.pk), action="signup", email_proof=email_proof_fixture(data["email"]))
             if channel == "web":
                 result = self.client.post("/login/", data, format="multipart", HTTP_X_CAREGRID_SIGNUP="1")
                 self.assertIn("Sponsor registered", result.json()["message"])

@@ -1,0 +1,2 @@
+{% extends "security/shell.html" %}{% block title %}Choose new password{% endblock %}
+{% block content %}<section class="narrow"><h1>Choose your new password</h1>{% if validlink %}<p>Create a strong password of at least 10 characters. Your existing verification method remains enabled.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button>Reset password</button></form>{% else %}<p class="error">This reset link is invalid, expired, or already used.</p><a class="button" href="{% url 'security_reset_request' %}">Request a new link</a>{% endif %}</section>{% endblock %}

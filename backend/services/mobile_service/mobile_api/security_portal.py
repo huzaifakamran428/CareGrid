@@ -1,0 +1,198 @@
+"""Private Security Preferences and explicit second-factor enrollment."""
+import base64
+import secrets
+from datetime import timedelta
+
+import pyotp
+from django.conf import settings
+from django.contrib.auth import get_user_model, logout
+from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+from .account_security import (SecurityError, binding, consume_email_proof, decrypt,
+    email_address, encrypt, issue_challenge, issue_email_proof, match_totp,
+    new_recovery_codes, profile, qr_png, record_email, revoke_challenges,
+    verified, verify_challenge, verify_email_proof)
+from .password_recovery import private_page
+from .models import AccountSecurity
+
+def grant_valid(request, user=None):
+    user = user or request.user
+    grant = request.session.get("cg_security_grant",{})
+    return (grant.get("user") == user.pk and grant.get("until",0) > timezone.now().timestamp()
+            and grant.get("binding") == binding(user,profile(user)))
+
+
+def require_grant(request,user=None):
+    if not grant_valid(request,user):
+        raise SecurityError("Confirm your password and current verification method first.",403)
+
+
+def clear_grant(request):
+    for key in ("cg_security_grant","cg_security_challenge","cg_totp_pending","cg_email_pending"):
+        request.session.pop(key,None)
+
+
+def change_complete(request,user,security):
+    security.version += 1
+    security.save()
+    revoke_challenges(user)
+    request.session["cg_security_version"] = security.version
+    clear_grant(request)
+
+
+def notify(recipient,message):
+    try:
+        send_mail("CareGrid | Account security changed",message,None,[recipient],fail_silently=False)
+    except Exception:
+        # Never expose or roll back a confirmed change because a notification failed.
+        import logging
+        logging.getLogger(__name__).warning("Account security change notification failed.")
+
+
+def google_configured():
+    return bool(settings.CAREGRID_GOOGLE_CLIENT_ID and settings.CAREGRID_GOOGLE_CLIENT_SECRET)
+
+
+@sensitive_post_parameters()
+@never_cache
+@require_http_methods(["GET","POST"])
+def preferences(request):
+    from .registration_portal import destination
+    if not request.user.is_authenticated:
+        return redirect("web_login")
+    if not destination(request.user):
+        return redirect("web_login")
+    user = request.user
+    error = notice = None
+    recovery = []
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "reauth":
+                clear_grant(request)
+                password = request.POST.get("password","")
+                if len(password) > 256 or not user.check_password(password):
+                    raise SecurityError("Incorrect password.",401)
+                challenge = issue_challenge(user,purpose="security")
+                request.session["cg_security_challenge"] = {"id":str(challenge.pk),"method":challenge.method}
+                notice = "Enter your current verification code."
+            elif action == "verify":
+                pending = request.session.get("cg_security_challenge",{})
+                confirmed = verify_challenge(pending.get("id"),request.POST.get("code",""),
+                                             purpose="security",expected_user=user,
+                                             allowed=lambda u: bool(destination(u)))
+                if not confirmed:
+                    raise SecurityError("Invalid or expired verification code.",401)
+                request.session.pop("cg_security_challenge",None)
+                request.session["cg_security_grant"] = {"user":user.pk,"until":timezone.now().timestamp()+600,
+                                                        "binding":binding(confirmed,profile(confirmed))}
+                notice = "Security settings unlocked for ten minutes."
+            else:
+                require_grant(request)
+                if action == "setup_totp":
+                    if profile(user).totp_ciphertext:
+                        raise SecurityError("Authenticator is already enabled. Switch to email first if you need a replacement.")
+                    request.session["cg_totp_pending"] = encrypt(pyotp.random_base32())
+                elif action == "cancel_totp":
+                    request.session.pop("cg_totp_pending",None)
+                elif action == "confirm_totp":
+                    ciphertext = request.session.get("cg_totp_pending")
+                    if not ciphertext:
+                        raise SecurityError("Begin authenticator setup first.")
+                    counter = match_totp(decrypt(ciphertext),request.POST.get("code",""))
+                    if counter is None:
+                        # Limit guesses on the enrollment secret, not just login.
+                        request.session.pop("cg_totp_pending",None)
+                        raise SecurityError("Invalid authenticator code. Start a new setup.")
+                    with transaction.atomic():
+                        current = get_user_model().objects.select_for_update().get(pk=user.pk)
+                        require_grant(request,current)
+                        security = AccountSecurity.objects.select_for_update().get(user=current)
+                        if security.totp_ciphertext or not verified(current,security):
+                            raise SecurityError("Account settings changed. Verify again.")
+                        security.totp_ciphertext = ciphertext
+                        security.last_counter = counter
+                        recovery = new_recovery_codes(security)
+                        change_complete(request,current,security)
+                    notice = "Authenticator enabled. Save these one-time recovery codes now."
+                    notify(user.email,"Your CareGrid authenticator has been enabled. Contact support if this was not you.")
+                elif action == "use_email":
+                    with transaction.atomic():
+                        current = get_user_model().objects.select_for_update().get(pk=user.pk)
+                        require_grant(request,current)
+                        security = AccountSecurity.objects.select_for_update().get(user=current)
+                        if not verified(current,security):
+                            raise SecurityError("Verify your registered email before switching.")
+                        security.totp_ciphertext = ""
+                        security.last_counter = -1
+                        security.recovery_digests = []
+                        change_complete(request,current,security)
+                    notice = "Email verification is now your sign-in method."
+                    notify(user.email,"CareGrid sign-in verification was switched to email.")
+                elif action == "request_email":
+                    new_email = email_address(request.POST.get("email",""))
+                    if new_email == user.email.lower():
+                        raise SecurityError("Enter a different email address.")
+                    challenge = issue_email_proof(new_email)
+                    request.session["cg_email_pending"] = {"email":new_email,"id":str(challenge.pk)}
+                    notice = "Verification code sent to the new email. The current address is unchanged."
+                elif action == "confirm_email":
+                    pending = request.session.get("cg_email_pending",{})
+                    proof = verify_email_proof(pending.get("id"),request.POST.get("code",""))
+                    new_email = pending["email"]
+                    old_email = user.email
+                    with transaction.atomic():
+                        current = get_user_model().objects.select_for_update().get(pk=user.pk)
+                        require_grant(request,current)
+                        others = get_user_model().objects.exclude(pk=current.pk)
+                        if others.filter(email__iexact=new_email).exists() or others.filter(username__iexact=new_email).exists():
+                            raise SecurityError("This address is already in use.")
+                        consume_email_proof(new_email,proof)
+                        if current.username.lower() == old_email.lower():
+                            current.username = new_email
+                        current.email = new_email
+                        current.save(update_fields=["username","email"])
+                        security = record_email(current)
+                        # A Google account linked to the old address cannot be reused.
+                        security.google_sub = None
+                        change_complete(request,current,security)
+                    user = current
+                    notice = "New email verified and linked. Google sign-in must be linked again if desired."
+                    notify(old_email,"Your CareGrid email address has changed. Contact support if this was not you.")
+                elif action == "unlink_google":
+                    with transaction.atomic():
+                        current = get_user_model().objects.select_for_update().get(pk=user.pk)
+                        require_grant(request,current)
+                        security = AccountSecurity.objects.select_for_update().get(user=current)
+                        security.google_sub = None
+                        change_complete(request,current,security)
+                    notice = "Google sign-in disconnected."
+                    notify(user.email,"Your linked Google sign-in has been disconnected.")
+                else:
+                    raise SecurityError("Unknown security action.")
+        except (SecurityError, IntegrityError) as exc:
+            error = str(exc) if isinstance(exc,SecurityError) else "The email or account is already linked."
+    security = profile(user)
+    unlocked = bool(grant_valid(request,user))
+    manual_key = qr = None
+    if unlocked and request.session.get("cg_totp_pending"):
+        try:
+            manual_key = decrypt(request.session["cg_totp_pending"])
+            qr = base64.b64encode(qr_png(manual_key,user.email)).decode("ascii")
+        except SecurityError:
+            request.session.pop("cg_totp_pending",None)
+            error = "Authenticator setup expired. Start again."
+    return private_page(render(request,"security/preferences.html",{
+        "email":user.email,"email_verified":verified(user,security),
+        "totp_enabled":bool(security and security.totp_ciphertext),
+        "google_linked":bool(security and security.google_sub),"google_configured":google_configured(),
+        "unlocked":unlocked,"challenge":request.session.get("cg_security_challenge"),
+        "email_pending":request.session.get("cg_email_pending") if unlocked else None,
+        "manual_key":manual_key,"qr":qr,"recovery":recovery,"error":error,"notice":notice,
+        "back_url":"/workflows/" if user.is_superuser else "/account/",
+    },status=400 if error else 200))

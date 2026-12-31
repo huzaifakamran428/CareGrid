@@ -67,4 +67,36 @@ void main() {
     await expectLater(api.login('test@example.com','password'),throwsA(isA<MobileApiException>()));
     api.close();
   });
+  test('authenticator preference is server-selected and accepts recovery codes', () async {
+    final api = MobileApi(baseUrl: 'https://example.test/api/mobile/v1', client: MockClient((request) async {
+      if (request.url.path.endsWith('/login/')) {
+        return http.Response('{"challenge_id":"totp-challenge","method":"totp"}',200);
+      }
+      expect(jsonDecode(request.body)['code'], '1234567890ABCDEF');
+      return http.Response('{"token":"test-token","role":"beneficiary"}',200);
+    }));
+    expect(await api.login('test@example.com','password'), 'totp-challenge');
+    expect(api.loginMethod,'totp');
+    await api.verify('totp-challenge','1234567890ABCDEF',remember:false);
+    expect(api.signedIn,isTrue);
+    api.close();
+  });
+
+  test('Google browser handoff rejects foreign URLs and sends polling proof in POST', () async {
+    final api = MobileApi(baseUrl: 'https://example.test/api/mobile/v1',client:MockClient((request) async {
+      expect(request.headers['Authorization'],isNull);
+      if (request.url.path.endsWith('/start/')) {
+        return http.Response('{"id":"flow","poll_secret":"private-secret","url":"https://example.test/auth/google/mobile/flow/"}',200);
+      }
+      expect(jsonDecode(request.body),{'id':'flow','poll_secret':'private-secret'});
+      expect(request.method,'POST');
+      return http.Response('{"status":"ready","challenge_id":"otp","method":"email"}',200);
+    }));
+    final flow=await api.beginGoogle();
+    expect(api.googleBrowserUri(flow['url'] as String).host,'example.test');
+    expect(()=>api.googleBrowserUri('https://malicious.test/auth/google/mobile/flow/'),throwsA(isA<MobileApiException>()));
+    expect((await api.pollGoogle('flow','private-secret'))['challenge_id'],'otp');
+    expect(api.signedIn,isFalse);
+    api.close();
+  });
 }

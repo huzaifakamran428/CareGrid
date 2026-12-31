@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
+from .test_account_security import email_proof_fixture
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, EmailChallenge
 
 @skipUnless(settings.CAREGRID_INTEGRATED_ADMIN,"Local registration integration")
@@ -42,6 +43,7 @@ class RegistrationTests(APITestCase):
         if role!="ngo":
             self.selected,self.ngo_admin=self.tenant()
             data["ngo_reference"]=str(self.selected.pk)
+        data["email_proof"]=email_proof_fixture(data["email"])
         response=self.client.post(self.root+"auth/signup/",data,format="multipart")
         self.assertEqual(response.status_code,201,response.data)
         app=Application.objects.get(pk=response.data["reference"])
@@ -179,6 +181,7 @@ class RegistrationTests(APITestCase):
     def test_web_ajax_ngo_signup_success_and_duplicate(self):
         data=self.payload("ngo")
         data.update(action="signup",confirm_password=data["password"])
+        data["email_proof"]=email_proof_fixture(data["email"])
         response=self.client.post(reverse("web_login"),data,format="multipart",HTTP_X_CAREGRID_SIGNUP="1",HTTP_ACCEPT="application/json")
         self.assertEqual(response.status_code,201,response.content)
         app=Application.objects.get(pk=response.json()["reference"])
@@ -324,6 +327,7 @@ class RegistrationTests(APITestCase):
         ngo,admin=self.tenant()
         data=self.payload()
         data.update(ngo_reference=str(ngo.pk),cnic="1234512345671")
+        data["email_proof"]=email_proof_fixture(data["email"])
         response=self.client.post(self.root+"auth/signup/",data,format="multipart")
         self.assertEqual(response.status_code,201,response.data)
         app=Application.objects.get(pk=response.data["reference"])

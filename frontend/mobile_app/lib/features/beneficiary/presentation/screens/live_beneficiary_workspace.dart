@@ -5,6 +5,7 @@ import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:caregrid_mobile/features/ai_studio/presentation/screens/ai_studio.dart';
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'live_dashboard.dart';
@@ -34,6 +35,8 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
   Map<String, dynamic>? _profile, _card;
   Uint8List? _photo;
   String? _challenge, _error;
+  bool _authenticator = false, _googleAvailable = false, _googleWaiting = false;
+  int _googleGeneration = 0;
   bool _busy = true, _remember = false, _refreshing = false;
   int _generation = 0;
   Timer? _poll;
@@ -43,6 +46,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _restore();
+    _loadGoogleAvailability();
     _poll = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_api.signedIn &&
           !_busy &&
@@ -130,6 +134,76 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
     }
   }
 
+  Future<void> _loadGoogleAvailability() async {
+    try {
+      final result = await _api.request('auth/google/availability/', auth: false);
+      if (mounted) setState(() => _googleAvailable = result['enabled'] == true);
+    } catch (_) {
+      // The normal sign-in remains usable if Google is unavailable.
+    }
+  }
+
+  void _cancelGoogle() {
+    _googleGeneration++;
+    if (mounted) setState(() {
+      _googleWaiting = false;
+      _busy = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _beginGoogleLogin(bool remember) async {
+    if (_busy || _api.signedIn || !_googleAvailable) return;
+    final generation = ++_googleGeneration;
+    setState(() {
+      _busy = true;
+      _googleWaiting = true;
+      _remember = remember;
+      _error = null;
+    });
+    try {
+      final flow = await _api.beginGoogle();
+      if (!mounted || generation != _googleGeneration) return;
+      final url = _api.googleBrowserUri(flow['url'] as String);
+      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        throw const MobileApiException('Could not open the browser. Try again.');
+      }
+      final deadline = DateTime.now().add(const Duration(minutes: 5));
+      if (mounted && generation == _googleGeneration) {
+        setState(() => _error = 'Complete Google sign-in in your browser, then return to CareGrid.');
+      }
+      while (mounted && generation == _googleGeneration && DateTime.now().isBefore(deadline)) {
+        final result = await _api.pollGoogle(flow['id'] as String, flow['poll_secret'] as String);
+        if (!mounted || generation != _googleGeneration) return;
+        if (result['status'] == 'ready') {
+          final challenge = result['challenge_id'];
+          if (challenge is! String || challenge.isEmpty) {
+            throw const MobileApiException('Invalid Google sign-in response.');
+          }
+          setState(() {
+            _challenge = challenge;
+            _authenticator = result['method'] == 'totp';
+            _error = null;
+          });
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 3));
+      }
+      if (mounted && generation == _googleGeneration) {
+        setState(() => _error = 'Google sign-in expired. Try again.');
+      }
+    } on MobileApiException catch (e) {
+      if (mounted && generation == _googleGeneration) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted && generation == _googleGeneration) setState(() => _error = 'Google sign-in could not be completed.');
+    } finally {
+      if (mounted && generation == _googleGeneration) setState(() {
+        _googleWaiting = false;
+        _busy = false;
+      });
+    }
+  }
+
   Future<void> _beginLogin(String email, String password, bool remember) async {
     if (_busy || _api.signedIn) return;
     setState(() {
@@ -139,7 +213,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
     });
     try {
       final challenge = await _api.login(email, password);
-      if (mounted) setState(() => _challenge = challenge);
+      if (mounted) setState(() {
+        _challenge = challenge;
+        _authenticator = _api.loginMethod == "totp";
+      });
     } on MobileApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -193,6 +270,7 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
 
   @override
   void dispose() {
+    _googleGeneration++;
     _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _code.dispose();
@@ -217,6 +295,8 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
         onAuthenticated: widget.onDemoAuthenticated ?? (_) {},
         onLiveSignIn: _beginLogin,
         onLiveSignup: _api.signup,
+        onGoogleSignIn: _googleAvailable ? _beginGoogleLogin : null,
+        onCancelGoogle: _googleWaiting ? _cancelGoogle : null,
         busy: _busy,
         error: _error,
         allowDemoPreview: false,
@@ -233,22 +313,22 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Image.asset('assets/images/caregrid_logo.png', height: 88),
-                  const Text('Verify your email',
-                      style:
-                          TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                  const Text(
-                      'Enter the six-digit code sent to your email. It expires after five minutes.'),
+                  Text(_authenticator ? 'Verify with Authenticator' : 'Verify your email',
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                  Text(_authenticator
+                      ? 'Enter the six-digit Google Authenticator code or one unused 16-character recovery code.'
+                      : 'Enter the six-digit code sent to your email. It expires after five minutes.'),
                   const SizedBox(height: 12),
                   TextFormField(
                       controller: _code,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: const InputDecoration(
-                          labelText: 'Email verification code'),
+                      keyboardType: _authenticator ? TextInputType.text : TextInputType.number,
+                      maxLength: _authenticator ? 16 : 6,
+                      decoration: InputDecoration(
+                          labelText: _authenticator ? 'Authenticator or recovery code' : 'Email verification code'),
                       validator: (v) =>
-                          RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
+                          (_authenticator ? RegExp(r'^(\d{6}|[a-fA-F0-9]{16})$') : RegExp(r'^\d{6}$')).hasMatch(v?.trim() ?? '')
                               ? null
-                              : 'Enter a six-digit code'),
+                              : 'Enter a valid verification code'),
                   TextButton(
                       onPressed: _busy
                           ? null

@@ -14,7 +14,7 @@
     {% if role == "sponsor" %}<a href="{% static 'fundraising.html' %}#donor">Donor Guide</a>{% endif %}
     {% if role == "membership" %}<a href="{% url 'registration_reviews' %}">Membership management</a>{% endif %}
     {% if role == "admin" %}<a href="/django-admin/">Administration</a>{% endif %}
-    {% if not request.session.cg_user %}<form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button type="submit"><i class="bi bi-box-arrow-right"></i> Sign out</button></form>{% endif %}
+    {% if not request.session.cg_user %}<a class="btn btn-sm btn-cg-outline" href="{% url 'security_preferences' %}">Security</a><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button type="submit"><i class="bi bi-box-arrow-right"></i> Sign out</button></form>{% endif %}
     </div>
   </header>
   {% if error %}<div class="alert alert-danger">{{ error }}</div>{% else %}
