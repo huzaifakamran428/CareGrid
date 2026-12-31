@@ -49,3 +49,12 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
 if settings.CAREGRID_PRIVATE_PILOT:
     from mobile_api.agentic_health import readiness
     urlpatterns += [path("_agentic_ready/", readiness)]
+
+if settings.CAREGRID_INTEGRATED_ADMIN:
+    from mobile_api import studio
+    urlpatterns += [
+        path("studio/", studio.page, {"required":"ngo-admin"}),
+        path("campaign/", studio.page, {"required":"ngo"}),
+        path("prescription-reader/", studio.page, {"required":"pharmacy"}),
+        path("api/mobile/v1/campaign/", studio.Campaign.as_view()),
+    ]
