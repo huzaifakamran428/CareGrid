@@ -1,14 +1,17 @@
 """Video-specific review, durable social outboxes and minimized inbound assistance."""
 from datetime import timedelta, datetime, timezone as utc
 import re
+import os
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import APIException, ValidationError, PermissionDenied, NotFound
-from mobile_api.workflow_common import audit
+from mobile_api.workflow_common import audit, notice
 from ai_services.fundraising_service.video import digest
 from ai_services.fundraising_service import social_connector as meta
 from .agent import officer_context, review_file
+from . import social_accounts as accounts
 from .assets import configured_destination
 from .fundraising import require_officer
 from .reviews import current_asset
@@ -43,9 +46,10 @@ def package(ctx, ngo, run_id, language, mode, when, *, open_file=False):
         raise ValidationError("Invalid language or mode.")
     run = get_run(ngo, run_id)
     try:
-        page_id = meta.page_for(ngo.pk, mode)
+        binding = accounts.binding(ngo.pk, mode)
+        page_id = binding["page_id"]
         if mode == "live":
-            meta.Facebook(page_id)  # credentials and allowlist required before live review
+            accounts.connector(ngo.pk, page_id, binding)  # credential required before review
             if run.manifest.get("presentation") != "publication_candidate_v1":
                 raise ValidationError("Legacy watermarked draft cannot be published live; generate a new candidate.")
     except meta.SocialConfigError as exc:
@@ -68,6 +72,7 @@ def package(ctx, ngo, run_id, language, mode, when, *, open_file=False):
                  "file_sha256": run.manifest["languages"][language]["files"][language + ".mp4"]["sha256"],
                  "language": language, "mode": mode, "platform": "facebook", "page_id": page_id,
                  "scheduled_for": when.isoformat(), "caption": caption, "destination": destination}
+        value.update(binding)
         if open_file:
             return value, stream
         stream.close()
@@ -155,10 +160,12 @@ def check_approved(ctx, ngo, row, *, open_file=False):
 
 
 @transaction.atomic
-def claim_publication(actor_id, ngo_id, publication_id):
+def claim_publication(actor_id, ngo_id, publication_id, require_enabled=False):
     ctx = officer_context(actor_id, ngo_id)
     ngo = require_officer(ctx)
     row = get_pub(ngo, publication_id, lock=True)
+    if require_enabled and not enabled(actor_id, ngo_id):
+        return None, "paused"
     if row.status != "queued" or row.scheduled_for > timezone.now():
         return None, row.status
     try:
@@ -175,7 +182,7 @@ def claim_publication(actor_id, ngo_id, publication_id):
         return None, row.status
     row.status = "sending"
     row.save(update_fields=["status", "updated_at"])
-    return (row.page_id, row.package["caption"], stream), row.status
+    return (row.page_id, row.package["caption"], stream, row.package), row.status
 
 
 @transaction.atomic
@@ -187,14 +194,20 @@ def finish_publication(publication_id, status, receipt="", error=""):
     return status
 
 
-def dispatch_publication(actor_id, ngo_id, publication_id):
-    request, stage = claim_publication(actor_id, ngo_id, publication_id)
+def dispatch_publication(actor_id, ngo_id, publication_id, require_enabled=False):
+    request, stage = claim_publication(actor_id, ngo_id, publication_id, require_enabled)
     if not request:
         return stage
-    page, caption, stream = request
+    page, caption, stream, package = request
     try:
         with stream:
-            remote = meta.Facebook(page).upload(stream, caption)
+            if require_enabled and not enabled(actor_id, ngo_id):
+                return finish_publication(publication_id, "blocked", error="supervisor_paused")
+            try:
+                remote_connector = accounts.connector(ngo_id, page, package)
+            except meta.SocialConfigError:
+                return finish_publication(publication_id, "blocked", error="account_changed")
+            remote = remote_connector.upload(stream, caption)
     except Exception:
         return finish_publication(publication_id, "uncertain", error="remote_write_not_confirmed")
     return finish_publication(publication_id, "submitted", remote)
@@ -207,13 +220,10 @@ def refresh_publication(actor_id, ngo_id, publication_id):
         row = get_pub(ngo, publication_id)
         if row.status != "submitted":
             return row.status
-        try:
-            check_approved(ctx, ngo, row)
-        except (APIException, meta.SocialConfigError, OSError):
-            return "submitted"  # receipt exists; do not deny a real remote side effect
-        page, receipt = row.page_id, row.receipt_id
+        # Confirm observed remote state even when a later financial gap changes.
+        page, receipt, approved_package = row.page_id, row.receipt_id, row.package
     try:
-        confirmed = meta.Facebook(page).confirmed(receipt)
+        confirmed = accounts.connector(ngo_id, page, approved_package).confirmed(receipt)
     except (meta.SocialConfigError, meta.SocialRemoteError):
         return "submitted"
     if confirmed:
@@ -293,11 +303,13 @@ def simulate(ctx, publication_id, channel, event_id, viewer_id, message):
 
 
 @transaction.atomic
-def claim_exchange(actor_id, ngo_id, exchange_id):
+def claim_exchange(actor_id, ngo_id, exchange_id, require_enabled=False):
     ctx = officer_context(actor_id, ngo_id)
     ngo = require_officer(ctx)
     row = SocialViewerExchange.objects.select_for_update().filter(pk=exchange_id,
         publication__in=scoped(ngo)).select_related("publication").first()
+    if require_enabled and not enabled(actor_id, ngo_id):
+        return None, "paused"
     if not row or row.status != "queued":
         return None, row.status if row else "not_found"
     pub = row.publication
@@ -322,19 +334,26 @@ def claim_exchange(actor_id, ngo_id, exchange_id):
     target = row.target_id
     row.target_id = ""  # discard raw recipient even if the process crashes during send
     row.save(update_fields=["status", "target_id", "updated_at"])
-    return (pub.page_id, row.channel, target, row.reply), row.status
+    return (pub.page_id, row.channel, target, row.reply, pub.package), row.status
 
 
-def dispatch_exchange(actor_id, ngo_id, exchange_id):
-    request, stage = claim_exchange(actor_id, ngo_id, exchange_id)
+def dispatch_exchange(actor_id, ngo_id, exchange_id, require_enabled=False):
+    request, stage = claim_exchange(actor_id, ngo_id, exchange_id, require_enabled)
     if not request:
         return stage
-    page, channel, target, reply = request
+    page, channel, target, reply, package = request
     receipt, status = "", "uncertain"
     try:
-        connector = meta.Facebook(page)
-        receipt = connector.reply_comment(target, reply) if channel == "comment" else connector.reply_messenger(target, reply)
-        status = "sent"
+        if require_enabled and not enabled(actor_id, ngo_id):
+            status = "blocked"
+        else:
+            try:
+                connector = accounts.connector(ngo_id, page, package)
+            except meta.SocialConfigError:
+                status = "blocked"
+            else:
+                receipt = connector.reply_comment(target, reply) if channel == "comment" else connector.reply_messenger(target, reply)
+                status = "sent"
     except Exception:
         pass
     SocialViewerExchange.objects.filter(pk=exchange_id, status="sending").update(
@@ -352,9 +371,9 @@ def poll_comments(actor_id, ngo_id, publication_id):
         if pub.mode != "live" or pub.status != "published":
             return 0
         check_approved(ctx, ngo, pub)
-        page, receipt = pub.page_id, pub.receipt_id
+        page, receipt, approved_package = pub.page_id, pub.receipt_id, pub.package
     count = 0
-    for event in meta.Facebook(page).comments(receipt):
+    for event in accounts.connector(ngo_id, page, approved_package).comments(receipt):
         if not isinstance(event, dict):
             continue
         sender = event.get("from")
@@ -380,7 +399,7 @@ def ingest_messenger(payload):
     entries = payload.get("entry", [])
     if not isinstance(entries, list):
         return 0
-    mapping = {page: ngo for ngo, page in meta.pages().items()}
+    mapping = accounts.page_mapping()
     count = 0
     for entry in entries[:100]:
         if not isinstance(entry, dict) or entry.get("id") not in mapping:
@@ -410,27 +429,54 @@ def ingest_messenger(payload):
     return count
 
 
-def worker_tick(actor_id, ngo_id, limit=10):
+def enabled(actor_id, ngo_id):
+    from fundraising_supervisor.models import AgentTenantConfig
+    return AgentTenantConfig.objects.filter(ngo_id=ngo_id, actor_id=actor_id, enabled=True).exists()
+
+
+def worker_tick(actor_id, ngo_id, limit=10, require_enabled=False):
     with transaction.atomic():
         ctx = officer_context(actor_id, ngo_id)
         ngo = require_officer(ctx)
         qs = scoped(ngo)
-        queued = list(qs.filter(status="queued", scheduled_for__lte=timezone.now()).order_by("scheduled_for", "pk").values_list("pk", flat=True)[:limit])
-        submitted = list(qs.filter(status="submitted").order_by("updated_at").values_list("pk", flat=True)[:limit])
-        live = list(qs.filter(mode="live", status="published").order_by("-pk").values_list("pk", flat=True)[:limit])
-    stats = {"publications": [], "replies": [], "comment_poll_errors": 0}
+        if require_enabled and not enabled(actor_id, ngo_id):
+            return {"paused": True}
+        # A process can crash after a remote write. Never replay an ambiguous send.
+        cutoff = timezone.now() - timedelta(minutes=15)
+        qs.filter(status="sending", updated_at__lt=cutoff).update(
+            status="uncertain", last_error="interrupted_remote_write", updated_at=timezone.now())
+        SocialViewerExchange.objects.filter(publication__in=qs, status="sending", updated_at__lt=cutoff).update(
+            status="uncertain", target_id="", updated_at=timezone.now())
+        work = qs if os.getenv("CAREGRID_SOCIAL_LIVE") == "1" else qs.filter(mode="sandbox")
+        awaiting = FundraisingAgentRun.objects.select_for_update(of=("self",)).filter(
+            gap__need__ngo=ngo, gap__budget__ngo=ngo, stage="awaiting_review",
+            review_notified_at__isnull=True).exclude(social_publications__decision="approved").order_by("pk")[:limit]
+        notified = []
+        for run in awaiting:
+            notice(ctx.user, f"CareGrid fundraising video #{run.pk} is ready for your review. Open Fundraising → Social media connections to inspect the video and decide.")
+            run.review_notified_at = timezone.now()
+            run.save(update_fields=["review_notified_at"])
+            notified.append(run.pk)
+        queued = list(work.filter(status="queued", scheduled_for__lte=timezone.now()).order_by("scheduled_for", "pk").values_list("pk", flat=True)[:limit])
+        submitted = list(work.filter(status="submitted").order_by("updated_at").values_list("pk", flat=True)[:limit])
+        live = list(work.filter(mode="live", status="published").order_by(F("last_comment_poll_at").asc(nulls_first=True), "pk").values_list("pk", flat=True)[:limit])
+    stats = {"publications": [], "replies": [], "comment_poll_errors": 0, "review_notified": notified}
     for pk in queued:
-        stats["publications"].append([pk, dispatch_publication(actor_id, ngo_id, pk)])
+        stats["publications"].append([pk, dispatch_publication(actor_id, ngo_id, pk, require_enabled)])
     for pk in submitted:
         stats["publications"].append([pk, refresh_publication(actor_id, ngo_id, pk)])
     for pk in live:
+        if require_enabled and not enabled(actor_id, ngo_id):
+            break
+        qs.filter(pk=pk).update(last_comment_poll_at=timezone.now())
         try:
             poll_comments(actor_id, ngo_id, pk)
         except (APIException, meta.SocialConfigError, meta.SocialRemoteError):
             stats["comment_poll_errors"] += 1
     SocialViewerExchange.objects.filter(publication__in=scoped(ngo), status="queued",
         received_at__lt=timezone.now()-timedelta(hours=23, minutes=45)).update(status="blocked", target_id="", updated_at=timezone.now())
-    ids = list(SocialViewerExchange.objects.filter(publication__in=scoped(ngo), status="queued").order_by("received_at").values_list("pk", flat=True)[:limit])
+    reply_work = work if meta.engagement_enabled() else work.filter(mode="sandbox")
+    ids = list(SocialViewerExchange.objects.filter(publication__in=reply_work, status="queued").order_by("received_at").values_list("pk", flat=True)[:limit])
     for pk in ids:
-        stats["replies"].append([pk, dispatch_exchange(actor_id, ngo_id, pk)])
+        stats["replies"].append([pk, dispatch_exchange(actor_id, ngo_id, pk, require_enabled)])
     return stats
