@@ -503,8 +503,9 @@ def ngo_beneficiary_photo(request,pk):
         try:
             if list(request.FILES.keys())!=["photo"] or len(request.FILES.getlist("photo"))!=1:
                 raise ValidationError("Choose exactly one photograph.")
-            replace_photo(ngo.pk,request.user,version,beneficiary.pk,request.FILES["photo"])
-            messages.success(request,"Beneficiary photograph updated. Digital ID number and card status are unchanged.")
+            changed = replace_photo(ngo.pk,request.user,version,beneficiary.pk,request.FILES["photo"])
+            messages.success(request, "Beneficiary photograph updated. Digital ID number and card status are unchanged; the changed identity evidence requires review."
+                if changed else "The photograph is unchanged. Existing eligibility and Digital ID are preserved.")
         except PermissionError:
             return HttpResponseForbidden()
         except Beneficiary.DoesNotExist:

@@ -137,6 +137,115 @@ class PortalFixture:
 
 @override_settings(CAREGRID_SHARED_CORE=False, CAREGRID_INTEGRATED_ADMIN=True)
 class ReviewTests(PortalFixture, TestCase):
+    def test_confirmation_and_subsidy_survive_logout_and_new_sessions(self):
+        from django.urls import reverse
+        from .authentication import token_hash
+        from .models import MobileSession
+
+        self.post()
+        subsidy_fixture(self.ngo, self.manager, self.person, percentage=40, budget=100)
+        saved = EligibilityReview.objects.get()
+        self.assertTrue(self.case().eligible)
+        self.assertEqual(self.client.post(reverse("web_logout")).status_code, 302)
+        self.client.force_login(self.manager)
+        page = self.client.get("/account/?section=eligibility")
+        self.assertContains(page, "Eligibility confirmed through")
+        self.assertContains(page, "View confirmation")
+        self.assertContains(page, "Review or renew eligibility")
+        self.assertContains(page, 'value="' + saved.valid_through.isoformat() + '"')
+        self.assertContains(self.client.get("/account/?section=subsidies"), "Confirmed")
+
+        api = APIClient()
+        def login(token):
+            MobileSession.objects.create(user=self.person.user, token_hash=token_hash(token),
+                                         expires_at=timezone.now()+timedelta(hours=1))
+            api.credentials(HTTP_AUTHORIZATION="Bearer " + token)
+
+        for token in ("first-synthetic-session", "second-synthetic-session"):
+            login(token)
+            profile = api.get("/api/mobile/v1/beneficiary/me/")
+            self.assertEqual(profile.status_code, 200)
+            self.assertEqual(profile.json()["dashboard"]["eligibility"]["status"], "Confirmed")
+            card = api.get("/api/mobile/v1/beneficiary/me/digital-id/").json()
+            self.assertEqual(card["status"], "active")
+            self.assertEqual(card["subsidy"]["status"], "active")
+            self.assertEqual(float(card["subsidy"]["medicine_percent"]), 40)
+            self.assertEqual(card["subsidy"]["eligibility_valid_through"], saved.valid_through.isoformat())
+            self.assertEqual(api.post("/api/mobile/v1/auth/logout/").status_code, 204)
+            self.assertEqual(api.get("/api/mobile/v1/beneficiary/me/").status_code, 401)
+        self.assertEqual(EligibilityReview.objects.get().pk, saved.pk)
+        self.assertTrue(self.case().eligible)
+
+    def test_repeat_photo_upload_does_not_invalidate_confirmation(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.urls import reverse
+        from PIL import Image
+        from .models import BeneficiaryPhoto, BeneficiaryCorrection, NgoActivity
+
+        def picture(color):
+            out = BytesIO()
+            Image.new("RGB", (420, 560), color).save(out, format="PNG")
+            return out.getvalue()
+
+        self.person.address = "Synthetic address"
+        self.person.save()
+        RegistrationDocument.objects.filter(application__user=self.person.user, kind="photo").update(
+            content=picture("red"))
+        photo_url = reverse("live_ngo_beneficiary_photo", args=[self.person.pk])
+        edit_url = reverse("live_ngo_beneficiary_edit", args=[self.person.pk])
+        def upload(url, color, **values):
+            return self.client.post(url, dict(
+                photo=SimpleUploadedFile("photo.png", picture(color), content_type="image/png"), **values))
+
+        self.post()
+        self.assertTrue(self.case().eligible)
+        initial = self.case().fingerprint
+        self.assertEqual(upload(photo_url, "red").status_code, 302)
+        self.assertFalse(BeneficiaryPhoto.objects.exists())
+        self.assertEqual(self.case().fingerprint, initial)
+        self.assertTrue(self.case().eligible)
+
+        self.assertEqual(upload(photo_url, "blue").status_code, 302)
+        self.assertEqual(self.case().status, "Evidence needs review")
+        saved = BeneficiaryPhoto.objects.get()
+        self.post()
+        self.assertTrue(self.case().eligible)
+        approved = self.case().fingerprint
+        self.assertEqual(upload(photo_url, "blue").status_code, 302)
+        self.assertEqual(upload(edit_url, "blue", full_name=self.person.full_name,
+                                cnic=self.person.cnic, address=self.person.address,
+                                reason="Confirm current details").status_code, 302)
+        self.assertEqual(BeneficiaryPhoto.objects.get().updated_at, saved.updated_at)
+        self.assertEqual(self.case().fingerprint, approved)
+        self.assertTrue(self.case().eligible)
+        self.assertEqual(EligibilityReview.objects.count(), 2)
+        self.assertEqual(NgoActivity.objects.filter(action="beneficiary_photo_updated").count(), 1)
+        self.assertFalse(BeneficiaryCorrection.objects.exists())
+
+    def test_subsidy_expiry_and_card_status_do_not_revoke_review(self):
+        from services.finance_service.apps.live_workflows.models import PersonalSubsidyRate
+        from .subsidy_portal import attach_card_subsidies
+
+        self.post()
+        subsidy_fixture(self.ngo, self.manager, self.person, percentage=40, budget=100)
+        def coverage():
+            return attach_card_subsidies(self.ngo, [self.person])[0].subsidy
+
+        self.assertEqual(coverage()["status"], "active")
+        self.person.card_status = "blocked"
+        self.person.save()
+        self.assertEqual(coverage()["status"], "inactive")
+        self.assertEqual(coverage()["eligibility_status"], "Confirmed")
+        self.assertIn("Eligibility is still confirmed", coverage()["inactive_reason"])
+        self.person.card_status = "active"
+        self.person.save()
+        PersonalSubsidyRate.objects.update(effective_until=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(coverage()["status"], "expired")
+        self.assertIn("subsidy has expired", coverage()["inactive_reason"])
+        self.assertEqual(coverage()["eligibility_status"], "Confirmed")
+        self.assertTrue(self.case().eligible)
+
     def test_human_checks_and_clarification(self):
         self.assertContains(self.client.get("/account/?section=eligibility"), "Download identity")
         self.post(basis="document")

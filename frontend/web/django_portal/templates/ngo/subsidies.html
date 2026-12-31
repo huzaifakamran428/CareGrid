@@ -31,7 +31,8 @@
       <div class="col-6 col-md-4"><div class="cg-mint-box p-2"><span class="cg-label">Laboratory</span><br><strong>{{ person.subsidy.lab_percent|floatformat:"-2" }}%</strong></div></div>
       <div class="col-12 col-md-4"><div class="cg-mint-box p-2"><span class="cg-label">Monthly limit</span><br><strong>PKR {{ person.monthly_limit|floatformat:2 }}</strong></div></div>
     </div>
-    {% if person.subsidy.assigned and not person.subsidy.active %}<p class="small text-muted">Assigned medicine: {{ person.subsidy.medicine_percentage|floatformat:"-2" }}%, laboratory: {{ person.subsidy.lab_percentage|floatformat:"-2" }}%. Not currently applicable; check eligibility and card status.</p>{% endif %}
+    {% if person.subsidy.assigned and not person.subsidy.active %}<p class="small text-muted">Assigned medicine: {{ person.subsidy.medicine_percentage|floatformat:"-2" }}%, laboratory: {{ person.subsidy.lab_percentage|floatformat:"-2" }}%. {{ person.subsidy.inactive_reason|default:"Not currently applicable." }}</p>{% endif %}
+    <p class="small text-muted">Eligibility: <strong>{{ person.subsidy.eligibility_status }}</strong>{% if person.subsidy.eligibility_valid_through %} · Reviewed through {{ person.subsidy.eligibility_valid_through|date:"d M Y" }}{% endif %}</p>
     {% if person.subsidy.assigned %}<p class="small text-muted">Effective {{ person.subsidy.effective_from|date:"d M Y" }} · {% if person.subsidy.valid_through %}Valid through {{ person.subsidy.valid_through|date:"d M Y" }}{% else %}No fixed end date{% endif %}</p>{% endif %}
     {% if is_ngo_admin %}
       {% if person.subsidy_rate %}

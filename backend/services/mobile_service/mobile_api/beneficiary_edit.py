@@ -4,8 +4,8 @@ from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from .models import Beneficiary, BeneficiaryPhoto, NgoActivity, RegistrationApplication
-from .photos import authorized, normalized_upload
+from .models import Beneficiary, NgoActivity, RegistrationApplication
+from .photos import authorized, normalized_upload, save_current_photo
 
 class BeneficiaryEditForm(forms.Form):
     full_name=forms.CharField(min_length=3,max_length=200)
@@ -46,10 +46,9 @@ def update_beneficiary(ngo_id,user,version,beneficiary_id,values):
             beneficiary.save(update_fields=fields+["updated_at"])
             # Preserve submitted application and original documents as historical evidence.
             NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_details_updated",beneficiary_reference=str(beneficiary.pk))
-        if values.get("photo"):
-            BeneficiaryPhoto.objects.update_or_create(beneficiary=beneficiary,defaults={"content":values["photo"],"updated_by":user})
-            NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_photo_updated",beneficiary_reference=str(beneficiary.pk))
-        if fields or values.get("photo"):
+        photo_changed = bool(values.get("photo") and
+                             save_current_photo(beneficiary, ngo, user, values["photo"]))
+        if fields or photo_changed:
             from .models import BeneficiaryCorrection
-            BeneficiaryCorrection.objects.create(beneficiary=beneficiary,actor=user,reason=values["reason"],changed_fields=",".join(fields+(["photo"] if values.get("photo") else [])))
+            BeneficiaryCorrection.objects.create(beneficiary=beneficiary,actor=user,reason=values["reason"],changed_fields=",".join(fields+(["photo"] if photo_changed else [])))
         return beneficiary

@@ -65,14 +65,29 @@ def assigned_rates(ngo, people):
     return {row.beneficiary_id: row for row in rows}
 
 
-def card_subsidy(ngo, person, rate, eligible):
+def card_subsidy(ngo, person, rate, case):
     """Nominal assignment and effective rates are distinct; no guaranteed payment."""
     expired = bool(rate and rate.effective_until and rate.effective_until <= timezone.now())
-    active = bool(ngo.full_access and eligible and rate and not expired and rate.status == "active")
+    active = bool(ngo.full_access and case.eligible and rate and not expired and rate.status == "active")
     status = ("unassigned" if rate is None else "expired" if expired else
               "suspended" if rate.status == "suspended" else "active" if active else "inactive")
+    reason = ""
+    if status == "expired":
+        reason = "The assigned subsidy has expired. Ask the registered NGO account to extend the rate validity."
+    elif status == "suspended":
+        reason = "Coverage is suspended. The NGO administrator can reinstate it."
+    elif status == "inactive":
+        if not ngo.full_access:
+            reason = "The NGO does not have active service access."
+        elif case.status != "Confirmed":
+            reason = f"Eligibility: {case.status}. Contact the NGO administrator if a new review is needed."
+        elif not case.card_active:
+            reason = "The Digital ID is inactive or expired. Eligibility is still confirmed."
     return {
         "assigned": rate is not None,
+        "inactive_reason": reason,
+        "eligibility_status": case.status,
+        "eligibility_valid_through": case.latest.valid_through if case.latest else None,
         "active": active,
         "status": status,
         "medicine_percentage": rate.percent_for("medicine") if rate else None,
@@ -93,7 +108,7 @@ def attach_card_subsidies(ngo, people):
     rates = assigned_rates(ngo, people)
     reviews = cases(ngo, people)
     for person in people:
-        person.subsidy = card_subsidy(ngo, person, rates.get(person.pk), reviews[person.pk].eligible)
+        person.subsidy = card_subsidy(ngo, person, rates.get(person.pk), reviews[person.pk])
         person.subsidy_rate = rates.get(person.pk) if person.subsidy["status"] != "expired" else None
     return people
 

@@ -198,6 +198,14 @@ class LiveDigitalIdCard extends StatelessWidget {
                         Text('Monthly limit: ${money(subsidy?['monthly_limit'] ?? welfare['limit'])}',
                             style: const TextStyle(fontSize: 11)),
                     ]),
+                    if (status != 'active' &&
+                        subsidy?['inactive_reason']?.toString().isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(subsidy!['inactive_reason'].toString(),
+                            style: const TextStyle(fontSize: 10,
+                                color: CareGridPalette.secondaryText)),
+                      ),
                     if (subsidy?['effective_from'] != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
