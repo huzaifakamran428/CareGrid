@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LOGO = ROOT / "assets/images/caregrid_logo.jpg"
+DEFAULT_LOGO = ROOT / "assets/icons/caregrid_launcher.jpg"
 RUNNER = ROOT / "ios/Runner"
 CATALOG = RUNNER / "Assets.xcassets/AppIcon.appiconset"
 CONTENTS = CATALOG / "Contents.json"

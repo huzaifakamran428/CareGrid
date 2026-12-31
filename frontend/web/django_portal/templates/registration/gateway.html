@@ -19,7 +19,7 @@
         <div class="cg-card cg-login-card overflow-hidden">
           <div class="row g-0">
             {% include "auth/orbit.html" %}
-<div class="col-md-7 p-4 p-lg-5 cg-login-form"><h3 class="fw-bold mb-1">Welcome to CareGrid</h3><p class="text-muted small mb-4">Sign in to your workspace or create an account.</p>
+<div class="col-md-7 p-4 p-lg-5 cg-login-form"><h3 class="fw-bold mb-1">Welcome to CareGrid</h3><p class="text-muted small mb-4">Sign in to your workspace or create an account.</p><p class="small cg-mint-box p-3">Beneficiaries, restaurants and sponsors: use the CareGrid mobile app to sign in. This web portal is for NGO, laboratory, pharmacy and administrator accounts.</p>
 <div id="gatewayFeedback" aria-live="polite">{% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}">{{ message }}</div>{% endfor %}
 {% if reference %}<p id="signupSuccess" class="cg-mint-box p-3">Application reference: <strong>{{ reference }}</strong></p>{% endif %}
 {% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<p class="mb-1">{{ error }}</p>{% endfor %}</div>{% endif %}</div>
