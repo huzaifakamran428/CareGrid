@@ -2,11 +2,13 @@
 import os
 import shutil
 from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
 from unittest import skipUnless
 
 from django.conf import settings
 from django.test import override_settings
 from django.core import mail
+from django.db import connections
 import re
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -176,8 +178,17 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             page.reload()
             expect(page.get_by_label("Verification code")).to_be_visible()
             self.assertEqual(len(mail.outbox),count)
-            EmailChallenge.objects.filter(user=owner,purpose="security").update(
-                created_at=timezone.now()-timedelta(seconds=58))
+            # Playwright's sync API runs an event loop on this thread. Move
+            # the test-only DB clock adjustment to a separate synchronous
+            # connection instead of disabling Django's async-safety guard.
+            def age_cooldown():
+                try:
+                    EmailChallenge.objects.filter(user_id=owner.pk,purpose="security").update(
+                        created_at=timezone.now()-timedelta(seconds=58))
+                finally:
+                    connections.close_all()
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                executor.submit(age_cooldown).result()
             page.reload()
             expect(page.get_by_role("button",name="Resend code")).to_be_enabled(timeout=8000)
             page.get_by_role("button",name="Resend code").click()
