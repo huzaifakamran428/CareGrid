@@ -138,6 +138,10 @@ def record_receipt(ctx, publication_id, *, reference, amount, received_at, confi
     if value <= 0 or not pub.updated_at.date() <= day <= timezone.localdate():
         raise ValidationError("Invalid settlement amount or date.")
     token = hashlib.sha256(f"{ngo.pk}:{reference.casefold()}".encode()).hexdigest()
+    from financial_intelligence.models import ReceiptReconciliation
+    existing_allocation = ReceiptReconciliation.objects.filter(reference_digest=token).first()
+    if existing_allocation and (existing_allocation.ngo_id != ngo.pk or existing_allocation.amount != value or existing_allocation.received_at != day):
+        raise ValidationError("This reference conflicts with a reconciled settlement.")
     row, created = SocialDonationEvidence.objects.get_or_create(reference_digest=token,
         defaults={"publication": pub, "recorded_by": ctx.user, "amount": value, "received_at": day})
     if row.publication_id != pub.pk or row.amount != value or row.received_at != day:

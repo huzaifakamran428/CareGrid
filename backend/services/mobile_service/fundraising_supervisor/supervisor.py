@@ -5,7 +5,8 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import OperationalError, connection, transaction
-from django.db.models import Q
+from django.db.models import Q, OuterRef, Subquery, Case, When, Value, IntegerField
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -36,7 +37,8 @@ def log(config, code, task=None, **details):
 
 
 def current_month():
-    return timezone.localdate().replace(day=1)
+    from mobile_api.eligibility import today
+    return today().replace(day=1)
 
 
 def invalidate_queued(config, reason):
@@ -96,7 +98,17 @@ def schedule_due(limit=100):
     ids = list(AgentTenantConfig.objects.filter(enabled=True, next_scan_at__lte=now)
                .exclude(pk__in=busy_ids).order_by("next_scan_at", "pk").values_list("pk", flat=True)[:limit])
     count = 0
+    from financial_intelligence.engine import refresh_config
     for pk in ids:
+        # Refresh before locking configuration, preserving the NGO -> config lock order.
+        initial = AgentTenantConfig.objects.filter(pk=pk, enabled=True, next_scan_at__lte=now).first()
+        if not initial:
+            continue
+        try:
+            refresh_config(initial)
+        except (PermissionDenied, ValidationError):
+            # Worker records bounded authorization/integrity outcomes.
+            pass
         with transaction.atomic():
             config = (AgentTenantConfig.objects.select_for_update(skip_locked=True)
                       .filter(pk=pk, enabled=True, next_scan_at__lte=now).first())
@@ -133,8 +145,14 @@ def claim_next():
     require_portal()
     now = timezone.now()
     due = Q(state="queued", due_at__lte=now) | Q(state="running", lease_until__lte=now)
-    candidates = list(AgentTask.objects.filter(due).order_by("due_at", "pk")
-                      .values_list("pk", "config_id")[:100])
+    from financial_intelligence.models import FinancialSnapshot
+    latest = FinancialSnapshot.objects.filter(ngo_id=OuterRef("config__ngo_id"), month=OuterRef("month")).order_by("-pk")
+    age_cutoff = now-timedelta(minutes=15)
+    candidates = list(AgentTask.objects.filter(due).annotate(
+        urgency=Case(When(due_at__lte=age_cutoff, then=Value(0)),
+            default=Coalesce(Subquery(latest.values("priority")[:1]), Value(0), output_field=IntegerField()), output_field=IntegerField()),
+        aged=Case(When(due_at__lte=age_cutoff, then=Value(1)), default=Value(0), output_field=IntegerField()),
+    ).order_by("-aged", "-urgency", "due_at", "pk").values_list("pk", "config_id")[:100])
     for task_id, config_id in candidates:
         with transaction.atomic():
             # Every code path that locks both records locks config first.
@@ -189,6 +207,13 @@ class SupervisedRunner(agent.Runner):
 def execute_scan(claim):
     if not is_authorized_claim(claim) or claim.month != current_month():
         return {"stage": "obsolete_task", "run_id": None, "cancelled": True}
+    from financial_intelligence.engine import refresh_config
+    config = AgentTenantConfig.objects.filter(pk=claim.config_id, revision=claim.revision, enabled=True).first()
+    snapshot = refresh_config(config, claim) if config else None
+    if snapshot is None:
+        return {"stage": "obsolete_task", "run_id": None, "cancelled": True}
+    if snapshot.blocked:
+        return {"stage": "financial_reconciliation_blocked", "run_id": None}
     actor_id, ngo_id, month = claim.actor_id, claim.ngo_id, claim.month.isoformat()
     run_id, stage = agent.discover(actor_id, ngo_id, month)
     if run_id is None:

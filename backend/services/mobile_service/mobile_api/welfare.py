@@ -74,6 +74,8 @@ def record_quote(obj,plan,price,kind):
     obj.subsidy_rate_id=plan["rate_id"]
     obj.subsidy_rate_percent=plan[kind+"_percent"]
     obj.subsidy_cap_reason=detail["reason"]
+    from financial_intelligence.capture import tag_quote
+    tag_quote(obj, plan, price, kind)
 
 def confirm_quote(obj,person,ngo,kind,price):
     # Preserve old bookings' historical amounts; no fabricated rate version.
