@@ -627,3 +627,47 @@ class SocialDonationEvidence(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="social_donation_positive")]
+
+
+class CampaignCreativePlan(models.Model):
+    """Immutable creative decisions bound to the exact run and verified asset."""
+    run = models.OneToOneField(FundraisingAgentRun, on_delete=models.PROTECT, related_name="creative_plan")
+    source_digest = models.CharField(max_length=64)
+    plan_digest = models.CharField(max_length=64)
+    plan = models.JSONField()
+    provider = models.CharField(max_length=12, choices=[("local", "Local"), ("gemini", "Gemini")])
+    model = models.CharField(max_length=80)
+    work_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(provider__in=["local", "gemini"]), name="creative_plan_provider")]
+
+
+class CampaignVideoJob(models.Model):
+    """One provider submission per plan; the POST uncertainty boundary is durable."""
+    plan = models.OneToOneField(CampaignCreativePlan, on_delete=models.PROTECT, related_name="video_job")
+    status = models.CharField(max_length=16, default="submitting")
+    operation_id = models.CharField(max_length=220, blank=True, default="")
+    source_sha256 = models.CharField(max_length=64, blank=True, default="")
+    source_size = models.PositiveBigIntegerField(default=0)
+    error_code = models.CharField(max_length=64, blank=True, default="")
+    requested_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(status__in=["submitting", "submitted", "ready", "failed", "uncertain"]), name="creative_job_status"),
+            models.CheckConstraint(condition=~models.Q(status__in=["submitted", "ready"]) | ~models.Q(operation_id=""), name="creative_job_known_id"),
+            models.CheckConstraint(condition=~models.Q(status="ready") | (models.Q(source_size__gt=0) & ~models.Q(source_sha256="")), name="creative_job_ready_source"),
+            models.UniqueConstraint(fields=["operation_id"], condition=~models.Q(operation_id=""), name="creative_job_unique_operation"),
+        ]
+
+
+class CampaignVideoQuota(models.Model):
+    """Global daily count of reserved billable POST attempts, including uncertain ones."""
+    day = models.DateField(unique=True)
+    reserved = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(reserved__lte=20), name="creative_daily_quota_cap")]

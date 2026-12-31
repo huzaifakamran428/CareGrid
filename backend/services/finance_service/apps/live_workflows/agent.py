@@ -19,6 +19,8 @@ from .campaigns import create_campaign
 from .assets import create_assets
 from .reviews import current_asset
 from .models import FundraisingAgentRun, MonthlySubsidyBudget, VerifiedFundingNeed, FundraisingCampaign
+from . import creative_execution
+from ai_services.fundraising_service.omni import CreativeDeferred
 
 LEASE = timedelta(minutes=30)
 TERMINAL = {"awaiting_review", "stale"}
@@ -154,18 +156,26 @@ class Runner:
                 raise ValidationError("Asset does not match agent campaign.")
             campaign = asset.campaign
             source = digest({"asset": asset.content_digest, "content": campaign.content, "facts": campaign.facts})
-            content, amount = campaign.content, campaign.target_amount
+            content, amount = dict(campaign.content), campaign.target_amount
+            plan = creative_execution.ensure_plan(ctx, row, source)
         root = private_root()
         name = str(self.lease)
         path = root / name
-        bundle = render_bundle(path, content, amount)
+        if plan.provider == "gemini":
+            bundle = creative_execution.candidate(self, root, path, plan, amount)
+        else:
+            # Mock/local mode still exercises the financial creative plan, without paid requests.
+            for lang in ("en", "ur"):
+                content[f"headline_{lang}"] = plan.plan["languages"][lang]["headline"]
+                content[f"script_{lang}"] = " ".join(plan.plan["languages"][lang]["narration"])
+            bundle = render_bundle(path, content, amount)
         try:
             with transaction.atomic():
                 ctx, ngo, row = self.locked("assets_ready")
                 asset = current_asset(ctx, ngo, row.asset_id)
                 if source != digest({"asset": asset.content_digest, "content": asset.campaign.content, "facts": asset.campaign.facts}):
                     raise ValidationError("Video source changed during rendering.")
-                manifest = {**bundle, "directory": name, "source_digest": source,
+                manifest = {**bundle, **creative_execution.manifest_fields(plan), "directory": name, "source_digest": source,
                             "asset_digest": asset.content_digest, "campaign_id": row.campaign_id}
                 manifest["manifest_digest"] = digest(manifest)
                 return self.checkpoint("assets_ready", "awaiting_review", manifest=manifest)
@@ -173,6 +183,15 @@ class Runner:
             # No committed checkpoint references this untrusted output.
             shutil.rmtree(path, ignore_errors=True)
             raise
+
+
+@transaction.atomic
+def defer_creative(run_id, lease):
+    # A known pending operation, quota or configuration wait is not a failed attempt.
+    row = FundraisingAgentRun.objects.select_for_update().filter(pk=run_id, lease=lease, stage="assets_ready").first()
+    if row and row.attempts:
+        row.attempts -= 1
+        row.save(update_fields=["attempts", "updated_at"])
 
 
 @transaction.atomic
@@ -195,6 +214,9 @@ def tick(actor_id, ngo_id, month, *, retry=False):
     try:
         state = run_graph(Runner(actor_id, ngo_id, run_id, token), stage)
         return {"run_id": run_id, "stage": state["stage"]}
+    except CreativeDeferred as exc:
+        defer_creative(run_id, token)
+        return {"run_id": run_id, "stage": exc.code}
     except Exception as exc:
         # Do not expose provider responses, private filenames or content in logs.
         error = type(exc).__name__[:80]
@@ -228,6 +250,7 @@ def review_file(ctx, run_id, lang, extension):
             or manifest.get("asset_digest") != asset.content_digest or asset.campaign_id != row.campaign_id
             or manifest.get("publication_authorized") is not False):
         raise ValidationError("Video draft failed integrity or currentness check.")
+    creative_execution.verify_manifest(row, manifest, source)
     try:
         name = str(UUID(manifest["directory"]))
         filename = f"{lang}.{extension}"

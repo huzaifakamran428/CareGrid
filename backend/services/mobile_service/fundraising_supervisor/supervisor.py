@@ -14,6 +14,7 @@ from mobile_api.workflow_common import notice
 from services.finance_service.apps.live_workflows import agent
 from services.finance_service.apps.live_workflows.fundraising import require_officer
 from services.finance_service.apps.live_workflows.models import FundraisingAgentRun
+from ai_services.fundraising_service.omni import CreativeDeferred
 
 from .models import AgentTenantConfig, AgentTask, AgentDecisionLog
 
@@ -233,6 +234,9 @@ def execute_scan(claim):
     try:
         result = agent.run_graph(SupervisedRunner(claim, run_id, token), stage)
         return {"stage": result["stage"], "run_id": run_id}
+    except CreativeDeferred as exc:
+        agent.defer_creative(run_id, token)
+        return {"stage": exc.code, "run_id": run_id}
     except OperationalError:
         error = "OperationalError"
         raise
