@@ -11,7 +11,7 @@ def public_home(request):
         return portal.home(request)
     return render(request, "home.html", {
         "login_url": reverse("web_login"),
-        "signup_url": reverse("web_login") + "?mode=signup",
+        "signup_url": reverse("web_login") + "?signup=1",
     })
 
 urlpatterns = [path("api/mobile/v1/", include("mobile_api.urls"))]
@@ -55,3 +55,18 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
     from .cloud_previews import admin_preview
 
     urlpatterns.append(path("preview-files/<path:file_path>", admin_preview, name="preview_file"))
+
+if settings.CAREGRID_INTEGRATED_ADMIN:
+    from mobile_api import studio
+    urlpatterns += [
+        path("studio/", studio.page, {"required":"ngo-admin"}),
+        path("campaign/", studio.page, {"required":"ngo"}),
+        path("prescription-reader/", studio.page, {"required":"pharmacy"}),
+        path("api/mobile/v1/campaign/", studio.Campaign.as_view()),
+    ]
+    from mobile_api import aid_portal
+    from mobile_api.fundraising_workspace import fundraising_page
+    urlpatterns += [
+        path("ngo/aid/", aid_portal.submit, name="live_ngo_aid"),
+        path("fundraising/", fundraising_page, name="fundraising_workspace"),
+    ]
