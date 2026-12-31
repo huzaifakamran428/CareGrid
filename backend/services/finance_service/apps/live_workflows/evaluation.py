@@ -14,6 +14,7 @@ from ai_services.fundraising_service import social_connector as meta
 from ai_services.fundraising_service.evaluation_metrics import summarize, compare
 from .fundraising import require_officer
 from .agent import officer_context
+from . import social_accounts as accounts
 from .models import (FundraisingAgentRun, VideoSocialPublication, SocialViewerExchange,
                      SocialCampaignEvaluation, SocialDonationEvidence)
 
@@ -63,9 +64,7 @@ def observe(run, mode, ngo, *, remote=False):
             value, state = None, "not_requested"
             if remote and os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE") == "1":
                 try:
-                    if meta.page_for(ngo.pk, "live") != pub.page_id:
-                        raise meta.SocialConfigError("Page changed.")
-                    value = meta.Facebook(pub.page_id).lifetime_video_views(pub.receipt_id)
+                    value = accounts.connector(ngo.pk, pub.page_id, pub.package).lifetime_video_views(pub.receipt_id)
                     state = "observed"
                 except (meta.SocialConfigError, meta.SocialRemoteError):
                     state = "unavailable"
