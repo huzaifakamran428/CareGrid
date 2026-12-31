@@ -2,11 +2,11 @@
 
 {% endif %}Hello{% if name %} {{ name }}{% endif %},
 
-{% if preview %}This is what your CareGrid sign-in verification email will look like.{% elif ownership %}A CareGrid email verification was requested. Enter the code only on the CareGrid page you opened yourself.{% else %}We received a request to sign in to your CareGrid account. Let's make sure it's really you.{% endif %}
+{% if preview %}This is what your CareGrid sign-in verification email will look like.{% elif ownership %}A CareGrid email verification was requested. Enter the code only on the CareGrid page you opened yourself.{% elif security %}You requested access to your CareGrid Security Preferences. Use this new code to confirm your identity, not the code from sign-in.{% else %}We received a request to sign in to your CareGrid account. Let's make sure it's really you.{% endif %}
 
 {% if preview %}Example verification code{% else %}Your verification code{% endif %}: {{ code }}
 
-{% if preview %}A real verification code expires in {{ minutes }} minutes and can only be used once.{% else %}Enter this code on the CareGrid sign-in screen within {{ minutes }} minutes. It can only be used once.{% endif %}
+{% if preview %}A real verification code expires in {{ minutes }} minutes and can only be used once.{% else %}Enter this code on the CareGrid {% if security %}Security Preferences page{% elif ownership %}email verification page{% else %}sign-in screen{% endif %} within {{ minutes }} minutes. It can only be used once.{% endif %}
 
 For your security, never share this code with anyone, including someone claiming to represent CareGrid.
 

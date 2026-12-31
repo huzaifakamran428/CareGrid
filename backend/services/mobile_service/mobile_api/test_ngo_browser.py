@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.utils import timezone
 
-from .models import NgoAdministrator, RegistrationApplication
+from .models import EmailChallenge, NgoAdministrator, RegistrationApplication
 
 
 @skipUnless(os.getenv("CAREGRID_BROWSER_TESTS") == "1", "Browser tests run in portal CI")
@@ -171,6 +171,18 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             page.get_by_label("Current password").fill(password)
             page.get_by_role("button",name="Verify my identity").click()
             expect(page.get_by_label("Verification code")).to_be_visible()
+            expect(page.get_by_role("button",name="Resend code")).to_be_disabled()
+            count=len(mail.outbox)
+            page.reload()
+            expect(page.get_by_label("Verification code")).to_be_visible()
+            self.assertEqual(len(mail.outbox),count)
+            EmailChallenge.objects.filter(user=owner,purpose="security").update(
+                created_at=timezone.now()-timedelta(seconds=58))
+            page.reload()
+            expect(page.get_by_role("button",name="Resend code")).to_be_enabled(timeout=8000)
+            page.get_by_role("button",name="Resend code").click()
+            expect(page.get_by_text("A new verification code was sent.",exact=False)).to_be_visible()
+            self.assertEqual(len(mail.outbox),count+1)
             code=re.search(r"\b[0-9]{6}\b",mail.outbox[-1].body).group()
             page.get_by_label("Verification code").fill(code)
             page.get_by_role("button",name="Unlock preferences").click()

@@ -36,7 +36,7 @@ def account_greeting_name(user):
     return name or user.get_full_name()
 
 
-def build_verification_email(recipient, code, name=None, *, preview=False, ownership=False):
+def build_verification_email(recipient, code, name=None, *, preview=False, ownership=False, security=False):
     validate_email(recipient)
     # Preserve the actual registered name (including multi-word names). Don't
     # guess a person's name from their email address or username.
@@ -51,13 +51,15 @@ def build_verification_email(recipient, code, name=None, *, preview=False, owner
         "name": name,
         "preview": preview,
         "ownership": ownership,
+        "security": security,
         "minutes": 10 if ownership else 5,
         "logo_cid": LOGO_CID if logo else "",
     }
     message = EmailMultiAlternatives(
         subject=(
             "CareGrid | Verification email preview (test only)"
-            if preview else "CareGrid | Verify your email address" if ownership else "CareGrid | Your sign-in verification code"
+            if preview else "CareGrid | Verify your email address" if ownership else
+            "CareGrid | Your security settings verification code" if security else "CareGrid | Your sign-in verification code"
         ),
         body=render_to_string("mobile_api/email/verification.txt", context).strip(),
         to=[recipient],
@@ -74,8 +76,8 @@ def build_verification_email(recipient, code, name=None, *, preview=False, owner
     return message
 
 
-def send_verification_code(recipient, code, name=None, *, preview=False, ownership=False):
-    message = build_verification_email(recipient, code, name, preview=preview, ownership=ownership)
+def send_verification_code(recipient, code, name=None, *, preview=False, ownership=False, security=False):
+    message = build_verification_email(recipient, code, name, preview=preview, ownership=ownership, security=security)
     # Do not pretend delivery succeeded if a backend accepts zero messages.
     if message.send(fail_silently=False) != 1:
         raise EmailDeliveryError("Verification email was not accepted by the email backend.")

@@ -1,7 +1,7 @@
 """Private Security Preferences and explicit second-factor enrollment."""
 import base64
 import secrets
-from datetime import timedelta
+from uuid import UUID
 
 import pyotp
 from django.conf import settings
@@ -14,12 +14,12 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
-from .account_security import (SecurityError, binding, consume_email_proof, decrypt,
+from .account_security import (SecurityError, binding, challenge_retry_after, consume_email_proof, decrypt,
     email_address, encrypt, issue_challenge, issue_email_proof, match_totp,
     new_recovery_codes, profile, qr_png, record_email, revoke_challenges,
     verified, verify_challenge, verify_email_proof)
 from .password_recovery import private_page
-from .models import AccountSecurity, NgoAdministrator
+from .models import AccountSecurity, EmailChallenge, NgoAdministrator
 
 def grant_valid(request, user=None):
     user = user or request.user
@@ -34,8 +34,49 @@ def require_grant(request,user=None):
 
 
 def clear_grant(request):
-    for key in ("cg_security_grant","cg_security_challenge","cg_totp_pending","cg_email_pending"):
+    for key in ("cg_security_grant","cg_security_password","cg_security_challenge","cg_totp_pending","cg_email_pending"):
         request.session.pop(key,None)
+
+
+def password_confirmed(request, user):
+    """Password proof is short-lived, session-local and bound to current credentials."""
+    proof = request.session.get("cg_security_password", {})
+    return bool(proof.get("user") == user.pk and proof.get("until", 0) > timezone.now().timestamp()
+                and proof.get("binding") == binding(user, profile(user)))
+
+
+def active_challenge(request, user):
+    if not password_confirmed(request, user):
+        return None
+    pending = request.session.get("cg_security_challenge", {})
+    try:
+        key = UUID(str(pending.get("id")))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return EmailChallenge.objects.filter(
+        pk=key, user=user, purpose="security", consumed=False,
+        expires_at__gt=timezone.now(), attempts__lt=5,
+        binding=request.session["cg_security_password"]["binding"],
+    ).first()
+
+
+def begin_security_challenge(request, user, *, resend=False):
+    if not password_confirmed(request, user):
+        raise SecurityError("Confirm your password again before requesting a code.", 401)
+    # A double submission or browser back/refresh must not invalidate a usable
+    # code. Only the explicit resend action rotates it after the cooldown.
+    if not resend and active_challenge(request, user):
+        return "Enter your current verification code."
+    try:
+        challenge = issue_challenge(user, purpose="security",
+                                    expected_binding=request.session["cg_security_password"]["binding"])
+    except SecurityError as exc:
+        if exc.status == 429:
+            raise SecurityError("A verification request was made recently. Use your current code, or wait to request another.", 429) from exc
+        raise
+    request.session["cg_security_challenge"] = {"id": str(challenge.pk), "method": challenge.method}
+    return ("A new verification code was sent. Use the latest email." if resend and challenge.method == "email"
+            else "Enter your current verification code.")
 
 
 def change_complete(request,user,security):
@@ -70,30 +111,39 @@ def preferences(request):
     if not target:
         return redirect("web_login")
     user = request.user
-    error = notice = None
+    feedback = request.session.pop("cg_security_feedback", {}) if request.method == "GET" else {}
+    error, notice = feedback.get("error"), feedback.get("notice")
     recovery = []
     if request.method == "POST":
         action = request.POST.get("action")
         try:
             if action == "reauth":
-                clear_grant(request)
                 password = request.POST.get("password","")
                 if len(password) > 256 or not user.check_password(password):
+                    clear_grant(request)
                     raise SecurityError("Incorrect password.",401)
-                challenge = issue_challenge(user,purpose="security")
-                request.session["cg_security_challenge"] = {"id":str(challenge.pk),"method":challenge.method}
-                notice = "Enter your current verification code."
+                if not password_confirmed(request, user):
+                    clear_grant(request)
+                    request.session["cg_security_password"] = {
+                        "user": user.pk, "until": timezone.now().timestamp() + 600,
+                        "binding": binding(user, profile(user)),
+                    }
+                notice = begin_security_challenge(request, user)
+            elif action == "resend":
+                notice = begin_security_challenge(request, user, resend=True)
             elif action == "restart":
                 clear_grant(request)
                 notice = "Security settings are locked. Confirm your identity to continue."
             elif action == "verify":
-                pending = request.session.get("cg_security_challenge",{})
-                confirmed = verify_challenge(pending.get("id"),request.POST.get("code",""),
+                pending = active_challenge(request, user)
+                if pending is None:
+                    raise SecurityError("This verification request expired or was used. Request a new code.", 401)
+                confirmed = verify_challenge(pending.pk,request.POST.get("code",""),
                                              purpose="security",expected_user=user,
                                              allowed=lambda u: bool(destination(u)))
                 if not confirmed:
                     raise SecurityError("Invalid or expired verification code.",401)
-                request.session.pop("cg_security_challenge",None)
+                clear_grant(request)
                 request.session["cg_security_grant"] = {"user":user.pk,"until":timezone.now().timestamp()+600,
                                                         "binding":binding(confirmed,profile(confirmed))}
                 notice = "Security settings unlocked for ten minutes."
@@ -182,8 +232,19 @@ def preferences(request):
                     raise SecurityError("Unknown security action.")
         except (SecurityError, IntegrityError) as exc:
             error = str(exc) if isinstance(exc,SecurityError) else "The email or account is already linked."
+        if action in ("reauth", "resend", "verify", "restart"):
+            # POST/redirect/GET: refreshing a page never sends another code or
+            # consumes another verification attempt.
+            request.session["cg_security_feedback"] = {"error": error, "notice": notice}
+            return private_page(redirect("security_preferences"))
     security = profile(user)
     unlocked = bool(grant_valid(request,user))
+    confirmed_password = not unlocked and password_confirmed(request, user)
+    challenge = active_challenge(request, user) if confirmed_password else None
+    if not confirmed_password:
+        request.session.pop("cg_security_password", None)
+        request.session.pop("cg_security_challenge", None)
+    retry_after = challenge_retry_after(user, "security") if confirmed_password else 0
     manual_key = qr = None
     if unlocked and request.session.get("cg_totp_pending"):
         try:
@@ -202,7 +263,8 @@ def preferences(request):
         "email":user.email,"email_verified":verified(user,security),
         "totp_enabled":bool(security and security.totp_ciphertext),
         "google_linked":bool(security and security.google_sub),"google_configured":google_configured(),
-        "unlocked":unlocked,"challenge":request.session.get("cg_security_challenge"),
+        "unlocked":unlocked,"challenge":challenge,"password_confirmed":confirmed_password,
+        "retry_after":retry_after,"verification_method":"totp" if security and security.totp_ciphertext else "email",
         "email_pending":request.session.get("cg_email_pending") if unlocked else None,
         "manual_key":manual_key,"qr":qr,"recovery":recovery,"error":error,"notice":notice,
         "back_url":reverse(target), "security_workspace":True,
@@ -210,4 +272,4 @@ def preferences(request):
         "is_ngo_admin":bool(ngo_sidebar and NgoAdministrator.objects.filter(ngo=application,user=user).exists()),
         "service_tasks":SERVICE_TASKS, "insight_tasks":INSIGHT_TASKS, "aid_enabled":True,
         "workspace_label":"Membership management" if target == "registration_reviews" else "Workspace",
-    },status=400 if error else 200))
+    },status=400 if error and request.method == "POST" else 200))

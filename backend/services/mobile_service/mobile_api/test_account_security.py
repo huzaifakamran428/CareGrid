@@ -15,7 +15,8 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .account_security import digest, decrypt, issue_email_proof, profile, record_email
+from .account_security import (SecurityError, digest, decrypt, encrypt, issue_challenge,
+    issue_email_proof, profile, record_email, verify_challenge)
 from .models import AccountSecurity, EmailChallenge, EmailOwnershipChallenge, MobileSession, RegistrationApplication, Beneficiary, NgoAdministrator
 from .authentication import token_hash
 
@@ -83,16 +84,16 @@ class AccountSecurityTests(TestCase):
         self.assertContains(client.post(url,data,**dict(base,HTTP_ORIGIN="https://other.example")),"Refresh your secure session",status_code=403)
         self.assertEqual(client.post(url,{"action":"reauth","password":self.password},**referer).status_code,403)
         self.assertFalse(EmailChallenge.objects.filter(user=self.owner,purpose="security").exists())
-        verified_password = client.post(url,data,**referer)
+        verified_password = client.post(url,data,follow=True,**referer)
         self.assertContains(verified_password,"Enter your current verification code")
         self.assertNotContains(verified_password,"<h2>Registered email</h2>")
         self.assertContains(verified_password,"Start verification again")
-        result = client.post(url,{"action":"verify","code":self.code(),"csrfmiddlewaretoken":token},**referer)
+        result = client.post(url,{"action":"verify","code":self.code(),"csrfmiddlewaretoken":token},follow=True,**referer)
         self.assertContains(result,"Identity verified")
         self.assertContains(result,"<h2>Registered email</h2>")
         self.assertContains(result,"Link Google account")
         self.assertLess(result.content.index(b'id="unlock"'),result.content.index(b'<h2>Registered email</h2>'))
-        result = client.post(url,{"action":"restart","csrfmiddlewaretoken":token},**referer)
+        result = client.post(url,{"action":"restart","csrfmiddlewaretoken":token},follow=True,**referer)
         self.assertContains(result,"Confirm your identity")
         self.assertNotContains(result,"Link Google account")
         self.assertNotIn("cg_security_grant",client.session)
@@ -127,6 +128,167 @@ class AccountSecurityTests(TestCase):
             self.assertNotContains(security,"<h2>Registered email</h2>")
             self.client.logout()
 
+    def test_security_immediately_after_web_login_and_duplicate_submissions(self):
+        url = reverse("security_preferences")
+        login_url = reverse("web_login")
+        with patch("mobile_api.account_security.secrets.randbelow", side_effect=[123456, 654321]):
+            self.assertEqual(self.client.post(login_url, {"username": self.owner.email,
+                "password": self.password}).status_code, 200)
+            login_code = self.code()
+            self.assertRedirects(self.client.post(login_url, {"action": "verify", "code": login_code}),
+                                 reverse("registration_account"))
+            login = EmailChallenge.objects.get(user=self.owner, purpose="login")
+            self.assertTrue(login.consumed)
+            self.assertGreater(login.created_at, timezone.now()-timedelta(seconds=60))
+            reauth = {"action": "reauth", "password": self.password}
+            first = self.client.post(url, reauth)
+            self.assertRedirects(first, url, fetch_redirect_response=False)
+            step_two = self.client.get(url)
+            self.assertContains(step_two, "Step 2 of 2")
+            self.assertContains(step_two, "Resend code")
+            self.assertContains(step_two, "Available in")
+            self.assertContains(step_two, "disabled")
+            self.assertNotContains(step_two, "Current password")
+            self.assertEqual(len(mail.outbox), 2)
+            self.assertIn("security settings verification code", mail.outbox[-1].subject)
+            self.assertIn("Security Preferences page", mail.outbox[-1].body)
+            security_code = self.code()
+            pending = self.client.session["cg_security_challenge"]["id"]
+            self.assertContains(self.client.get(url), "Step 2 of 2")
+            self.assertContains(self.client.post(url, reauth, follow=True), "Step 2 of 2")
+            self.assertContains(self.client.post(url, {"action":"resend"}, follow=True),
+                                "verification request was made recently")
+            self.assertEqual(self.client.session["cg_security_challenge"]["id"], pending)
+            self.assertEqual(len(mail.outbox), 2)
+            self.assertContains(self.client.post(url, {"action":"verify", "code":login_code}, follow=True),
+                                "Invalid or expired verification code")
+            self.assertFalse(EmailChallenge.objects.get(pk=pending).consumed)
+            self.assertContains(self.client.post(url, {"action":"verify", "code":security_code}, follow=True),
+                                "Identity verified")
+            self.assertTrue(EmailChallenge.objects.get(pk=pending).consumed)
+            self.assertNotIn("cg_security_password", self.client.session)
+            self.assertNotIn("cg_security_challenge", self.client.session)
+            self.assertContains(self.client.get(url), "Identity verified")
+
+    def test_resend_rotates_security_code_and_expiry_preserves_password_step(self):
+        self.client.force_login(self.owner)
+        url = reverse("security_preferences")
+        with patch("mobile_api.account_security.secrets.randbelow", side_effect=[123456, 654321, 112233]):
+            self.assertContains(self.client.post(url, {"action":"reauth", "password":self.password}, follow=True),
+                                "Step 2 of 2")
+            old = self.client.session["cg_security_challenge"]["id"]
+            old_code = self.code()
+            EmailChallenge.objects.filter(pk=old).update(created_at=timezone.now()-timedelta(seconds=61))
+            self.assertContains(self.client.post(url, {"action":"resend"}, follow=True), "Use the latest email")
+            self.assertTrue(EmailChallenge.objects.get(pk=old).consumed)
+            new = self.client.session["cg_security_challenge"]["id"]
+            self.assertNotEqual(old, new)
+            self.assertContains(self.client.post(url, {"action":"verify", "code":old_code}, follow=True),
+                                "Invalid or expired verification code")
+            EmailChallenge.objects.filter(pk=new).update(created_at=timezone.now()-timedelta(minutes=6),
+                                                        expires_at=timezone.now()-timedelta(seconds=1))
+            expired = self.client.get(url)
+            self.assertContains(expired, "Step 2 of 2")
+            self.assertNotContains(expired, 'id="current-code"')
+            self.assertContains(expired, "Resend code")
+            self.assertContains(self.client.post(url, {"action":"resend"}, follow=True), "Use the latest email")
+            self.assertContains(self.client.post(url, {"action":"verify", "code":self.code()}, follow=True),
+                                "Identity verified")
+
+    def test_attempt_limit_preserves_password_proof_but_never_unlocks(self):
+        self.client.force_login(self.owner)
+        url = reverse("security_preferences")
+        self.client.post(url, {"action":"reauth","password":self.password},follow=True)
+        pending = self.client.session["cg_security_challenge"]["id"]
+        real_code = self.code()
+        EmailChallenge.objects.filter(pk=pending).update(attempts=4)
+        response = self.client.post(url, {"action":"verify","code":"incorrect"},follow=True)
+        self.assertContains(response, "Step 2 of 2")
+        self.assertNotContains(response, 'id="current-code"')
+        self.assertContains(response, "Available in")
+        self.assertTrue(EmailChallenge.objects.get(pk=pending).consumed)
+        self.assertContains(self.client.post(url, {"action":"verify","code":real_code},follow=True),
+                            "This verification request expired or was used")
+        self.assertNotIn("cg_security_grant", self.client.session)
+
+    def test_security_proof_is_session_local_and_expires(self):
+        self.client.force_login(self.owner)
+        url = reverse("security_preferences")
+        self.client.post(url, {"action":"reauth", "password":self.password}, follow=True)
+        code = self.code()
+        other = Client()
+        other.force_login(self.owner)
+        self.assertContains(other.post(url, {"action":"resend"}, follow=True), "Confirm your password again")
+        self.assertContains(other.post(url, {"action":"verify", "code":code}, follow=True), "Step 1 of 2")
+        self.assertNotIn("cg_security_grant", other.session)
+        self.assertEqual(len(mail.outbox),1)
+        session = self.client.session
+        proof = session["cg_security_password"]
+        proof["until"] = timezone.now().timestamp()-1
+        session["cg_security_password"] = proof
+        session.save()
+        self.assertContains(self.client.post(url, {"action":"verify", "code":code}, follow=True), "Step 1 of 2")
+        self.assertNotIn("cg_security_grant", self.client.session)
+        self.assertNotIn("cg_security_password", self.client.session)
+
+    def test_resend_without_session_challenge_and_delivery_failure(self):
+        self.client.force_login(self.owner)
+        url = reverse("security_preferences")
+        # Simulate a server-side mail failure. Password stays confirmed, but
+        # the undelivered code cannot be used and rate limiting remains active.
+        with patch("mobile_api.email_delivery.EmailMultiAlternatives.send", side_effect=OSError):
+            fail = self.client.post(url, {"action":"reauth", "password":self.password}, follow=True)
+        self.assertContains(fail, "Email delivery unavailable")
+        self.assertContains(fail, "Step 2 of 2")
+        self.assertNotContains(fail, 'id="current-code"')
+        self.assertTrue(EmailChallenge.objects.get(user=self.owner,purpose="security").consumed)
+        count = EmailChallenge.objects.filter(user=self.owner,purpose="security").count()
+        self.assertContains(self.client.post(url, {"action":"resend"}, follow=True), "Available in")
+        self.assertEqual(EmailChallenge.objects.filter(user=self.owner,purpose="security").count(), count)
+        EmailChallenge.objects.filter(user=self.owner,purpose="security").update(created_at=timezone.now()-timedelta(seconds=61))
+        self.assertContains(self.client.post(url, {"action":"resend"}, follow=True), 'id="current-code"')
+        self.assertContains(self.client.post(url, {"action":"verify", "code":self.code()}, follow=True), "Identity verified")
+
+    def test_each_challenge_purpose_keeps_its_rate_limit_and_invalidates_only_itself(self):
+        login = issue_challenge(self.owner)
+        login_code = self.code()
+        security = issue_challenge(self.owner,purpose="security")
+        security_code = self.code()
+        for purpose in ("login","security"):
+            with self.assertRaises(SecurityError) as context:
+                issue_challenge(self.owner,purpose=purpose)
+            self.assertEqual(context.exception.status,429)
+        login.refresh_from_db()
+        security.refresh_from_db()
+        self.assertFalse(login.consumed)
+        self.assertFalse(security.consumed)
+        self.assertIsNone(verify_challenge(login.pk,login_code,purpose="security",expected_user=self.owner))
+        self.assertIsNone(verify_challenge(security.pk,security_code,purpose="login"))
+        self.assertIsNotNone(verify_challenge(login.pk,login_code))
+        self.assertIsNotNone(verify_challenge(security.pk,security_code,purpose="security",expected_user=self.owner))
+        self.assertIsNone(verify_challenge(security.pk,security_code,purpose="security",expected_user=self.owner))
+
+    def test_immediate_authenticator_security_uses_fresh_code_not_email(self):
+        security = record_email(self.owner)
+        secret = pyotp.random_base32()
+        security.totp_ciphertext = encrypt(secret)
+        security.save(update_fields=["totp_ciphertext"])
+        login_url, url = reverse("web_login"), reverse("security_preferences")
+        self.client.post(login_url, {"username":self.owner.email,"password":self.password})
+        counter = int(timezone.now().timestamp())//30
+        login_code = pyotp.TOTP(secret).generate_otp(counter)
+        self.assertRedirects(self.client.post(login_url, {"action":"verify","code":login_code}),
+                             reverse("registration_account"))
+        result = self.client.post(url, {"action":"reauth","password":self.password},follow=True)
+        self.assertContains(result, "Use a fresh Authenticator code")
+        self.assertNotContains(result, "Resend code")
+        self.assertEqual(len(mail.outbox),0)
+        self.assertContains(self.client.post(url, {"action":"verify","code":login_code},follow=True),
+                           "Invalid or expired verification code")
+        fresh = pyotp.TOTP(secret).generate_otp(counter+1)
+        self.assertContains(self.client.post(url, {"action":"verify","code":fresh},follow=True),
+                            "Identity verified")
+
     def test_public_signup_requires_exact_one_use_email_proof(self):
         email = "new@sample.test"
         response = self.client.post(self.api+"signup/",self.signup_payload(email),format="multipart")
@@ -160,9 +322,9 @@ class AccountSecurityTests(TestCase):
         user=user or self.user
         self.client.force_login(user)
         EmailChallenge.objects.filter(user=user).update(created_at=timezone.now()-timedelta(minutes=2))
-        result=self.client.post(reverse("security_preferences"),{"action":"reauth","password":self.password})
+        result=self.client.post(reverse("security_preferences"),{"action":"reauth","password":self.password},follow=True)
         self.assertContains(result,"Enter your current verification code")
-        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"verify","code":self.code()}),"Security settings unlocked")
+        self.assertContains(self.client.post(reverse("security_preferences"),{"action":"verify","code":self.code()},follow=True),"Security settings unlocked")
 
     def enable_totp(self):
         self.unlock()
