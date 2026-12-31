@@ -104,3 +104,10 @@ urlpatterns += [
 from fundraising_supervisor.api import SupervisorStatusAPI
 urlpatterns += [path("fundraising/supervisor/", SupervisorStatusAPI.as_view(), name="fundraising_supervisor")]
 # END CAR-310 autonomous supervisor phase 1
+
+# CAR-310 financial intelligence phase 2
+from financial_intelligence.api import IntelligenceAPI, ReceiptAPI
+urlpatterns += [
+    path("fundraising/intelligence/", IntelligenceAPI.as_view(), name="fundraising_intelligence"),
+    path("fundraising/intelligence/receipts/", ReceiptAPI.as_view(), name="fundraising_intelligence_receipts"),
+]

@@ -163,7 +163,7 @@ class MonthlySubsidyBudget(models.Model):
 
 
 class VerifiedFundingNeed(models.Model):
-    """Monthly financial requirement attested by an NGO administrator."""
+    """Officer-attested or deterministically ledger-reconciled monthly requirement."""
 
     ngo = tenant_field()
 
@@ -176,7 +176,8 @@ class VerifiedFundingNeed(models.Model):
 
     evidence_reference = models.CharField(max_length=200)
 
-    verified_by = user_field()
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    source_kind = models.CharField(max_length=24, default="officer_attested", choices=[("officer_attested", "Officer attested"), ("ledger_reconciled", "Ledger reconciled")])
 
     verified_at = models.DateTimeField(auto_now_add=True)
 
@@ -198,6 +199,7 @@ class VerifiedFundingNeed(models.Model):
                 fields=["ngo", "request_key"],
                 name="fundraising_need_retry_unique",
             ),
+            models.CheckConstraint(condition=(models.Q(source_kind="officer_attested", verified_by__isnull=False) | models.Q(source_kind="ledger_reconciled", verified_by__isnull=True)), name="fi_need_source_valid"),
         ]
 
         indexes = [

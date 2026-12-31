@@ -136,7 +136,8 @@ def record_verified_need(
     if existing:
 
         if (
-            existing.month != month
+            existing.source_kind != "officer_attested"
+            or existing.month != month
             or existing.amount != amount
             or existing.evidence_reference != reference
         ):
@@ -250,6 +251,9 @@ def funding_summary(ctx, gap_id):
         and need.amount == gap.verified_amount
     )
 
+    from financial_intelligence.engine import source_current
+    current = current and source_current(ngo, need)
+
     return {
         "gap_id": gap.pk,
         "ngo_id": str(ngo.pk),
@@ -258,7 +262,7 @@ def funding_summary(ctx, gap_id):
         "verified_requirement": str(gap.verified_amount),
         "authorized_budget": str(gap.authorized_amount),
         "shortfall": str(gap.shortfall),
-        "verification": "ngo_administrator_attestation",
+        "verification": ("reconciled_verified_ledger" if need.source_kind == "ledger_reconciled" else "ngo_administrator_attestation"),
         "current": current,
         "campaign_recommended": current and gap.shortfall > ZERO,
         "rationale": (

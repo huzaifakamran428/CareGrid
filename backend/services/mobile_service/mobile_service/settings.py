@@ -176,3 +176,6 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
 # BEGIN CAR-310 autonomous supervisor phase 1
 INSTALLED_APPS += ["fundraising_supervisor.apps.FundraisingSupervisorConfig"]
 # END CAR-310 autonomous supervisor phase 1
+
+# CAR-310 financial intelligence phase 2
+INSTALLED_APPS += ["financial_intelligence.apps.FinancialIntelligenceConfig"]
