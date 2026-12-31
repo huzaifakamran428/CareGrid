@@ -9,7 +9,7 @@ import 'live_dashboard.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
-import '../../../../core/widgets/caregrid_identity_card.dart';
+import '../widgets/live_digital_id_card.dart';
 import '../../../auth/presentation/screens/unified_auth_screen.dart';
 import '../../../auth/domain/entities/portal_user.dart';
 
@@ -257,34 +257,10 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
     );
   }
 
-  Widget _cardView() {
-    final status = _value(_card, 'status');
-    if (status != 'active') {
-      return Card(
-          child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Digital ID',
-                        style: TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.bold)),
-                    _notice(
-                        'Status: ${status.replaceAll('_', ' ').toUpperCase()}'),
-                    const Text(
-                        'This ID cannot be used for services. Contact your NGO for assistance.'),
-                  ])));
-    }
-    return CareGridIdentityCard(
-      name: _value(_card, 'full_name'),
-      digitalId: _value(_card, 'digital_id'),
-      issuedAt: _value(_card, 'issued_at'),
-      cnic: _value(_card, 'cnic'),
-      address: _value(_card, 'address'),
-      status: 'ACTIVE',
-      liveRecord: true,
-    );
-  }
+  Widget _cardView() => LiveDigitalIdCard(
+        card: _card ?? const {},
+        profile: _profile ?? const {},
+      );
 
   Widget _field(String label, String key) => ListTile(
         title: Text(label),

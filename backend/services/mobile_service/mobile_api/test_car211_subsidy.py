@@ -30,7 +30,7 @@ class SubsidyStoryTests(TestCase):
         self.person = self.beneficiary("A", self.ngo, self.manager)
         self.second = self.beneficiary("B", self.ngo, self.manager)
         self.foreign = self.beneficiary("C", self.other, self.other_manager)
-        self.client.force_login(self.manager)
+        self.client.force_login(self.ngo.user)
 
     def organization(self, label):
         owner = self.users.create_user(label+"-owner@example.test")
@@ -56,6 +56,16 @@ class SubsidyStoryTests(TestCase):
             "medicine_percentage": "40", "lab_percentage": "75", "monthly_limit": "1500",
             "reason": "Private assessment", "version": version, **data})
 
+    def authorize_budget(self, amount="10000"):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.post(reverse("live_subsidy_budget"), {"amount": amount}).status_code, 302)
+        self.client.force_login(self.ngo.user)
+
+    def oversight(self, person, version, status):
+        return self.client.post(reverse("live_subsidy_oversight", args=[person.pk]), {
+            "version": version, "status": status, "reason": "Private oversight",
+        })
+
     def card(self, person):
         self.client.force_authenticate(person.user)
         response = self.client.get("/api/mobile/v1/beneficiary/me/digital-id/")
@@ -69,7 +79,7 @@ class SubsidyStoryTests(TestCase):
         self.assertContains(page, "Laboratory preset")
         self.assertContains(page, self.person.full_name)
         self.assertNotContains(page, self.foreign.full_name)
-        self.assertEqual(self.client.post(reverse("live_subsidy_budget"), {"amount": "10000"}).status_code, 302)
+        self.authorize_budget()
         self.assertEqual(self.assign(self.person).status_code, 302)
         self.assign(self.second, medicine_percentage="50", lab_percentage="25")
         first = current_rate(self.ngo, self.person)
@@ -85,11 +95,11 @@ class SubsidyStoryTests(TestCase):
         self.assertEqual(D(str(b["subsidy"]["medicine_percent"])), 50)
         self.assertNotIn("Private assessment", str(a))
         self.assertNotIn(self.second.digital_id, str(a))
-        self.client.force_login(self.manager)
+        self.client.force_login(self.ngo.user)
         self.assign(self.person, first.pk, medicine_percentage="60", lab_percentage="25")
         first.refresh_from_db()
         self.assertIsNotNone(first.closed_at)
-        self.assertEqual(first.closed_by, self.manager)
+        self.assertEqual(first.closed_by, self.ngo.user)
         self.assertEqual(first.percent_for("medicine"), 40)
         updated = self.card(self.person)
         self.assertEqual(updated["digital_id"], a["digital_id"])
@@ -97,7 +107,7 @@ class SubsidyStoryTests(TestCase):
         self.assertEqual(D(str(self.card(self.second)["subsidy"]["medicine_percent"])), 50)
 
     def test_quote_category_and_old_rate_compatibility(self):
-        self.client.post(reverse("live_subsidy_budget"), {"amount": "10000"})
+        self.authorize_budget()
         self.assign(self.person)
         self.person.refresh_from_db()
         plan = allowance(self.person, self.ngo)
@@ -124,7 +134,7 @@ class SubsidyStoryTests(TestCase):
         from services.pharmacy_service.apps.live_workflows.workflows import perform as med_action
         from .workflow_common import Context
 
-        self.client.post(reverse("live_subsidy_budget"), {"amount": "10000"})
+        self.authorize_budget()
         self.assign(self.person, monthly_limit="1000")
         lab = self.users.create_user("lab@example.test")
         pharmacy = self.users.create_user("pharmacy@example.test")
@@ -146,7 +156,7 @@ class SubsidyStoryTests(TestCase):
         self.assertEqual(rx.subsidy_cap_reason, "allowance")
         month = today().replace(day=1)
         self.assertEqual(usage(self.ngo, month), 1000)
-        self.client.force_login(self.manager)
+        self.client.force_login(self.ngo.user)
         rate = current_rate(self.ngo, self.person)
         self.assign(self.person, rate.pk, monthly_limit="999")
         self.assertEqual(current_rate(self.ngo, self.person).pk, rate.pk)
@@ -156,7 +166,7 @@ class SubsidyStoryTests(TestCase):
 
     def test_zero_unassigned_suspended_expired_and_validity(self):
         self.assertEqual(self.card(self.person)["subsidy"]["status"], "unassigned")
-        self.client.force_login(self.manager)
+        self.client.force_login(self.ngo.user)
         self.assign(self.person, medicine_percentage="0", lab_percentage="0",
                     valid_through=str(today()+timedelta(days=1)))
         row = current_rate(self.ngo, self.person)
@@ -165,7 +175,7 @@ class SubsidyStoryTests(TestCase):
         self.assertEqual(D(str(card["medicine_percent"])), 0)
         self.assertEqual(card["valid_through"], str(today()+timedelta(days=1)))
         self.client.force_login(self.manager)
-        self.assign(self.person, row.pk, status="suspended")
+        self.assertEqual(self.oversight(self.person, row.pk, "suspended").status_code, 302)
         self.assertEqual(self.card(self.person)["subsidy"]["status"], "suspended")
         PersonalSubsidyRate.objects.create(ngo=self.ngo, beneficiary=self.second, percentage=50,
             effective_from=timezone.now()-timedelta(days=3), effective_until=timezone.now()-timedelta(days=1),
@@ -183,16 +193,75 @@ class SubsidyStoryTests(TestCase):
         self.assign(self.person)
         self.assign(self.person, medicine_percentage="90")
         self.assertEqual(PersonalSubsidyRate.objects.count(), 1)
-        self.client.force_login(self.ngo.user)
-        self.assertEqual(self.client.get("/account/?section=subsidies").status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get("/account/?section=subsidies"), "Subsidy oversight")
         self.assertEqual(self.assign(self.person).status_code, 403)
         self.client.force_login(self.person.user)
         self.assertEqual(self.assign(self.person).status_code, 403)
-        self.client.force_login(self.manager)
+        self.client.force_login(self.ngo.user)
         session = self.client.session
         session["cg_membership_version"] = 999
         session.save()
         self.assertEqual(self.assign(self.person).status_code, 403)
+
+    def test_assignment_and_oversight_are_distinct_roles(self):
+        self.assertContains(self.client.get("/account/"), "Assign subsidies")
+        staff_page = self.client.get("/account/?section=subsidies")
+        self.assertContains(staff_page, "Save assignment")
+        self.assertNotContains(staff_page, "Save authorized budget")
+        self.assertEqual(self.client.post(reverse("live_subsidy_budget"), {"amount":"10000"}).status_code, 403)
+        self.assertEqual(self.oversight(self.person, 1, "suspended").status_code, 403)
+        self.assign(self.person, valid_through=str(today()+timedelta(days=12)))
+        first = current_rate(self.ngo, self.person)
+        self.assertEqual(first.recorded_by, self.ngo.user)
+        self.assertEqual(self.assign(self.person, first.pk, status="active").status_code, 403)
+        self.client.force_login(self.manager)
+        admin_page = self.client.get("/account/?section=subsidies")
+        self.assertContains(admin_page, "Subsidy oversight")
+        self.assertContains(admin_page, "Suspend coverage")
+        self.assertContains(admin_page, "Save authorized budget")
+        self.assertContains(admin_page, self.person.full_name)
+        self.assertContains(admin_page, self.second.full_name)
+        self.assertNotContains(admin_page, self.foreign.full_name)
+        self.assertNotContains(admin_page, "Save assignment")
+        self.assertEqual(self.assign(self.second).status_code, 403)
+        self.assertEqual(self.oversight(self.foreign, first.pk, "suspended").status_code, 404)
+        self.assertEqual(self.oversight(self.person, first.pk, "suspended").status_code, 302)
+        suspended = current_rate(self.ngo, self.person)
+        initial_end = first.effective_until
+        self.assertEqual(suspended.effective_until, initial_end)
+        self.assertEqual(suspended.status, "suspended")
+        self.assertEqual(suspended.percent_for("medicine"), 40)
+        self.assertEqual(suspended.percent_for("lab"), 75)
+        self.assertEqual(suspended.recorded_by, self.manager)
+        self.assertEqual(discount(allowance(Beneficiary.objects.get(pk=self.person.pk), self.ngo), 1000, "lab"), 0)
+        self.oversight(self.person, first.pk, "active")  # stale form cannot reinstate
+        self.assertEqual(current_rate(self.ngo, self.person).pk, suspended.pk)
+        self.client.force_login(self.ngo.user)
+        self.assign(self.person, suspended.pk, medicine_percentage="50", lab_percentage="60",
+                    valid_through=str(today()+timedelta(days=12)))
+        updated = current_rate(self.ngo, self.person)
+        self.assertEqual(updated.status, "suspended")
+        self.assertEqual(updated.percent_for("medicine"), 50)
+        self.assertEqual(self.oversight(self.person, updated.pk, "active").status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.oversight(self.person, updated.pk, "active").status_code, 302)
+        reinstated = current_rate(self.ngo, self.person)
+        self.assertEqual(reinstated.status, "active")
+        self.assertEqual(reinstated.percent_for("medicine"), 50)
+        self.assertEqual(reinstated.percent_for("lab"), 60)
+        self.assertEqual(self.card(self.person)["subsidy"]["status"], "active")
+
+    def test_compact_card_stays_tenant_scoped(self):
+        self.assign(self.person)
+        page = self.client.get("/account/?section=digital-ids")
+        self.assertContains(page, 'class="cg-id-surface"')
+        self.assertContains(page, "CareGrid · DIGITAL ID")
+        self.assertContains(page, self.person.digital_id)
+        self.assertContains(page, "40%")
+        self.assertContains(page, "75%")
+        self.assertNotContains(page, self.foreign.digital_id)
+        self.assertNotContains(page, "Private assessment")
 
     def test_separate_membership_admin_pages_and_access(self):
         member = self.users.create_user("membership@example.test", is_staff=True)
