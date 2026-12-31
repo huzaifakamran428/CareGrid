@@ -24,44 +24,11 @@
 
 </style>{% endblock %}
 {% block site_header %}
-<nav class="navbar navbar-expand-lg navbar-dark cg-navbar py-2 px-lg-4"><div class="container-fluid"><a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="{% url 'registration_account' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="rounded-3 bg-white p-1"><span>Care<span style="color:var(--cg-amber)">Grid</span></span></a><div class="d-flex align-items-center gap-3 ms-auto"><span class="badge rounded-pill px-3 py-2" style="background:rgba(255,255,255,.14)"><i class="bi bi-person-check-fill text-warning me-1"></i>{{ application.full_name }}{% if is_ngo_admin %} · NGO Admin{% endif %}</span><a class="badge cg-current-section text-decoration-none" href="{% url 'registration_account' %}?section=license">{{ application.get_membership_plan_display }} · {{ application.membership_days_left }} days left</a><a class="btn btn-sm btn-cg-outline" href="{% url 'security_preferences' %}">Security</a><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-light rounded-3 fw-semibold"><i class="bi bi-box-arrow-right me-1"></i>Sign Out</button></form></div></div></nav>
+<nav class="navbar navbar-expand-lg navbar-dark cg-navbar py-2 px-lg-4"><div class="container-fluid"><a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="{% url 'registration_account' %}"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid" height="36" class="rounded-3 bg-white p-1"><span>Care<span style="color:var(--cg-amber)">Grid</span></span></a><div class="d-flex align-items-center gap-3 ms-auto"><span class="badge rounded-pill px-3 py-2" style="background:rgba(255,255,255,.14)"><i class="bi bi-person-check-fill text-warning me-1"></i>{{ application.full_name }}{% if is_ngo_admin %} · NGO Admin{% endif %}</span><a class="badge cg-current-section text-decoration-none" href="{% url 'registration_account' %}?section=license">{{ application.get_membership_plan_display }} · {{ application.membership_days_left }} days left</a><form method="post" action="{% url 'web_logout' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-light rounded-3 fw-semibold"><i class="bi bi-box-arrow-right me-1"></i>Sign Out</button></form></div></div></nav>
 {% endblock %}
 {% block content %}
 <div class="cg-workspace">
-<aside class="cg-workspace-sidebar" id="live-ngo-sidebar" aria-label="Workspace sections">
-<div class="cg-workspace-brand"><img src="{% static 'img/caregrid_logo.png' %}" alt="CareGrid logo"><div><strong>NGO{% if is_ngo_admin %} Admin{% endif %} Workspace</strong><small>Compassion Connected</small></div></div>
-{% if is_ngo_admin and studio_link %}<a class="cg-studio" href="/studio/">AI Agents</a>{% endif %}
-<button class="btn btn-cg-outline cg-nav-toggle" id="live-ngo-toggle" type="button" aria-controls="live-ngo-nav" aria-expanded="false"><span><i class="bi bi-list me-2"></i>Workspace menu</span><i class="bi bi-chevron-down"></i></button>
-<nav class="cg-section-nav" id="live-ngo-nav" aria-label="NGO navigation">
-
-  <div class="cg-nav-group">Organization</div>
-  {% include "ngo/task_link.html" with key="overview" label="Overview" icon="speedometer2" unlocked=True %}
-  {% include "ngo/task_link.html" with key="license" label="My license" icon="shield-check" unlocked=True %}
-  {% if is_ngo_admin %}
-    {% include "ngo/task_link.html" with key="operations" label="NGO operations" icon="clipboard-check" %}
-    {% include "ngo/task_link.html" with key="applications" label="Registration requests" icon="person-check" %}
-  {% endif %}
-  <div class="cg-nav-group">Beneficiary services</div>
-  {% include "ngo/task_link.html" with key="register" label="Beneficiary registration" icon="person-plus" %}
-  {% include "ngo/task_link.html" with key="beneficiaries" label="Beneficiary records" icon="people" unlocked=True %}
-  {% include "ngo/task_link.html" with key="digital-ids" label="Digital ID cards" icon="person-vcard" %}
-  {% if aid_enabled %}
-    {% if is_ngo_admin %}
-      {% include "ngo/task_link.html" with key="subsidies" label="Subsidy oversight" icon="wallet2" %}
-    {% else %}
-      {% include "ngo/task_link.html" with key="subsidies" label="Assign subsidies" icon="wallet2" %}
-    {% endif %}
-  {% endif %}
-  {% if is_ngo_admin and aid_enabled %}
-    {% include "ngo/task_link.html" with key="eligibility" label="Eligibility reviews" icon="clipboard-check" %}
-    {% include "ngo/task_link.html" with key="planner" label="Food allocation" icon="diagram-3" %}
-  {% endif %}
-  <div class="cg-nav-group">Service monitoring</div>
-  {% for key, label, icon, module in service_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
-  <div class="cg-nav-group">Insights &amp; support</div>
-  {% for key, label, icon, module in insight_tasks %}{% include "ngo/task_link.html" %}{% endfor %}
-</nav>
-</aside>
+{% include "ngo/sidebar.html" %}
 <main class="cg-workspace-main">
   <div class="cg-section-heading">
     {% if section != 'overview' and not form_role %}<a href="/account/" class="cg-back-home"><i class="bi bi-arrow-left"></i> Back</a>{% endif %}

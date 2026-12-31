@@ -142,6 +142,49 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                       CAREGRID_GOOGLE_CLIENT_ID="browser-test-client", CAREGRID_GOOGLE_CLIENT_SECRET="browser-test-secret")
+    def test_security_workspace_first_verify_then_preferences(self):
+        from playwright.sync_api import sync_playwright, expect
+        password="Synthetic-browser-password-942!"
+        owner=get_user_model().objects.create_user("browser-security@sample.test",
+            email="browser-security@sample.test",password=password)
+        today=timezone.localdate()
+        RegistrationApplication.objects.create(user=owner,role="ngo",status="approved",
+            full_name="Browser Security NGO",membership_plan="annual",
+            membership_started_on=today,membership_expires_on=today+timedelta(days=30))
+        self.client.force_login(owner)
+        cookie=settings.SESSION_COOKIE_NAME
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+            context=browser.new_context(viewport={"width":1280,"height":800})
+            context.add_cookies([{"name":cookie,"value":self.client.cookies[cookie].value,"url":self.live_server_url}])
+            page=context.new_page()
+            page.set_default_timeout(8000)
+            page.route("https://**/*",lambda route:route.abort())
+            page.goto(self.live_server_url+"/account/")
+            page.locator("#live-ngo-nav").get_by_role("link",name="Security",exact=True).click()
+            page.wait_for_url("**/account/security/")
+            expect(page.locator("#live-ngo-nav [aria-current=page]")).to_have_text("Security")
+            expect(page.get_by_role("heading",name="Confirm your identity")).to_be_visible()
+            expect(page.get_by_role("heading",name="Registered email")).to_have_count(0)
+            page.get_by_label("Current password").fill(password)
+            page.get_by_role("button",name="Verify my identity").click()
+            expect(page.get_by_label("Verification code")).to_be_visible()
+            code=re.search(r"\b[0-9]{6}\b",mail.outbox[-1].body).group()
+            page.get_by_label("Verification code").fill(code)
+            page.get_by_role("button",name="Unlock preferences").click()
+            expect(page.get_by_role("heading",name="Identity verified")).to_be_visible()
+            expect(page.get_by_role("heading",name="Registered email")).to_be_visible()
+            expect(page.get_by_role("button",name="Link Google account")).to_be_visible()
+            page.set_viewport_size({"width":390,"height":844})
+            expect(page.get_by_role("heading",name="Identity verified")).to_be_visible()
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+            page.get_by_role("button",name="Lock settings").click()
+            expect(page.get_by_role("heading",name="Confirm your identity")).to_be_visible()
+            expect(page.get_by_role("heading",name="Registered email")).to_have_count(0)
+            browser.close()
+
     def test_confirm_request_and_allocate(self):
         from playwright.sync_api import sync_playwright
         from .models import Beneficiary
