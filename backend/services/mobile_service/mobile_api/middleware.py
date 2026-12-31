@@ -29,4 +29,25 @@ class SecuritySessionMiddleware:
                 if version != request.session.get("cg_security_version",0):
                     logout(request)
                     return redirect("web_login")
+                from .roles import mobile_only_role, mobile_security_allowed, MOBILE_ONLY_MESSAGE
+                from django.contrib import messages
+                from django.http import HttpResponseForbidden, JsonResponse
+                mobile = mobile_only_role(request.user)
+                scoped = request.session.get("cg_mobile_security_only")
+                if mobile or scoped:
+                    path = request.path_info
+                    permitted = (
+                        path in {"/account/security/", "/account/security/sign-in/", "/logout/"} or
+                        (path == "/auth/google/start/" and request.method == "POST" and request.POST.get("mode") == "link") or
+                        (path == "/auth/google/callback/" and request.session.get("cg_google_flow",{}).get("mode") == "link")
+                    )
+                    if not (scoped and mobile_security_allowed(request.user) and permitted):
+                        # No web workspace or session-authenticated service API for mobile roles.
+                        logout(request)
+                        if path.startswith("/api/"):
+                            return JsonResponse({"detail":MOBILE_ONLY_MESSAGE},status=403)
+                        if path in {"/", "/login/", "/account/", "/workflows/", "/account/security/", "/account/security/sign-in/"}:
+                            messages.error(request,MOBILE_ONLY_MESSAGE)
+                            return redirect("mobile_security_login" if path.startswith("/account/security") else "web_login")
+                        return HttpResponseForbidden(MOBILE_ONLY_MESSAGE)
         return self.get_response(request)

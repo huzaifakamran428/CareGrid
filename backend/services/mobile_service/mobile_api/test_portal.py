@@ -30,6 +30,8 @@ class ExistingAdminIntegrationTests(TestCase):
         self.assertRedirects(self.client.get(reverse("user_management")), reverse("web_login"))
         self.client.force_login(self.ben)
         self.assertEqual(self.client.get(reverse("admin_beneficiaries")).status_code,403)
+        self.assertNotIn("_auth_user_id",self.client.session)
+        self.client.force_login(self.ben)
         self.assertEqual(self.client.post(reverse("mobile_beneficiary_access",args=[self.profile.pk]),{"action":"block_account"}).status_code,403)
 
     def test_legacy_admin_cannot_change_beneficiary(self):

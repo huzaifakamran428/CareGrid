@@ -16,6 +16,7 @@ from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
 from .registration import submit_application, submit_self_registration, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
 from .portal import is_system_admin, mark_workspace
+from .roles import mobile_only_role, mobile_security_allowed, MOBILE_ONLY_MESSAGE
 from .ngo_sections import TITLES, SERVICE_TASKS, section_data
 
 def context():
@@ -36,9 +37,9 @@ def destination(user):
         return "live_workflows"
     if membership_admin(user):
         return "registration_reviews"
-    app = ngo_for_user(user) or Application.objects.filter(user=user).first()
-    if app and app.role=="beneficiary" and Beneficiary.objects.filter(user=user,account_status="blocked").exists():
+    if mobile_only_role(user):
         return None
+    app = ngo_for_user(user) or Application.objects.filter(user=user).first()
     if app and not (app.role == "ngo" and app.status == "approved" and not app.membership_active):
         return "registration_account"
     return None
@@ -46,21 +47,43 @@ def destination(user):
 @sensitive_post_parameters()
 @never_cache
 @require_http_methods(["GET","POST"])
-def gateway(request):
+def gateway(request, security_only=False):
+    template = "security/mobile_login.html" if security_only else "registration/gateway.html"
+    def allowed(user):
+        return mobile_security_allowed(user) if security_only else bool(destination(user))
+    def page(ctx, status=200):
+        response = render(request, template, ctx, status=status)
+        if security_only:
+            from .password_recovery import private_page
+            return private_page(response)
+        return response
+
     ajax_signup = request.method == "POST" and request.headers.get("X-CareGrid-Signup") == "1"
     if request.user.is_authenticated:
         if ajax_signup:
             return JsonResponse({"errors":["You are already signed in. Sign out in another tab before creating a new account."]}, status=409)
-        target=destination(request.user)
-        if target:
-            return redirect(target)
+        if security_only:
+            if request.session.get("cg_mobile_security_only") and mobile_security_allowed(request.user):
+                return redirect("security_preferences")
+            if destination(request.user):
+                return redirect("security_preferences")
+            logout(request)
+        elif mobile_only_role(request.user):
+            logout(request)
+            messages.error(request,MOBILE_ONLY_MESSAGE)
+        else:
+            target=destination(request.user)
+            if target:
+                return redirect(target)
     ctx=context()
     if request.method=="GET":
-        ctx["signup"] = request.GET.get("signup") == "1"
+        ctx["signup"] = not security_only and request.GET.get("signup") == "1"
         if ctx["signup"] and request.GET.get("role") == "sponsor":
             ctx["form_values"]["role"] = "sponsor"
-        return render(request,"registration/gateway.html",ctx)
+        return page(ctx)
     action=request.POST.get("action","login")
+    if security_only and action not in ("login","verify"):
+        return page(ctx,400)
     if ajax_signup and action != "signup":
         return JsonResponse({"errors":["Invalid signup request."]}, status=400)
     key="cg-registration-web:"+("signup:" if action=="signup" else "signin:")+request.META.get("REMOTE_ADDR","unknown")
@@ -69,7 +92,7 @@ def gateway(request):
         if ajax_signup:
             return JsonResponse({"errors":["Too many attempts. Try again in one minute."]}, status=429)
         messages.error(request,"Too many attempts. Try again in one minute.")
-        return render(request,"registration/gateway.html",ctx,status=429)
+        return page(ctx,429)
     cache.set(key,attempts+1,60)
     if action=="signup":
         ctx["signup"]=True
@@ -81,8 +104,10 @@ def gateway(request):
                 app=submit_self_registration(request.POST, request.FILES)
                 ctx["reference"]=str(app.pk)
                 ctx["signup"]=False
-                message = ("Sponsor registered. Sign in with your email and verification code."
-                           if app.status == "approved" else
+                message = (("Registration received. Please use the CareGrid mobile app "
+                            "to sign in after approval." if app.status != "approved" else
+                            ("Sponsor registered. Sign in using the CareGrid mobile app." if app.role == "sponsor" else "Registration complete. Sign in using the CareGrid mobile app."))
+                           if app.role in ("beneficiary","restaurant","sponsor") else
                            "Application received. Sign in to track its review status.")
                 if ajax_signup:
                     return JsonResponse({"reference": str(app.pk), "status": app.status, "message": message}, status=201)
@@ -91,23 +116,27 @@ def gateway(request):
                 ctx["errors"]=signup_errors(exc.detail)
         if ajax_signup:
             return JsonResponse({"errors":ctx.get("errors",["Unable to validate the application."])}, status=400)
-        return render(request,"registration/gateway.html",ctx)
+        return page(ctx)
     if action=="verify":
         from .account_security import verify_challenge, SecurityError
         raw = request.session.get("cg_registration_challenge")
+        scope = "mobile-security" if security_only else "web"
+        if request.session.get("cg_registration_scope") != scope:
+            messages.error(request,"Sign in again to request a fresh code.")
+            return page(ctx,401)
         try:
             with transaction.atomic():
                 user = verify_challenge(raw, request.POST.get("code",""),
-                                        allowed=lambda u: bool(destination(u)))
+                                        allowed=allowed)
                 if user:
-                    return complete_sign_in(request,user)
+                    return complete_sign_in(request,user,security_only=security_only)
         except SecurityError as exc:
             messages.error(request,str(exc))
             ctx.update(verify=True, method=request.session.get("cg_registration_method","email"))
-            return render(request,"registration/gateway.html",ctx,status=exc.status)
+            return page(ctx,exc.status)
         ctx.update(verify=True, method=request.session.get("cg_registration_method","email"))
         messages.error(request,"Invalid or expired code. Return to sign in to request another.")
-        return render(request,"registration/gateway.html",ctx,status=401)
+        return page(ctx,401)
     identifier=request.POST.get("username","").strip()[:150]
     password=request.POST.get("password","")[:256]
     email_identifier = "@" in identifier
@@ -117,26 +146,39 @@ def gateway(request):
         if len(matches)==1:
             identifier=matches[0].get_username()
     user=authenticate(request,username=identifier,password=password)
-    if user is not None and not destination(user) and ngo_for_user(user) is not None:
+    if user is not None and not security_only and mobile_only_role(user):
+        request.session.pop("cg_registration_challenge",None)
+        request.session.pop("cg_registration_method",None)
+        request.session.pop("cg_registration_scope",None)
+        messages.error(request,MOBILE_ONLY_MESSAGE)
+        return page(ctx,403)
+    if not security_only and user is not None and not destination(user) and ngo_for_user(user) is not None:
         messages.error(request,"NGO membership is suspended, blocked or expired. Contact Membership Admin.")
-        return render(request,"registration/gateway.html",ctx,status=403)
-    if user is None or not destination(user):
+        return page(ctx,403)
+    if user is None or not allowed(user):
         messages.error(request,"Invalid credentials or account unavailable.")
-        return render(request,"registration/gateway.html",ctx,status=401)
+        return page(ctx,401)
     from .account_security import profile
     security = profile(user)
-    if is_system_admin(user) and not email_identifier and not (security and (security.verified_at or security.totp_ciphertext)):
+    if not security_only and is_system_admin(user) and not email_identifier and not (security and (security.verified_at or security.totp_ciphertext)):
         # Existing break-glass system superuser is preserved until email/MFA is enrolled.
         return complete_sign_in(request,user)
-    return begin_sign_in(request,user,ctx)
+    return begin_sign_in(request,user,ctx,security_only=security_only)
 
 
-def complete_sign_in(request,user):
-    from .account_security import profile
+def complete_sign_in(request,user,*,security_only=False):
+    from .account_security import profile, SecurityError
+    target = "security_preferences" if security_only and mobile_security_allowed(user) else (destination(user) if not security_only else None)
+    if not target:
+        raise SecurityError("Account unavailable.",403)
     login(request,user,backend="django.contrib.auth.backends.ModelBackend")
+    request.session.pop("cg_mobile_security_only",None)
+    if security_only:
+        request.session["cg_mobile_security_only"] = True
     request.session.pop("cg_registration_challenge",None)
     request.session.pop("cg_registration_method",None)
-    request.session.set_expiry(43200)
+    request.session.pop("cg_registration_scope",None)
+    request.session.set_expiry(900 if security_only else 43200)
     security = profile(user)
     request.session["cg_security_version"] = security.version if security else 0
     if is_system_admin(user):
@@ -144,27 +186,36 @@ def complete_sign_in(request,user):
     app = ngo_for_user(user)
     if app:
         request.session["cg_membership_version"] = app.membership_access_version
-    return redirect(destination(user))
+    return redirect(target)
 
 
-def begin_sign_in(request,user,ctx=None,google_sub=None):
+def begin_sign_in(request,user,ctx=None,google_sub=None,*,security_only=False):
     from .account_security import issue_challenge, SecurityError
     ctx = ctx if ctx is not None else context()
+    template = "security/mobile_login.html" if security_only else "registration/gateway.html"
+    def page(status=200):
+        response = render(request,template,ctx,status=status)
+        if security_only:
+            from .password_recovery import private_page
+            return private_page(response)
+        return response
     request.session.pop("cg_registration_challenge",None)
+    request.session.pop("cg_registration_scope",None)
     try:
         challenge = issue_challenge(user, sender=send_verification_code,google_sub=google_sub)
     except SecurityError as exc:
         messages.error(request,str(exc))
-        return render(request,"registration/gateway.html",ctx,status=exc.status)
+        return page(exc.status)
     request.session["cg_registration_challenge"] = str(challenge.pk)
     request.session["cg_registration_method"] = challenge.method
+    request.session["cg_registration_scope"] = "mobile-security" if security_only else "web"
     if challenge.method == "email":
         if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
             messages.success(request,"Local test mode: check the Django terminal for your verification code.")
         else:
             messages.success(request,"Verification code sent to your registered email. Check your inbox and spam folder.")
     ctx.update(verify=True,method=challenge.method)
-    return render(request,"registration/gateway.html",ctx)
+    return page()
 
 @never_cache
 def account(request):

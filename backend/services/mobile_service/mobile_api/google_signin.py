@@ -100,6 +100,7 @@ def exchange(code,flow):
 @require_GET
 def callback(request):
     from .registration_portal import destination, complete_sign_in
+    from .roles import mobile_only_role, mobile_security_allowed, mobile_role, MOBILE_ONLY_MESSAGE
     flow=request.session.get("cg_google_flow",{})
     mode=flow.get("mode")
     fallback="security_preferences" if mode=="link" and request.user.is_authenticated else "web_login"
@@ -121,22 +122,23 @@ def callback(request):
                 user=get_user_model().objects.select_for_update().get(pk=request.user.pk)
                 require_grant(request,user)
                 security=AccountSecurity.objects.select_for_update().get(user=user)
-                if not verified(user,security) or email!=user.email.lower() or not destination(user):
+                if not verified(user,security) or email!=user.email.lower() or not (mobile_security_allowed(user) if request.session.get("cg_mobile_security_only") else destination(user)):
                     raise SecurityError("The verified Google email must match your CareGrid email.")
                 if security.google_sub and security.google_sub!=sub:
                     raise SecurityError("Disconnect the current Google account before linking another.")
                 security.google_sub=sub
                 change_complete(request,user,security)
             notify(email,"Google sign-in was linked to your CareGrid account.")
-            messages.success(request,"Google sign-in linked. On the website, you can sign in with Google without another CareGrid code. Password sign-in and security settings still require your selected verification method.")
+            messages.success(request,"Google sign-in linked. Use Google sign-in in the CareGrid mobile app." if request.session.get("cg_mobile_security_only") else "Google sign-in linked. On the website, you can sign in with Google without another CareGrid code. Password sign-in and security settings still require your selected verification method.")
             return redirect("security_preferences")
         if request.user.is_authenticated and mode=="login":
             raise SecurityError("Sign out before starting Google sign-in.")
         security=AccountSecurity.objects.select_related("user").filter(google_sub=sub).first()
-        if not security or not security.user.is_active or not verified(security.user,security) or email!=security.user.email.lower() or not destination(security.user):
+        if not security or not security.user.is_active or not verified(security.user,security) or email!=security.user.email.lower():
             raise SecurityError("Google is not linked to an available CareGrid account. Sign in normally and link it in Security Preferences.")
+        if mode == "login" and mobile_only_role(security.user):
+            raise SecurityError(MOBILE_ONLY_MESSAGE,403)
         if mode == "mobile":
-            from .roles import mobile_role
             if not mobile_role(security.user):
                 raise SecurityError("This account cannot sign in to the mobile app.")
             # The browser never sees the polling secret or mobile bearer token.
@@ -155,6 +157,8 @@ def callback(request):
         with transaction.atomic():
             user=get_user_model().objects.select_for_update().filter(pk=security.user_id).first()
             current=AccountSecurity.objects.select_for_update().filter(user=user,google_sub=sub).first() if user else None
+            if user and mobile_only_role(user):
+                raise SecurityError(MOBILE_ONLY_MESSAGE,403)
             if not user or not user.is_active or not current or not verified(user,current) or email!=user.email.lower() or not destination(user):
                 raise SecurityError("Google is not linked to an available CareGrid account. Sign in normally and link it in Security Preferences.")
             # Google authenticates the session, not sensitive account changes.

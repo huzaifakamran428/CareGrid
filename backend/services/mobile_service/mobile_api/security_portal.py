@@ -105,10 +105,13 @@ def google_configured():
 @require_http_methods(["GET","POST"])
 def preferences(request):
     from .registration_portal import destination
+    from .roles import mobile_security_allowed
+    scoped = bool(request.session.get("cg_mobile_security_only"))
+    allowed = lambda user: mobile_security_allowed(user) if scoped else bool(destination(user))
     if not request.user.is_authenticated:
-        return redirect("web_login")
-    target = destination(request.user)
-    if not target:
+        return redirect("mobile_security_login")
+    target = "security_preferences" if scoped else destination(request.user)
+    if not allowed(request.user) or not target:
         return redirect("web_login")
     user = request.user
     feedback = request.session.pop("cg_security_feedback", {}) if request.method == "GET" else {}
@@ -140,7 +143,7 @@ def preferences(request):
                     raise SecurityError("This verification request expired or was used. Request a new code.", 401)
                 confirmed = verify_challenge(pending.pk,request.POST.get("code",""),
                                              purpose="security",expected_user=user,
-                                             allowed=lambda u: bool(destination(u)))
+                                             allowed=allowed)
                 if not confirmed:
                     raise SecurityError("Invalid or expired verification code.",401)
                 clear_grant(request)
@@ -267,7 +270,7 @@ def preferences(request):
         "retry_after":retry_after,"verification_method":"totp" if security and security.totp_ciphertext else "email",
         "email_pending":request.session.get("cg_email_pending") if unlocked else None,
         "manual_key":manual_key,"qr":qr,"recovery":recovery,"error":error,"notice":notice,
-        "back_url":reverse(target), "security_workspace":True,
+        "back_url":reverse(target), "security_workspace":not scoped, "mobile_security_only":scoped,
         "ngo_sidebar":ngo_sidebar, "application":application, "section":"security",
         "is_ngo_admin":bool(ngo_sidebar and NgoAdministrator.objects.filter(ngo=application,user=user).exists()),
         "service_tasks":SERVICE_TASKS, "insight_tasks":INSIGHT_TASKS, "aid_enabled":True,

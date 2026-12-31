@@ -31,3 +31,31 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Run unit and widget tests
         run: flutter test
+      - name: Set up Java for the Android build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore local-only Android wrapper files
+        run: |
+          flutter create --platforms=android --project-name caregrid_mobile --no-pub .
+          git diff --exit-code -- android/app/src/main/AndroidManifest.xml android/app/src/main/res
+      - name: Build and verify installable CareGrid test APK
+        run: |
+          flutter build apk --release --dart-define=CAREGRID_API_URL=https://care-grid.duckdns.org/api/mobile/v1/
+          mkdir -p build/distribution
+          cp build/app/outputs/flutter-apk/app-release.apk build/distribution/CareGrid-Android.apk
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --print-certs build/distribution/CareGrid-Android.apk
+          "$build_tools/aapt" dump badging build/distribution/CareGrid-Android.apk | grep -E "^(package:|application-label:|launchable-activity:)"
+          sha256sum build/distribution/CareGrid-Android.apk | tee build/distribution/SHA256SUMS.txt
+      - name: Upload installable Android test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: CareGrid-Android-APK
+          path: |
+            frontend/mobile_app/build/distribution/CareGrid-Android.apk
+            frontend/mobile_app/build/distribution/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

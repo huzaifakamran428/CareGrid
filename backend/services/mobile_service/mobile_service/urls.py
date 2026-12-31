@@ -15,6 +15,7 @@ if settings.CAREGRID_INTEGRATED_ADMIN:
         path("login/", registration_portal.gateway, name="web_login"),
         path("account/", registration_portal.account, name="registration_account"),
         path("account/security/", security_portal.preferences, name="security_preferences"),
+        path("account/security/sign-in/", registration_portal.gateway, {"security_only":True}, name="mobile_security_login"),
         path("password/reset/", password_recovery.reset_request, name="security_reset_request"),
         path("password/reset/<uidb64>/<token>/", password_recovery.ResetConfirm.as_view(), name="security_reset_confirm"),
         path("password/reset/complete/", password_recovery.reset_complete, name="security_reset_complete"),

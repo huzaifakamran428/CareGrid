@@ -79,6 +79,8 @@ def security_csrf_failure(request, reason=""):
         retry_url, retry_label = reverse("security_reset_request"), "Request a new reset link"
     elif path == reverse("web_login"):
         retry_url, retry_label = reverse("web_login"), "Reload sign-in page"
+    elif path == reverse("mobile_security_login"):
+        retry_url, retry_label = reverse("mobile_security_login"), "Reload mobile security sign-in"
     elif getattr(request, "user", None) and request.user.is_authenticated:
         retry_url, retry_label = reverse("security_preferences"), "Reopen Security Preferences"
     else:
