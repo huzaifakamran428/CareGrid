@@ -1,6 +1,7 @@
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
 import 'package:caregrid_mobile/features/sponsor/presentation/screens/fundraising_donor_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
@@ -127,6 +128,31 @@ class _AiStudioState extends State<AiStudio> {
     ),
   );
   List<Widget> agentMenu() => [
+    if (widget.role == 'ngo-admin')
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const CircleAvatar(
+          backgroundColor: CareGridPalette.paleMint,
+          child: Icon(Icons.link, color: CareGridPalette.primaryDeep),
+        ),
+        title: const Text(
+          'Social media connections',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: const Text('Manage linked Pages, approvals and activity'),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () async {
+          try {
+            final opened = await launchUrl(
+              widget.api.portalUri('/fundraising/'),
+              mode: LaunchMode.externalApplication,
+            );
+            if (!opened && mounted) alert('Unable to open the CareGrid portal');
+          } catch (_) {
+            if (mounted) alert('Unable to open the CareGrid portal');
+          }
+        },
+      ),
     for (final i in allowed)
       ListTile(
         contentPadding: EdgeInsets.zero,

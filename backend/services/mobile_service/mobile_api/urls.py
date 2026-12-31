@@ -112,3 +112,16 @@ urlpatterns += [
     path("fundraising/intelligence/", IntelligenceAPI.as_view(), name="fundraising_intelligence"),
     path("fundraising/intelligence/receipts/", ReceiptAPI.as_view(), name="fundraising_intelligence_receipts"),
 ]
+
+
+# CAR-310 Phases 5–7: NGO-owned credentials and social automation.
+from .fundraising_accounts_api import SocialAccountAPI, oauth_callback
+urlpatterns += [
+    path("fundraising/social/accounts/", SocialAccountAPI.as_view()),
+    path("fundraising/social/accounts/oauth/callback/", oauth_callback, name="fundraising_meta_callback"),
+    path("fundraising/social/accounts/oauth/start/", SocialAccountAPI.as_view(), {"action": "oauth/start"}),
+    path("fundraising/social/accounts/oauth/confirm/", SocialAccountAPI.as_view(), {"action": "oauth/confirm"}),
+    path("fundraising/social/accounts/manual/", SocialAccountAPI.as_view(), {"action": "manual"}),
+    path("fundraising/social/accounts/disconnect/", SocialAccountAPI.as_view(), {"action": "disconnect"}),
+    path("fundraising/social/accounts/messenger/subscribe/", SocialAccountAPI.as_view(), {"action": "messenger/subscribe"}),
+]

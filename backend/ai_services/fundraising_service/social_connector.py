@@ -89,6 +89,11 @@ def fingerprint(page, value, mode):
 DONATE = {"donate", "how can i donate", "how do i donate", "where can i donate", "donation link",
           "how to donate", "donate link", "عطیہ", "عطیہ کیسے دیں", "میں عطیہ کیسے دوں", "عطیہ کا لنک", "عطیہ کیسے کریں"}
 THANKS = {"thank you", "thanks", "شکریہ", "بہت شکریہ"}
+FAQ = {
+    "about": {"what is caregrid", "what does caregrid do", "caregrid کیا ہے"},
+    "safety": {"is it safe to donate", "is this safe", "how do i donate safely", "محفوظ عطیہ کیسے دیں"},
+    "contact": {"how do i contact the ngo", "how can i contact you", "contact ngo", "ادارے سے رابطہ کیسے کریں"},
+}
 STOP = {"stop", "unsubscribe", "no more messages", "بند کریں", "پیغامات بند کریں"}
 
 
@@ -98,7 +103,7 @@ def classify(text):
         return "unknown", "en"
     lang = "ur" if any("\u0600" <= ch <= "\u06ff" for ch in text) else "en"
     norm = " ".join(unicodedata.normalize("NFKC", text).casefold().strip().rstrip("?!؟۔.").split())
-    for intent, values in (("stop", STOP), ("donate", DONATE), ("thanks", THANKS)):
+    for intent, values in (("stop", STOP), ("donate", DONATE), ("thanks", THANKS), *FAQ.items()):
         if norm in values:
             return intent, lang
     return "unknown", lang
@@ -111,24 +116,39 @@ def answer(intent, language, destination):
         if language == "ur":
             return "عطیہ دینے کے لیے ادارے کا تصدیق شدہ صفحہ استعمال کریں: " + destination + "۔ یہاں بینک یا کارڈ کی معلومات نہ بھیجیں۔"
         return "Use the NGO's verified donation page: " + destination + ". Please do not share bank or card details in this conversation."
+    if intent == "about":
+        return "CareGrid helps participating welfare organisations coordinate services and verified fundraising." if language == "en" else "CareGrid فلاحی اداروں کو خدمات اور تصدیق شدہ فنڈ ریزنگ میں تعاون فراہم کرتا ہے۔"
+    if intent == "safety":
+        return "Use only the NGO’s verified donation page. Never share card details, passwords or OTP codes in comments or messages." if language == "en" else "صرف ادارے کا تصدیق شدہ عطیہ صفحہ استعمال کریں۔ کارڈ کی معلومات، پاس ورڈ یا او ٹی پی شیئر نہ کریں۔"
+    if intent == "contact":
+        return "For personal assistance, contact the NGO through its official Page or verified contact details." if language == "en" else "ذاتی مدد کے لیے ادارے کے سرکاری صفحے یا تصدیق شدہ رابطہ معلومات استعمال کریں۔"
     return ""
 
 
 class Facebook:
     """Explicit Page ID/version and secret-store token; one request per write."""
-    def __init__(self, page_id):
-        if not numeric_id(page_id) or page_id not in pages().values() or os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
+    def __init__(self, page_id, *, token=None, scopes=None):
+        if not numeric_id(page_id) or (token is None and page_id not in pages().values()) or os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
             raise SocialConfigError("Page not authorized for live use.")
         self.page = page_id
         self.version = os.getenv("CAREGRID_META_GRAPH_VERSION", "")
-        self.token = os.getenv("CAREGRID_META_PAGE_TOKEN_" + page_id, "")
+        self.token = os.getenv("CAREGRID_META_PAGE_TOKEN_" + page_id, "") if token is None else token
+        self.scopes = scopes
         if not re.fullmatch(r"v[0-9]{1,2}\.[0-9]", self.version) or not self.token or any(ch.isspace() for ch in self.token):
             raise SocialConfigError("Graph API version or Page token not configured.")
+
+    def require_scope(self, name):
+        if self.scopes is not None and name not in self.scopes:
+            raise SocialConfigError("The connected Page has not granted the required permission.")
 
     def _request(self, method, path, *, video=False, **kwargs):
         if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:/[A-Za-z_]+)?", path):
             raise SocialConfigError("Invalid Graph resource.")
         host = "graph-video.facebook.com" if video else "graph.facebook.com"
+        if self.scopes is not None:
+            params = dict(kwargs.pop("params", {}))
+            params["appsecret_proof"] = hmac.new(app_secret(), self.token.encode(), hashlib.sha256).hexdigest()
+            kwargs["params"] = params
         try:
             with httpx.Client(timeout=httpx.Timeout(90, connect=10), follow_redirects=False, trust_env=False) as client:
                 with client.stream(method, f"https://{host}/{self.version}/{path}",
@@ -148,6 +168,7 @@ class Facebook:
             raise SocialRemoteError("Meta request not confirmed.") from None
 
     def upload(self, stream, caption):
+        self.require_scope("pages_manage_posts")
         result = self._request("POST", self.page + "/videos", video=True,
                                data={"description": caption, "published": "true"},
                                files={"source": ("caregrid.mp4", stream, "video/mp4")})
@@ -164,13 +185,30 @@ class Facebook:
                 and result["status"].get("video_status") == "ready")
 
     def comments(self, video_id):
+        self.require_scope("pages_read_engagement")
         if not numeric_id(video_id):
             raise SocialConfigError("Invalid remote video ID.")
-        result = self._request("GET", video_id + "/comments",
-                               params={"fields": "id,message,from,can_comment,created_time", "limit": 25, "filter": "toplevel"})
-        return result.get("data", [])[:25] if isinstance(result.get("data"), list) else []
+        events = []
+        after = None
+        for _ in range(3):
+            params = {"fields": "id,message,from,can_comment,created_time", "limit": 25, "filter": "toplevel", "order": "reverse_chronological"}
+            if after:
+                params["after"] = after
+            result = self._request("GET", video_id + "/comments", params=params)
+            data = result.get("data")
+            if not isinstance(data, list):
+                break
+            events.extend(data[:25])
+            paging = result.get("paging")
+            cursors = paging.get("cursors", {}) if isinstance(paging, dict) else {}
+            cursor = cursors.get("after") if isinstance(cursors, dict) else None
+            if not isinstance(paging, dict) or not paging.get("next") or not isinstance(cursor, str) or not 1 <= len(cursor) <= 2048 or cursor == after:
+                break
+            after = cursor
+        return events
 
     def reply_comment(self, comment_id, text):
+        self.require_scope("pages_manage_engagement")
         if not engagement_enabled() or not re.fullmatch(r"[0-9_]{1,100}", comment_id):
             raise SocialConfigError("Comment replies disabled or invalid target.")
         result = self._request("POST", comment_id + "/comments", data={"message": text})
@@ -179,6 +217,7 @@ class Facebook:
         return result["id"]
 
     def reply_messenger(self, recipient, text):
+        self.require_scope("pages_messaging")
         if not engagement_enabled() or not numeric_id(recipient):
             raise SocialConfigError("Messenger replies disabled or invalid target.")
         result = self._request("POST", self.page + "/messages", json={
@@ -189,6 +228,7 @@ class Facebook:
 
     def lifetime_video_views(self, video_id):
         """Only documented lifetime play metric; unknown on unavailable/invalid data."""
+        self.require_scope("read_insights")
         if os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE") != "1" or not numeric_id(video_id):
             raise SocialConfigError("Live insights disabled or invalid video ID.")
         result = self._request("GET", video_id + "/video_insights",
