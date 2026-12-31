@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.negotiation import DefaultContentNegotiation
 from .workflow_api import WorkflowAPI
 from services.finance_service.apps.live_workflows.agent import list_runs, review_file
+from services.finance_service.apps.live_workflows.creative_execution import creative_status
 
 
 class AgentRunsAPI(WorkflowAPI):
@@ -14,6 +15,16 @@ class AgentRunsAPI(WorkflowAPI):
         return response
 
     def post(self, request):
+        raise MethodNotAllowed("POST")
+
+
+class AgentCreativeAPI(WorkflowAPI):
+    def get(self, request, run_id):
+        response = Response(creative_status(self._context(request), run_id))
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def post(self, request, **kwargs):
         raise MethodNotAllowed("POST")
 
 

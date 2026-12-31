@@ -59,9 +59,10 @@ urlpatterns += [
 ]
 
 # CAR-310 Phase 1B/2: scoped agent status and private video previews.
-from .fundraising_agent_api import AgentRunsAPI, AgentVideoAPI
+from .fundraising_agent_api import AgentRunsAPI, AgentVideoAPI, AgentCreativeAPI
 urlpatterns += [
     path("fundraising/agent/runs/", AgentRunsAPI.as_view()),
+    path("fundraising/agent/runs/<int:run_id>/creative/", AgentCreativeAPI.as_view()),
     path("fundraising/agent/runs/<int:run_id>/<str:lang>.<str:extension>", AgentVideoAPI.as_view()),
 ]
 
