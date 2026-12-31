@@ -58,6 +58,21 @@ def normalized_upload(uploaded):
         raise ValidationError("Invalid photograph size.")
     return normalize_photo(data)
 
+def save_current_photo(beneficiary, ngo, user, normalized):
+    """Called with the beneficiary/NGO locked. A no-op must not invalidate review."""
+    try:
+        previous = current_photo(beneficiary, ngo)
+    except ValidationError:
+        previous = None  # A valid replacement may repair a damaged legacy upload.
+    if previous == normalized:
+        return False
+    BeneficiaryPhoto.objects.update_or_create(
+        beneficiary=beneficiary, defaults={"content": normalized, "updated_by": user})
+    NgoActivity.objects.create(ngo=ngo, actor=user, action="beneficiary_photo_updated",
+                               beneficiary_reference=str(beneficiary.pk))
+    return True
+
+
 def replace_photo(ngo_id,user,version,beneficiary_id,uploaded):
     normalized=normalized_upload(uploaded)
     with transaction.atomic():
@@ -65,5 +80,4 @@ def replace_photo(ngo_id,user,version,beneficiary_id,uploaded):
         if not authorized(ngo,user,version):
             raise PermissionError("Full-access NGO membership required.")
         beneficiary=Beneficiary.objects.select_for_update().get(pk=beneficiary_id,ngo_reference=str(ngo.pk))
-        BeneficiaryPhoto.objects.update_or_create(beneficiary=beneficiary,defaults={"content":normalized,"updated_by":user})
-        NgoActivity.objects.create(ngo=ngo,actor=user,action="beneficiary_photo_updated",beneficiary_reference=str(beneficiary.pk))
+        return save_current_photo(beneficiary, ngo, user, normalized)

@@ -78,6 +78,14 @@ void main() {
     await show({..._base, 'subsidy': {'status': 'suspended', 'medicine_percent': 50, 'lab_percent': 75}});
     expect(find.text('Subsidy status: Suspended'), findsOneWidget);
     expect(find.text('0%'), findsNWidgets(2));
+    await show({..._base, 'subsidy': {
+      'status': 'expired', 'medicine_percent': 50, 'lab_percent': 75,
+      'inactive_reason': 'The assigned subsidy has expired.',
+      'eligibility_status': 'Confirmed',
+    }});
+    expect(find.text('The assigned subsidy has expired.'), findsOneWidget);
+    expect(find.text('Subsidy status: Expired'), findsOneWidget);
+    expect(find.text('0%'), findsNWidgets(2));
     await show({..._base, 'subsidy': null});
     expect(find.text('Subsidy status: Unavailable'), findsOneWidget);
     expect(find.text('99%'), findsNothing);
