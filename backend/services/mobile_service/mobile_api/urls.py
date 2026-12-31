@@ -98,3 +98,9 @@ urlpatterns += [
     path("auth/google/mobile/start/", MobileGoogleStart.as_view()),
     path("auth/google/mobile/poll/", MobileGooglePoll.as_view()),
 ]
+
+
+# BEGIN CAR-310 autonomous supervisor phase 1
+from fundraising_supervisor.api import SupervisorStatusAPI
+urlpatterns += [path("fundraising/supervisor/", SupervisorStatusAPI.as_view(), name="fundraising_supervisor")]
+# END CAR-310 autonomous supervisor phase 1

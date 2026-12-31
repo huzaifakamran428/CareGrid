@@ -171,3 +171,8 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
     "email_proof": "10/hour", "email_proof_verify": "30/hour", "password_recovery": "5/hour",
     "google_start": "10/hour", "google_poll": "60/min",
 })
+
+
+# BEGIN CAR-310 autonomous supervisor phase 1
+INSTALLED_APPS += ["fundraising_supervisor.apps.FundraisingSupervisorConfig"]
+# END CAR-310 autonomous supervisor phase 1
