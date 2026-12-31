@@ -17,15 +17,9 @@ from django.views.decorators.http import require_POST, require_http_methods
 from rest_framework.exceptions import ValidationError as APIValidationError
 from .models import RegistrationApplication as Application, RegistrationDocument as Document, EmailChallenge, Beneficiary, NgoAdministrator, NgoActivity, NgoWorkspaceRecord
 from .registration import submit_application, submit_self_registration, decide, REQUIRED, OPTIONAL, LABELS, membership_admin, can_review, change_membership, register_ngo_beneficiary, ngo_for_user, provision_ngo_admin, manage_ngo_beneficiary, update_ngo_admin, eligible_ngos
+from .roles import demo_login_enabled
 from .portal import is_system_admin, mark_workspace
 from .ngo_sections import TITLES, SERVICE_TASKS, section_data
-
-def demo_login_enabled(user):
-    from django.conf import settings
-    return (settings.SETTINGS_MODULE == "mobile_service.settings_cloud"
-            and not settings.CAREGRID_SHARED_CORE and user.is_active
-            and user.groups.filter(name="CareGrid Anas demo login v1").exists())
-
 
 def context():
     return {"roles":Application.ROLES,"document_labels":LABELS,"required_documents":REQUIRED,"optional_documents":OPTIONAL,"form_values":{},"signup_ngos":eligible_ngos()}

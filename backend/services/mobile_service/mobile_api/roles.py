@@ -35,3 +35,9 @@ def studio_identity(user):
     if app and app.requested_ngo and app.requested_ngo.full_access:
         return 'pharmacy', app.requested_ngo
     return None, None
+
+def demo_login_enabled(user):
+    from django.conf import settings
+    return (settings.SETTINGS_MODULE == "mobile_service.settings_cloud"
+            and not settings.CAREGRID_SHARED_CORE and user.is_active
+            and user.groups.filter(name="CareGrid Anas demo login v1").exists())
