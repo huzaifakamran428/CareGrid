@@ -1,6 +1,7 @@
 """Shared authentication primitives. No secrets or verification codes in URLs/logs."""
 import base64
 import hashlib
+import math
 import secrets
 from datetime import timedelta
 from io import BytesIO
@@ -78,9 +79,19 @@ def binding(user, security=None):
     return digest(f"{user.pk}:{user.email.lower()}:{user.password}:{security.version if security else 0}", "challenge")
 
 
-def issue_challenge(user, *, purpose="login", sender=send_verification_code, google_sub=None):
-    """Lock the user before issuing one challenge. Existing email login is the default."""
-    now = timezone.now()
+def challenge_retry_after(user, purpose, now=None):
+    """Return the remaining per-account, per-purpose issue cooldown in seconds."""
+    now = now or timezone.now()
+    last = (EmailChallenge.objects.filter(user=user, purpose=purpose)
+            .order_by("-created_at").values_list("created_at", flat=True).first())
+    return max(0, math.ceil((last + timedelta(seconds=60) - now).total_seconds())) if last else 0
+
+
+def issue_challenge(user, *, purpose="login", sender=send_verification_code, google_sub=None,
+                    expected_binding=None):
+    """Serialize issuance and protect each distinct login or security challenge."""
+    if purpose not in ("login", "security"):
+        raise ValueError("Unknown MFA challenge purpose")
     previous_password = user.password
     previous_email = user.email
     with transaction.atomic():
@@ -88,6 +99,8 @@ def issue_challenge(user, *, purpose="login", sender=send_verification_code, goo
         if user.password != previous_password or user.email != previous_email:
             raise SecurityError("Account changed. Sign in again.", 401)
         security = profile(user)
+        if expected_binding is not None and not constant_time_compare(expected_binding, binding(user, security)):
+            raise SecurityError("Account changed. Confirm your password again.", 401)
         if google_sub is not None and (not security or security.google_sub != google_sub or not verified(user,security)):
             raise SecurityError("Google sign-in is no longer linked.",401)
         if not user.is_active or not user.email:
@@ -96,9 +109,13 @@ def issue_challenge(user, *, purpose="login", sender=send_verification_code, goo
         if security and security.totp_ciphertext and not verified(user, security):
             raise SecurityError("Account email needs verified recovery. Contact support.", 403)
         method = "totp" if security and security.totp_ciphertext else "email"
-        if EmailChallenge.objects.filter(user=user, created_at__gt=now-timedelta(seconds=60)).exists():
+        # A consumed sign-in code must not block an authenticated user's first
+        # security check. Neither purpose can invalidate the other's challenge;
+        # repeated issues within either purpose are still serialized and limited.
+        now = timezone.now()
+        if challenge_retry_after(user, purpose, now):
             raise SecurityError("Please wait one minute before requesting another code.", 429)
-        EmailChallenge.objects.filter(user=user, consumed=False).update(consumed=True)
+        EmailChallenge.objects.filter(user=user, purpose=purpose, consumed=False).update(consumed=True)
         code = f"{secrets.randbelow(1000000):06d}"
         challenge = EmailChallenge.objects.create(
             user=user, method=method, purpose=purpose,
@@ -106,7 +123,10 @@ def issue_challenge(user, *, purpose="login", sender=send_verification_code, goo
             binding=binding(user, security), expires_at=now+timedelta(minutes=5))
     if method == "email":
         try:
-            sender(user.email, code, account_greeting_name(user))
+            if purpose == "security":
+                sender(user.email, code, account_greeting_name(user), security=True)
+            else:
+                sender(user.email, code, account_greeting_name(user))
         except Exception as exc:
             EmailChallenge.objects.filter(pk=challenge.pk).update(consumed=True)
             raise SecurityError("Email delivery unavailable. Try again later.", 503) from exc

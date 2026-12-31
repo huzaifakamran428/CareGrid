@@ -1,4 +1,4 @@
-{% extends "security/shell.html" %}{% block title %}Security Preferences{% endblock %}
+{% extends "security/shell.html" %}{% load static %}{% block title %}Security Preferences{% endblock %}
 {% block content %}
 <h1>Security Preferences</h1>
 <p class="muted security-intro">Manage your verified email, Google Sign-In and two-step verification. Your security settings apply to the web and mobile app.</p>
@@ -16,9 +16,19 @@
   {% if unlocked %}
     <p class="muted">Your security preferences are unlocked for up to ten minutes. Sensitive changes may require verification again.</p>
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="restart"><button class="secondary">Lock settings</button></form>
-  {% elif challenge %}
-    <p class="muted">Step 2 of 2 · {% if challenge.method == 'totp' %}Enter your Authenticator code or an unused recovery code.{% else %}Enter the six-digit code sent to your registered email. Check your inbox or spam folder.{% endif %}</p>
-    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify"><label for="current-code">Verification code</label><input id="current-code" name="code" autocomplete="one-time-code" {% if challenge.method != 'totp' %}inputmode="numeric" pattern="[0-9]{6}"{% endif %} maxlength="{% if challenge.method == 'totp' %}16{% else %}6{% endif %}" required><button>Unlock preferences</button></form>
+  {% elif password_confirmed %}
+    <p class="muted">Step 2 of 2 · Password confirmed. {% if verification_method == 'totp' %}Use a fresh Authenticator code or an unused recovery code. If you just signed in using Authenticator, wait for its next code.{% elif challenge %}Enter the six-digit security verification code sent to your registered email. Use the latest <strong>security settings</strong> email, not your sign-in code.{% else %}Request a new security verification code to continue.{% endif %}</p>
+    {% if challenge %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify"><label for="current-code">Verification code</label><input id="current-code" name="code" autocomplete="one-time-code" {% if challenge.method != 'totp' %}inputmode="numeric" pattern="[0-9]{6}"{% endif %} maxlength="{% if challenge.method == 'totp' %}16{% else %}6{% endif %}" required><button>Unlock preferences</button></form>
+    {% endif %}
+    {% if verification_method == 'email' or not challenge %}
+      <form method="post" class="verification-resend" data-retry-seconds="{{ retry_after }}">
+        {% csrf_token %}<input type="hidden" name="action" value="resend">
+        <button class="secondary" {% if retry_after %}disabled{% endif %}>{% if verification_method == 'totp' %}Continue with Authenticator{% else %}Resend code{% endif %}</button>
+        <p class="muted cooldown-label" {% if not retry_after %}hidden{% endif %}>Available in <span class="cooldown-seconds">{{ retry_after }}</span> seconds.</p>
+        <noscript>{% if retry_after %}<a href="{% url 'security_preferences' %}">Refresh to check availability</a>{% endif %}</noscript>
+      </form>
+    {% endif %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="restart"><button class="secondary">Start verification again</button></form>
   {% else %}
     <p class="muted">Step 1 of 2 · Enter your current CareGrid password. Then confirm your existing verification method.</p>
@@ -41,4 +51,5 @@
 {% if unlocked and google_linked %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="unlink_google"><button class="secondary">Disconnect Google</button></form>{% endif %}
 {% if not google_configured %}<p class="muted">The operator must configure CareGrid’s Google OAuth client before linking is available.</p>{% endif %}</section>
 {% endif %}
+<script src="{% static 'js/security-verification.js' %}" defer></script>
 {% endblock %}

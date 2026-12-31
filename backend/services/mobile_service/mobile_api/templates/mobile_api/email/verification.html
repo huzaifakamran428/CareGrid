@@ -7,7 +7,7 @@
   <title>CareGrid account security</title>
 </head>
 <body style="margin:0;padding:0;background-color:#edf5f2;font-family:Arial,Helvetica,sans-serif;color:#18372f;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{% if preview %}Preview your CareGrid verification email.{% else %}Complete your CareGrid {% if ownership %}email verification{% else %}sign-in{% endif %} within {{ minutes }} minutes.{% endif %}</div>
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{% if preview %}Preview your CareGrid verification email.{% else %}Complete your CareGrid {% if ownership %}email verification{% elif security %}security settings verification{% else %}sign-in{% endif %} within {{ minutes }} minutes.{% endif %}</div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#edf5f2" style="width:100%;background-color:#edf5f2;background-image:linear-gradient(155deg,#e6f4ed 0%,#f4f8f6 53%,#e7eee9 100%);">
     <tr><td align="center" style="padding:32px 12px;">
       <div style="max-width:580px;margin:0 auto;">
@@ -27,9 +27,9 @@
         </td></tr>
         <tr><td style="padding:30px 30px 28px;text-align:left;">
           {% if preview %}<div style="margin:0 0 20px;background-color:#fff4dc;border:1px solid #efcf89;border-radius:9px;padding:12px 14px;color:#72531e;font-size:13px;line-height:1.5;"><strong>Test email only.</strong> This is a design preview; the example code cannot be used to sign in.</div>{% endif %}
-          <h1 style="margin:0 0 18px;font-size:29px;line-height:1.2;letter-spacing:-0.7px;color:#123e34;">{% if ownership %}Verify your email address{% else %}Verify your sign-in{% endif %}</h1>
+          <h1 style="margin:0 0 18px;font-size:29px;line-height:1.2;letter-spacing:-0.7px;color:#123e34;">{% if ownership %}Verify your email address{% elif security %}Confirm your identity{% else %}Verify your sign-in{% endif %}</h1>
           <p style="margin:0 0 10px;font-size:17px;line-height:1.5;font-weight:bold;color:#173b32;overflow-wrap:anywhere;">Hello{% if name %} {{ name }}{% endif %},</p>
-          <p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#425b53;">{% if preview %}This is what your CareGrid sign-in verification email will look like.{% elif ownership %}A CareGrid email verification was requested. Enter the code only on the CareGrid page you opened yourself.{% else %}We received a request to sign in to your CareGrid account. Let's make sure it's really you. Enter this one-time code on the sign-in screen to continue.{% endif %}</p>
+          <p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#425b53;">{% if preview %}This is what your CareGrid sign-in verification email will look like.{% elif ownership %}A CareGrid email verification was requested. Enter the code only on the CareGrid page you opened yourself.{% elif security %}You requested access to your CareGrid Security Preferences. Enter this new one-time code on the Security Preferences page, not the code from sign-in.{% else %}We received a request to sign in to your CareGrid account. Let's make sure it's really you. Enter this one-time code on the sign-in screen to continue.{% endif %}</p>
 
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eaf7ef" style="width:100%;border-collapse:separate;background-color:#eaf7ef;background-image:linear-gradient(155deg,#ffffff 0%,#eaf8f0 42%,#cdebdc 100%);border:1px solid #b6dcc8;border-radius:16px;box-shadow:0 6px 16px rgba(15,101,71,0.09);">
             <tr><td align="center" style="padding:23px 12px 21px;text-align:center;">
