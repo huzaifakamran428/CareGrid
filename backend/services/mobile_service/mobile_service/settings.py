@@ -132,6 +132,7 @@ if CAREGRID_INTEGRATED_ADMIN:
     sys.path.insert(0, str(PORTAL_ROOT))
     INSTALLED_APPS += ["modules.auth_module", "modules.admin_module"]
     TEMPLATES[0]["DIRS"] = [PORTAL_ROOT / "templates"]
+    TEMPLATES[0]["OPTIONS"]["context_processors"].append("mobile_api.studio.navigation")
     STATICFILES_DIRS = [PORTAL_ROOT / "static"]
     MIDDLEWARE += [
         "django.middleware.clickjacking.XFrameOptionsMiddleware",
