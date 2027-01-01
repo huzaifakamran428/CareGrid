@@ -710,6 +710,24 @@ class RegistrationTests(APITestCase):
         self.selected.save(update_fields=["membership_plan","membership_started_on"])
         self.assertEqual(self.client.post(url,data,format="multipart").status_code,403)
 
+    def test_officer_shortcut_survives_verification(self):
+        import re
+        _, officer = self.tenant("Pickup")
+        officer.email = officer.username
+        officer.set_password("Fixture-passphrase-49!")
+        officer.save()
+        account = reverse("registration_account")
+        login = reverse("web_login")
+        self.assertRedirects(self.client.get(account + "?section=eligibility"), login)
+        self.client.post(login, {"username": officer.email, "password": "Fixture-passphrase-49!"})
+        code = re.search(r"\b\d{6}\b", mail.outbox[-1].body).group()
+        self.assertRedirects(self.client.post(login, {"action": "verify", "code": code}),
+                             account + "?section=eligibility")
+        self.assertNotIn("cg_officer_section", self.client.session)
+        self.client.logout()
+        self.client.get(account, {"section": "https://example.invalid/"})
+        self.assertNotIn("cg_officer_section", self.client.session)
+
     def test_independent_browser_sessions(self):
         from django.test import Client
         a,admin_a=self.tenant("SessionA")
