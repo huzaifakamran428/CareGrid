@@ -16,6 +16,7 @@ class UnifiedAuthScreen extends StatefulWidget {
   final SubmitRegistration? onLiveSignup;
   final Future<void> Function(bool remember)? onGoogleSignIn;
   final VoidCallback? onCancelGoogle;
+  final VoidCallback? onOfficerPortal;
   final bool busy;
   final String? error;
   final bool allowDemoPreview;
@@ -26,6 +27,7 @@ class UnifiedAuthScreen extends StatefulWidget {
       this.onLiveSignup,
       this.onGoogleSignIn,
       this.onCancelGoogle,
+      this.onOfficerPortal,
       this.busy = false,
       this.error,
       this.allowDemoPreview = false});
@@ -1065,6 +1067,12 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
               child: const Text('Continue with Google'),
             ),
           ],
+          if (_live && widget.onOfficerPortal != null)
+            TextButton.icon(
+              onPressed: widget.busy ? null : widget.onOfficerPortal,
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('NGO officer portal'),
+            ),
           if (_live && widget.onCancelGoogle != null)
             TextButton(onPressed: widget.onCancelGoogle, child: const Text('Cancel Google sign-in')),
         ],
