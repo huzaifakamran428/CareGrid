@@ -37,6 +37,26 @@ class SocialAccountTests(TestCase):
         with patch.object(meta_oauth, "inspect_page", return_value=self.info):
             return accounts.manual(ctx or self.ctx, self.token)
 
+    def test_manual_user_token_page_chooser_is_private_and_single_use(self):
+        pages = [{"page_id": "123456", "name": "Test Page", "token": self.token},
+                 {"page_id": "999", "name": "Other Page", "token": "synthetic-other-token"}]
+        with patch.object(meta_oauth, "resolve_manual_token", return_value=(None, pages)):
+            result = accounts.manual(self.ctx, "synthetic-user-token")
+        self.assertEqual(result["status"], "choose")
+        self.assertNotIn("token", result["pages"][0])
+        flow = SocialOAuthFlow.objects.get(pk=result["flow_id"])
+        self.assertNotIn(self.token, flow.candidates_ciphertext)
+        with self.assertRaises(ValidationError):
+            accounts.confirm(self.foreign, result["flow_id"], "123456")
+        with patch.object(meta_oauth, "inspect_page", return_value=self.info):
+            accounts.confirm(self.ctx, result["flow_id"], "123456")
+            with self.assertRaises(ValidationError):
+                accounts.confirm(self.ctx, result["flow_id"], "123456")
+        row = SocialAccount.objects.get(ngo=self.ctx.ngo)
+        self.assertEqual(accounts.decrypt(row.token_ciphertext), self.token)
+        flow.refresh_from_db()
+        self.assertEqual(flow.candidates_ciphertext, "")
+
     def test_encrypted_tenant_reserved_and_disconnected(self):
         data = self.connect()
         row = SocialAccount.objects.get()
@@ -69,6 +89,26 @@ class SocialAccountTests(TestCase):
             accounts.confirm(self.ctx, flow["flow_id"], "123456")
         self.assertEqual(SocialOAuthFlow.objects.get().status, "completed")
         self.assertEqual(SocialOAuthFlow.objects.get().candidates_ciphertext, "")
+
+    def test_same_token_verification_does_not_invalidate_approval(self):
+        self.enable_live()
+        self.connect()
+        pub = self.review(mode="live")
+        self.connect()
+        pub.refresh_from_db()
+        self.assertEqual(pub.status, "queued")
+        self.assertEqual(SocialAccount.objects.get(ngo=self.ctx.ngo).revision, 1)
+
+    def test_unselected_tenant_live_jobs_are_not_claimed(self):
+        self.enable_live()
+        self.connect()
+        pub = self.review(mode="live")
+        with patch.dict("os.environ", {"CAREGRID_LIVE_NGO_ID": str(self.foreign.ngo.pk)}):
+            with patch.object(meta.Facebook, "upload") as upload:
+                social.worker_tick(self.ctx.user.pk, self.ctx.ngo.pk)
+                upload.assert_not_called()
+        pub.refresh_from_db()
+        self.assertEqual(pub.status, "queued")
 
     def test_disconnect_blocks_live_approval_before_upload(self):
         self.enable_live()

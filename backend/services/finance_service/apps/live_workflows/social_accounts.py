@@ -43,7 +43,8 @@ def cleanup():
 
 def readiness():
     result = {"manual": False, "oauth": False, "publishing": os.getenv("CAREGRID_SOCIAL_LIVE") == "1",
-              "engagement": meta.engagement_enabled(), "insights": os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE") == "1"}
+              "engagement": meta.engagement_enabled(), "insights": os.getenv("CAREGRID_SOCIAL_INSIGHTS_LIVE") == "1",
+              "messenger_poll": meta.messenger_poll_enabled()}
     for mode in ("manual", "oauth"):
         try:
             cipher()
@@ -171,15 +172,27 @@ def persist(ctx, ngo_id, version, info, token, flow_id=None):
                 raise ValidationError("This Page is already reserved.")
             if SocialAccount.objects.filter(page_id=page).exclude(ngo=ngo).exists():
                 raise ValidationError("This Page is already reserved.")
-            if row is None:
-                row = SocialAccount(ngo=ngo, page_id=page, connected_by=ctx.user)
+            same_credential = False
+            if active(row) and set(row.scopes) == set(info["scopes"]):
+                try:
+                    same_credential = secrets.compare_digest(decrypt(row.token_ciphertext), token)
+                except (meta.SocialConfigError, TypeError):
+                    pass
+            if same_credential:
+                # Verifying the same token must not invalidate reviewed content
+                # or drop a working Messenger subscription.
+                row.display_name, row.expires_at = info["name"], info["expires_at"]
+                row.save(update_fields=["display_name", "expires_at", "updated_at"])
             else:
-                row.revision += 1
-            row.display_name, row.scopes, row.expires_at = info["name"], info["scopes"], info["expires_at"]
-            row.token_ciphertext, row.active, row.connected_by = encrypt(token), True, ctx.user
-            row.messenger_subscribed = False
-            row.save()
-            invalidate(ngo)
+                if row is None:
+                    row = SocialAccount(ngo=ngo, page_id=page, connected_by=ctx.user)
+                else:
+                    row.revision += 1
+                row.display_name, row.scopes, row.expires_at = info["name"], info["scopes"], info["expires_at"]
+                row.token_ciphertext, row.active, row.connected_by = encrypt(token), True, ctx.user
+                row.messenger_subscribed = False
+                row.save()
+                invalidate(ngo)
             SocialOAuthFlow.objects.filter(ngo=ngo, status__in=["pending", "exchanging", "choose"]).update(
                 status="expired", candidates_ciphertext="")
             if flow_id:
@@ -193,8 +206,21 @@ def persist(ctx, ngo_id, version, info, token, flow_id=None):
 def manual(ctx, page_token):
     cipher()
     ngo_id, version = reserve(ctx)
-    info = oauth.inspect_page(page_token)
-    return persist(ctx, ngo_id, version, info, page_token)
+    info, resolved = oauth.resolve_manual_token(page_token)
+    if info is not None:
+        return persist(ctx, ngo_id, version, info, resolved)
+    # Same permission/membership/expiry protections as the OAuth chooser.
+    encrypted = encrypt(resolved)
+    with transaction.atomic():
+        ctx, ngo = fresh_officer(ctx, ngo_id, version)
+        type(ngo).objects.select_for_update().get(pk=ngo.pk)
+        SocialOAuthFlow.objects.filter(ngo=ngo, status__in=["pending", "exchanging", "choose"]).update(
+            status="expired", candidates_ciphertext="")
+        flow = SocialOAuthFlow.objects.create(ngo=ngo, actor=ctx.user, membership_version=version,
+            state_digest=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+            expires_at=timezone.now()+timedelta(minutes=10), status="choose", candidates_ciphertext=encrypted)
+        return {"status": "choose", "flow_id": str(flow.pk),
+                "pages": [{"page_id": page["page_id"], "name": page["name"]} for page in resolved]}
 
 
 def confirm(ctx, flow_id, page_id):
@@ -241,11 +267,16 @@ def active(row):
     return row and row.active and (not row.expires_at or row.expires_at > timezone.now())
 
 
+def live_enabled_for(ngo_id):
+    selected = os.getenv("CAREGRID_LIVE_NGO_ID", "")
+    return os.getenv("CAREGRID_SOCIAL_LIVE") == "1" and (not selected or str(ngo_id) == selected)
+
+
 def binding(ngo_id, mode):
     if mode == "sandbox":
         return {"page_id": meta.page_for(ngo_id, mode)}
-    if mode != "live" or os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
-        raise meta.SocialConfigError("Live social publishing is disabled.")
+    if mode != "live" or not live_enabled_for(ngo_id):
+        raise meta.SocialConfigError("Live social publishing is disabled for this NGO.")
     row = SocialAccount.objects.filter(ngo_id=ngo_id).first()
     if row:
         if not active(row):
@@ -276,7 +307,8 @@ def page_mapping():
         mapping = {page: ngo for page, ngo in mapping.items() if ngo != str(row.ngo_id) and page != row.page_id}
         if active(row) and row.messenger_subscribed:
             mapping[row.page_id] = str(row.ngo_id)
-    return mapping
+    selected = os.getenv("CAREGRID_LIVE_NGO_ID", "")
+    return {page: ngo for page, ngo in mapping.items() if not selected or ngo == selected}
 
 
 def subscribe(ctx):
@@ -284,7 +316,7 @@ def subscribe(ctx):
     row = SocialAccount.objects.filter(ngo_id=ngo_id).first()
     if not active(row) or not {"pages_messaging", "pages_manage_metadata", "pages_show_list"}.issubset(row.scopes):
         raise ValidationError("Reconnect with Page messaging and metadata permissions.")
-    if not meta.engagement_enabled() or len(os.getenv("CAREGRID_META_VERIFY_TOKEN", "")) < 16:
+    if not live_enabled_for(ngo_id) or not meta.engagement_enabled() or len(os.getenv("CAREGRID_META_VERIFY_TOKEN", "")) < 16:
         raise ValidationError("The server has not enabled and configured Messenger webhooks.")
     oauth.subscribe(row.page_id, decrypt(row.token_ciphertext))
     with transaction.atomic():

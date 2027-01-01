@@ -100,7 +100,11 @@
     $("run").replaceChildren();
     option($("run"), "", state.ready_runs.length ? "Select a ready candidate" : "No ready candidates");
     for (const run of state.ready_runs) option($("run"), String(run.id), "Run #" + run.id + " · PKR " + run.amount);
-    if ([...$("run").options].some(o => o.value === selected)) $("run").value = selected;
+    const targetMode = c.automation_mode || "sandbox";
+    const pending = state.ready_runs.filter(r => !r.reviewed_modes?.includes(targetMode));
+    if (selected && pending.some(r => String(r.id) === selected)) $("run").value = selected;
+    else if (pending.length) $("run").value = String(pending[0].id);
+    $("mode").value = targetMode;
     updateLanguages();
     $("mode").querySelector('[value="live"]').disabled = !c.publishing || !a || !["connected","legacy"].includes(a.status);
     if ($("mode").selectedOptions[0]?.disabled) $("mode").value = "sandbox";
@@ -136,7 +140,7 @@
     }
     syncButtons();
   }
-  $("refresh").addEventListener("click", action(async () => { resetReview(); await refresh(); msg("Activity refreshed."); }));
+  $("refresh").addEventListener("click", action(async () => { resetReview(); await refresh(); if (!await autoPreview()) msg("Activity refreshed."); }));
   $("oauth").addEventListener("click", action(async () => {
     const result = await request("social/accounts/oauth/start/", {});
     const url = new URL(result.authorization_url);
@@ -145,13 +149,13 @@
     window.location.assign(url.href);
   }));
   $("confirm").addEventListener("click", action(async () => {
-    await request("social/accounts/oauth/confirm/", {flow_id: flowId, page_id: $("page").value});
+    await request(state.configuration.manual ? "social/accounts/manual/confirm/" : "social/accounts/oauth/confirm/", {flow_id: flowId, page_id: $("page").value});
     resetReview(); await refresh(); msg("Facebook Page connected.");
   }));
   $("manual").addEventListener("submit", action(async () => {
     const token = $("token").value; $("token").value = "";
-    await request("social/accounts/manual/", {page_token: token});
-    resetReview(); await refresh(); msg("Page verified and connected.");
+    const result = await request("social/accounts/manual/", {page_token: token});
+    resetReview(); await refresh(); msg(result.status === "choose" ? "Select your Page and confirm." : "Page verified and connected.");
   }));
   $("disconnect").addEventListener("click", action(async () => {
     if (!window.confirm("Disconnect and block queued live posts/replies? Already-sent posts remain on Facebook.")) { msg("No changes made."); return; }
@@ -168,8 +172,30 @@
   });
   $("reviewed").addEventListener("change", syncButtons);
   $("page").addEventListener("change", syncButtons);
-  const now = new Date(Date.now() + 10 * 60 * 1000);
-  $("when").value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  function setLocalDate(date) {
+    $("when").value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+  setLocalDate(new Date(Date.now() + 2 * 60 * 1000));
+  function displayReview(run, pack) {
+    const lang = pack.language, mode = pack.mode;
+    $("lang").value = lang; $("mode").value = mode;
+    setLocalDate(new Date(pack.scheduled_for));
+    review = {run, language: lang, mode, scheduled_for: pack.scheduled_for, expected_digest: pack.package_digest};
+    const src = base + "agent/runs/" + run + "/" + lang + ".mp4";
+    $("video").src = src; $("video-link").href = src;
+    $("package").textContent = "Mode: " + mode + "\nPage: " + pack.page_id + "\nSchedule: " + new Date(pack.scheduled_for).toLocaleString() +
+      "\nCaption: " + pack.caption + "\nDonation destination: " + (pack.destination || "None") + "\nReview digest: " + pack.package_digest;
+    $("review").hidden = false; msg("Review the exact video and details, then approve. Publication is automatic.");
+  }
+  async function autoPreview() {
+    const run = $("run").value;
+    const candidate = state?.ready_runs.find(r => String(r.id) === run);
+    if (!candidate || candidate.reviewed_modes?.includes(state.configuration.automation_mode)) return false;
+    // Do not silently switch a configured live review to sandbox on failure.
+    const pack = await request("social/runs/" + run + "/review/");
+    displayReview(run, pack);
+    return true;
+  }
   $("preview").addEventListener("click", action(async () => {
     resetReview();
     const run = $("run").value, lang = $("lang").value, mode = $("mode").value;
@@ -178,12 +204,7 @@
     const scheduled = date.toISOString();
     const qs = new URLSearchParams({language: lang, mode, scheduled_for: scheduled});
     const pack = await request("social/runs/" + run + "/review/?" + qs.toString());
-    review = {run, language: lang, mode, scheduled_for: scheduled, expected_digest: pack.package_digest};
-    const src = base + "agent/runs/" + run + "/" + lang + ".mp4";
-    $("video").src = src; $("video-link").href = src;
-    $("package").textContent = "Mode: " + mode + "\nPage: " + pack.page_id + "\nSchedule: " + new Date(pack.scheduled_for).toLocaleString() +
-      "\nCaption: " + pack.caption + "\nDonation destination: " + (pack.destination || "None") + "\nReview digest: " + pack.package_digest;
-    $("review").hidden = false; msg("Review the exact video and details before making a decision.");
+    displayReview(run, pack);
   }));
   for (const [id, decision] of [["approve","approved"], ["reject","rejected"]]) {
     $(id).addEventListener("click", action(async () => {
@@ -191,7 +212,6 @@
       const {run, ...payload} = review;
       const reason = $("reason").value.trim();
       if (decision === "rejected" && !reason) throw new Error("Provide a rejection reason.");
-      if (decision === "approved" && !window.confirm("Approve this exact " + payload.mode + " publication?")) { msg("No changes made."); return; }
       await request("social/runs/" + run + "/review/", {...payload, decision, confirmed: true, reason});
       resetReview(); await refresh(); msg(decision === "approved" ? "Approved and queued for automatic processing." : "Video rejected.");
     }));
@@ -199,7 +219,8 @@
   action(async () => {
     await refresh();
     const result = new URLSearchParams(window.location.search).get("social_connection");
-    msg(result === "choose" ? "Select and confirm your Facebook Page." :
-      result === "failed" ? "Connection not completed. Check the session and app permissions, then try again." : "Activity loaded.");
+    if (result === "choose") msg("Select and confirm your Facebook Page.");
+    else if (result === "failed") msg("Connection not completed. Check the session and app permissions, then try again.");
+    else if (!await autoPreview()) msg("Activity loaded.");
   })();
 })();

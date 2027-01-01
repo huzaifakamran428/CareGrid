@@ -16,6 +16,8 @@ from ai_services.fundraising_service import social_connector as meta
 class VideoSocialReviewAPI(WorkflowAPI):
     def get(self, request, run_id):
         params = request.query_params
+        if not params:
+            return Response(social.recommended_preview(self._context(request), run_id))
         return Response(social.preview(self._context(request), run_id, params.get("language"), params.get("mode"), params.get("scheduled_for")))
 
     def post(self, request, run_id):

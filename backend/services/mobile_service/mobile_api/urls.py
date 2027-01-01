@@ -122,6 +122,7 @@ urlpatterns += [
     path("fundraising/social/accounts/oauth/start/", SocialAccountAPI.as_view(), {"action": "oauth/start"}),
     path("fundraising/social/accounts/oauth/confirm/", SocialAccountAPI.as_view(), {"action": "oauth/confirm"}),
     path("fundraising/social/accounts/manual/", SocialAccountAPI.as_view(), {"action": "manual"}),
+    path("fundraising/social/accounts/manual/confirm/", SocialAccountAPI.as_view(), {"action": "manual/confirm"}),
     path("fundraising/social/accounts/disconnect/", SocialAccountAPI.as_view(), {"action": "disconnect"}),
     path("fundraising/social/accounts/messenger/subscribe/", SocialAccountAPI.as_view(), {"action": "messenger/subscribe"}),
 ]

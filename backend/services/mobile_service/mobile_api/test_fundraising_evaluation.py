@@ -3,7 +3,7 @@ from uuid import uuid4
 from unittest.mock import patch
 from django.test import TestCase, override_settings, tag
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, ValidationError, Throttled
 from mobile_api import test_fundraising_social as fixture
 from services.finance_service.apps.live_workflows import evaluation, social
 from services.finance_service.apps.live_workflows.models import (SocialCampaignEvaluation,
@@ -118,3 +118,31 @@ class EvaluationIntegrationTests(TestCase):
             result = evaluation.snapshot(self.ctx, self.run_id, "live", uuid4(), remote=True)
         self.assertIsNone(result["observations"]["total_lifetime_video_plays"])
         self.assertEqual(result["observations"]["facebook_video_insights"][0]["state"], "unavailable")
+
+    def test_live_worker_waits_for_confirmation_then_measures(self):
+        self.enable_live()
+        pub = self.review(mode="live")
+        with patch.object(meta.Facebook, "lifetime_video_views",return_value=17) as views, \
+                patch.dict("os.environ", {"CAREGRID_SOCIAL_INSIGHTS_LIVE":"1"}):
+            self.assertEqual(evaluation.worker_tick(self.ctx.user.pk,self.ctx.ngo.pk), [])
+            with patch.object(meta.Facebook,"upload",return_value="789"):
+                self.assertEqual(self.publish(pub),"submitted")
+            self.assertEqual(evaluation.worker_tick(self.ctx.user.pk,self.ctx.ngo.pk), [])
+            with patch.object(meta.Facebook,"confirmed",return_value=True):
+                self.assertEqual(social.refresh_publication(self.ctx.user.pk,self.ctx.ngo.pk,pub.pk),"published")
+            self.assertEqual(len(evaluation.worker_tick(self.ctx.user.pk,self.ctx.ngo.pk)),1)
+            self.assertEqual(evaluation.worker_tick(self.ctx.user.pk,self.ctx.ngo.pk), [])
+            views.assert_called_once_with("789")
+        self.assertEqual(SocialCampaignEvaluation.objects.get().observations["total_lifetime_video_plays"],17)
+
+    def test_manual_live_refresh_collects_real_metric_with_cooldown(self):
+        self.live_publication()
+        with patch.dict("os.environ", {"CAREGRID_SOCIAL_INSIGHTS_LIVE":"1"}), \
+                patch("services.finance_service.apps.live_workflows.evaluation.cache.add",side_effect=[True,False]), \
+                patch.object(meta.Facebook,"lifetime_video_views",return_value=12) as remote:
+            first=evaluation.refresh_snapshot(self.ctx,self.run_id,"live",uuid4())
+            with self.assertRaises(Throttled):
+                evaluation.refresh_snapshot(self.ctx,self.run_id,"live",uuid4())
+            remote.assert_called_once_with("789")
+        self.assertEqual(first["observations"]["total_lifetime_video_plays"],12)
+        self.assertEqual(SocialCampaignEvaluation.objects.count(),1)

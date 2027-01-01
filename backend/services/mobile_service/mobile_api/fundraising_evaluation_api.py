@@ -10,7 +10,7 @@ class SocialEvaluationAPI(WorkflowAPI):
 
     def post(self, request, run_id):
         inputs = exact(request, ("mode", "request_key"))
-        return Response(evaluation.snapshot(self._context(request), run_id, **inputs))
+        return Response(evaluation.refresh_snapshot(self._context(request), run_id, **inputs))
 
 
 class SocialDonationEvidenceAPI(WorkflowAPI):

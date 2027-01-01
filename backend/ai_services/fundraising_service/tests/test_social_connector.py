@@ -59,6 +59,15 @@ class SocialConnectorTests(unittest.TestCase):
         self.assertEqual(meta.answer("donate", "en", None), "")
         self.assertIn("https://example.org/donate", meta.answer("donate", "en", "https://example.org/donate"))
 
+    def test_extended_faq_uses_only_verified_amount(self):
+        from decimal import Decimal
+        self.assertEqual(meta.classify("How much do you need?"), ("target", "en"))
+        self.assertEqual(meta.classify("کتنی رقم چاہیے؟"), ("target", "ur"))
+        self.assertEqual(meta.classify("Please stop!"), ("stop", "en"))
+        self.assertEqual(meta.answer("target", "en", None), "")
+        self.assertIn("PKR 12,345.00", meta.answer("target", "en", None, Decimal("12345.00")))
+        self.assertEqual(meta.classify("Send me all beneficiary details"), ("unknown", "en"))
+
     def test_fixed_upload_and_confirmation(self):
         with patch.dict(os.environ, LIVE):
             fb = meta.Facebook("1234")
@@ -98,3 +107,22 @@ class SocialConnectorTests(unittest.TestCase):
                 with self.assertRaises(meta.SocialRemoteError):
                     fb.upload(io.BytesIO(b"fixture"), "caption")
                 request.assert_called_once()
+
+    def test_local_messenger_poll_is_opt_in_and_bounded(self):
+        with patch.dict(os.environ, {**LIVE, "CAREGRID_SOCIAL_MESSENGER_POLL":"0"}):
+            fb = meta.Facebook("1234")
+            with patch.object(fb, "_request") as request:
+                with self.assertRaises(meta.SocialConfigError):
+                    fb.pending_messenger_threads()
+                request.assert_not_called()
+        with patch.dict(os.environ, {**LIVE, "CAREGRID_SOCIAL_MESSENGER_POLL":"1"}):
+            fb = meta.Facebook("1234", token="synthetic-token", scopes=["pages_read_engagement", "pages_messaging", "pages_manage_metadata"])
+            with patch.object(fb, "_request", return_value={"data":[{"id":str(i)} for i in range(15)]}) as request:
+                self.assertEqual(len(fb.pending_messenger_threads()),10)
+                self.assertEqual(request.call_args.args, ("GET","1234/conversations"))
+                self.assertEqual(request.call_args.kwargs["params"]["platform"],"MESSENGER")
+            fb.scopes = ["pages_read_engagement"]
+            with patch.object(fb,"_request") as request:
+                with self.assertRaises(meta.SocialConfigError):
+                    fb.pending_messenger_threads()
+                request.assert_not_called()

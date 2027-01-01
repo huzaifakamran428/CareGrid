@@ -16,7 +16,7 @@ from mobile_api.welfare import authorize_budget, record_quote, release_unused
 from services.finance_service.apps.live_workflows.fundraising import analyze_gap, funding_summary
 from services.finance_service.apps.live_workflows.models import Donation, PersonalSubsidyRate, VerifiedFundingNeed
 from services.lab_service.apps.live_workflows.models import LabTest, Booking
-from .engine import refresh, forecast, month_offset
+from .engine import refresh, forecast, month_offset, serialize
 from .models import QuoteDemand, FinancialSnapshot, ReceiptReconciliation
 from .receipts import reconcile
 
@@ -31,8 +31,14 @@ class FinancialIntelligenceTests(TestCase):
     setUp = fixture.FundraisingFoundationTests.setUp
 
     def test_eligible_unfunded_quotes_and_monthly_cap(self):
+        from fundraising_supervisor import supervisor
+        from fundraising_supervisor.models import AgentTenantConfig
         ngo = self.ctx.ngo
+        config = supervisor.enable(ngo.pk, self.ctx.user.pk)
+        foreign = supervisor.enable(self.foreign.ngo.pk, self.foreign.user.pk)
         authorize_budget(self.ctx, self.month, D("0.00"))
+        later = timezone.now()+timedelta(minutes=30)
+        AgentTenantConfig.objects.filter(pk__in=[config.pk, foreign.pk]).update(next_scan_at=later)
         user = get_user_model().objects.create_user(username="beneficiary_" + uuid4().hex)
         person = Beneficiary.objects.create(user=user, ngo_reference=str(ngo.pk), ngo_name="Synthetic",
             full_name="Synthetic beneficiary", monthly_limit=D("1000.00"))
@@ -47,6 +53,10 @@ class FinancialIntelligenceTests(TestCase):
             record_quote(booking, plan, booking.price, "lab")
             booking.save()
         self.assertEqual(QuoteDemand.objects.count(), 2)
+        config.refresh_from_db()
+        foreign.refresh_from_db()
+        self.assertLessEqual(config.next_scan_at, timezone.now())
+        self.assertEqual(foreign.next_scan_at, later)
         with patch("financial_intelligence.engine.cases", return_value={person.pk: SimpleNamespace(eligible=True)}):
             row = refresh(self.ctx)
             self.assertEqual(row.eligible_unfunded, D("1000.00"))
@@ -72,6 +82,8 @@ class FinancialIntelligenceTests(TestCase):
                                 amount=D("10000"), status="acknowledged")
         row = refresh(self.ctx)
         self.assertEqual(row.shortfall, D("10000"))
+        self.assertEqual(serialize(row)["available_budget"], "20000.00")
+        self.assertEqual(serialize(row)["financial_status"], "funding_gap")
         self.assertEqual(row.need.source_kind, "officer_attested")
         self.assertEqual(refresh(self.ctx).pk, row.pk)
         self.assertEqual(FinancialSnapshot.objects.filter(ngo=self.ctx.ngo).count(), 1)

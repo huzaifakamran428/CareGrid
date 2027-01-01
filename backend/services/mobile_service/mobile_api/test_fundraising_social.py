@@ -62,6 +62,33 @@ class SocialIntegrationTests(TestCase):
         obj["manifest_digest"] = digest(obj)
         FundraisingAgentRun.objects.filter(pk=run.pk).update(manifest=obj)
 
+    def test_recommended_preview_requires_human_and_worker_processes_due_job(self):
+        with patch.dict("os.environ", {"CAREGRID_AUTOMATION_MODE": "sandbox", "CAREGRID_AUTOMATION_LANGUAGE": "ur"}):
+            pack = social.recommended_preview(self.ctx, self.run_id)
+            self.assertEqual(pack["language"], "en")  # fixture only has English
+            self.assertFalse(pack["publication_authorized"])
+            self.assertFalse(VideoSocialPublication.objects.exists())
+            inputs = dict(run_id=self.run_id, language=pack["language"], mode=pack["mode"],
+                scheduled_for=pack["scheduled_for"], expected_digest=pack["package_digest"],
+                decision="approved", confirmed=False, reason="")
+            with self.assertRaises(ValidationError):
+                social.decide(self.ctx, **inputs)
+            row = social.decide(self.ctx, **{**inputs, "confirmed": True})
+            with self.assertRaises(ValidationError):
+                social.recommended_preview(self.ctx, self.run_id)
+            with patch.object(meta.Facebook, "upload") as upload, patch("django.utils.timezone.now",
+                    return_value=row.scheduled_for+timedelta(seconds=1)):
+                social.worker_tick(self.ctx.user.pk, self.ctx.ngo.pk)
+                row.refresh_from_db()
+                self.assertEqual(row.status, "simulated")
+                upload.assert_not_called()
+
+    def test_recommended_live_never_falls_back_to_sandbox(self):
+        with patch.dict("os.environ", {"CAREGRID_AUTOMATION_MODE": "live", "CAREGRID_SOCIAL_LIVE": "0"}):
+            with self.assertRaises(ValidationError):
+                social.recommended_preview(self.ctx, self.run_id)
+        self.assertFalse(VideoSocialPublication.objects.exists())
+
     def test_exact_approval_required_and_idempotent(self):
         with self.assertRaises(ValidationError):
             self.review(expected_digest="0"*64)
@@ -152,3 +179,49 @@ class SocialIntegrationTests(TestCase):
             self.assertEqual(self.publish(row),"uncertain")
             self.assertEqual(self.publish(row),"uncertain")
             upload.assert_called_once()
+
+    def test_local_messenger_poll_only_latest_unanswered_and_deduplicates(self):
+        self.enable_live()
+        row=self.review(mode="live")
+        with patch.object(meta.Facebook,"upload",return_value="789"):
+            self.assertEqual(self.publish(row),"submitted")
+        with patch.object(meta.Facebook,"confirmed",return_value=True):
+            self.assertEqual(social.refresh_publication(self.ctx.user.pk,self.ctx.ngo.pk,row.pk),"published")
+        now=timezone.now()+timedelta(seconds=2)
+        def msg(mid,sender,text,dt):
+            return {"id":mid,"from":{"id":sender},"message":text,"created_time":dt.isoformat()}
+        threads=[{"id":"thread_1","messages":{"data":[msg("m_live_1","900","How can I donate?",now)]}},
+                 {"id":"thread_2","messages":{"data":[msg("m_live_2","901","donate",now),msg("m_answered","123456","staff answer",now+timedelta(seconds=1))]}}]
+        with patch.dict("os.environ",{"CAREGRID_SOCIAL_MESSENGER_POLL":"1"}), \
+                patch("services.finance_service.apps.live_workflows.social.cache.add",return_value=True), \
+                patch.object(meta.Facebook,"pending_messenger_threads",return_value=threads):
+            self.assertEqual(social.poll_messenger(self.ctx.user.pk,self.ctx.ngo.pk),1)
+            self.assertEqual(social.poll_messenger(self.ctx.user.pk,self.ctx.ngo.pk),1)
+        event=SocialViewerExchange.objects.get()
+        self.assertEqual(event.intent,"donate")
+        self.assertEqual(event.channel,"messenger")
+        self.assertEqual(social.exchange_status(event)["mode"],"live")
+        with patch.object(meta.Facebook,"reply_messenger",return_value="m_reply") as send:
+            self.assertEqual(self.reply(event.pk),"sent")
+            self.assertEqual(self.reply(event.pk),"sent")
+            send.assert_called_once()
+
+    def test_renewed_same_page_can_observe_but_changed_facts_cannot_reply(self):
+        from django.db import transaction
+        self.enable_live()
+        row=self.review(mode="live")
+        with patch.object(meta.Facebook,"upload",return_value="789"):
+            self.assertEqual(self.publish(row),"submitted")
+        with patch.object(meta.Facebook,"confirmed",return_value=True):
+            self.assertEqual(social.refresh_publication(self.ctx.user.pk,self.ctx.ngo.pk,row.pk),"published")
+        row.refresh_from_db()
+        current={**row.package,"connection_id":99,"connection_revision":2}
+        with transaction.atomic(), patch.object(social,"package",return_value=current):
+            self.assertEqual(social.live_reply_package(self.ctx,self.ctx.ngo,row),current)
+        changed={**current,"caption":"changed"}
+        with transaction.atomic(), patch.object(social,"package",return_value=changed):
+            with self.assertRaises(ValidationError):
+                social.live_reply_package(self.ctx,self.ctx.ngo,row)
+            event=social.ingest(self.ctx,row.pk,"comment","789_1","900","789_1","donate",timezone.now()+timedelta(seconds=1))
+            self.assertEqual(event.status,"escalated")
+            self.assertEqual(event.reply,"")

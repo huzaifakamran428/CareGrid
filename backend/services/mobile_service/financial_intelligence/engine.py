@@ -228,4 +228,10 @@ def serialize(row):
         return None
     values = {k: getattr(row, k) for k in ("id", "month", "need_id", "committed", "eligible_unfunded", "manual_need",
         "effective_need", "authorized_budget", "shortfall", "priority", "blocked", "metrics", "created_at")}
+    budget = row.authorized_budget
+    available = max(ZERO, budget - row.committed) if budget is not None else None
+    status = ("reconciliation_blocked" if row.blocked else "budget_required" if budget is None
+              else "funding_gap" if row.shortfall is not None and row.shortfall > ZERO
+              else "covered")
+    values.update(available_budget=available, financial_status=status)
     return {k: str(v) if isinstance(v, Decimal) else v for k, v in values.items()}
