@@ -1,7 +1,7 @@
 /* Keep the caseworker's form intact when a listing arrives. */
 (() => {
   const seen = new Set();
-  const panel = document.createElement('aside');
+  const panel = document.createElement('div');
   panel.className = 'position-fixed bottom-0 start-0 p-3';
   panel.style.cssText = 'z-index:1050;max-width:min(28rem,100vw)';
   panel.setAttribute('aria-live', 'polite');
@@ -30,6 +30,9 @@
       const link = document.createElement('a');
       link.className = 'btn btn-cg-primary btn-sm';
       link.href = latest.link;
+      if (new URLSearchParams(location.search).get('section') === 'food') {
+        link.onclick = event => { event.preventDefault(); location.hash = link.hash; location.reload(); };
+      }
       link.textContent = 'View pickup window';
       box.append(close, title, detail, link);
       panel.replaceChildren(box);
