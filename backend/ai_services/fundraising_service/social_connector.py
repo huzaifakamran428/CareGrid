@@ -62,6 +62,10 @@ def engagement_enabled():
     return os.getenv("CAREGRID_SOCIAL_LIVE") == "1" and os.getenv("CAREGRID_SOCIAL_ENGAGEMENT_LIVE") == "1"
 
 
+def messenger_poll_enabled():
+    return engagement_enabled() and os.getenv("CAREGRID_SOCIAL_MESSENGER_POLL") == "1"
+
+
 def app_secret():
     secret = os.getenv("CAREGRID_META_APP_SECRET", "")
     if not secret or len(secret) < 16:
@@ -87,14 +91,22 @@ def fingerprint(page, value, mode):
 
 
 DONATE = {"donate", "how can i donate", "how do i donate", "where can i donate", "donation link",
-          "how to donate", "donate link", "عطیہ", "عطیہ کیسے دیں", "میں عطیہ کیسے دوں", "عطیہ کا لنک", "عطیہ کیسے کریں"}
-THANKS = {"thank you", "thanks", "شکریہ", "بہت شکریہ"}
+          "how to donate", "donate link", "i want to donate", "please share donation link",
+          "how can i help", "how can i contribute", "how can i support this campaign",
+          "donation kaise karun", "donate kaise karoon", "madad kaise karun", "عطیہ", "عطیہ کیسے دیں", "میں عطیہ کیسے دوں", "عطیہ کا لنک", "عطیہ کیسے کریں", "میں مدد کیسے کروں", "عطیہ کرنا چاہتا ہوں"}
+THANKS = {"thank you", "thanks", "thank you very much", "jazakallah", "shukriya", "شکریہ", "بہت شکریہ"}
 FAQ = {
     "about": {"what is caregrid", "what does caregrid do", "caregrid کیا ہے"},
     "safety": {"is it safe to donate", "is this safe", "how do i donate safely", "محفوظ عطیہ کیسے دیں"},
     "contact": {"how do i contact the ngo", "how can i contact you", "contact ngo", "ادارے سے رابطہ کیسے کریں"},
+    "purpose": {"what are the funds for", "why are you raising funds", "what is the campaign for",
+                "یہ فنڈز کس لیے ہیں", "یہ مہم کس لیے ہے"},
+    "target": {"how much do you need", "what is the funding target", "what is the target amount",
+               "how much money is needed", "کتنی رقم درکار ہے", "کتنی رقم چاہیے"},
+    "privacy": {"can i share my card details", "can i send my bank details", "can i share my otp",
+                "کیا میں کارڈ کی معلومات بھیجوں", "کیا میں او ٹی پی بھیجوں"},
 }
-STOP = {"stop", "unsubscribe", "no more messages", "بند کریں", "پیغامات بند کریں"}
+STOP = {"stop", "unsubscribe", "no more messages", "please stop", "stop messaging me", "do not contact me", "بند کریں", "پیغامات بند کریں"}
 
 
 def classify(text):
@@ -109,7 +121,7 @@ def classify(text):
     return "unknown", lang
 
 
-def answer(intent, language, destination):
+def answer(intent, language, destination, target_amount=None):
     if intent == "thanks":
         return "Thank you for your interest in supporting community welfare." if language == "en" else "فلاحی خدمات میں دلچسپی لینے کا شکریہ۔"
     if intent == "donate" and destination:
@@ -120,6 +132,20 @@ def answer(intent, language, destination):
         return "CareGrid helps participating welfare organisations coordinate services and verified fundraising." if language == "en" else "CareGrid فلاحی اداروں کو خدمات اور تصدیق شدہ فنڈ ریزنگ میں تعاون فراہم کرتا ہے۔"
     if intent == "safety":
         return "Use only the NGO’s verified donation page. Never share card details, passwords or OTP codes in comments or messages." if language == "en" else "صرف ادارے کا تصدیق شدہ عطیہ صفحہ استعمال کریں۔ کارڈ کی معلومات، پاس ورڈ یا او ٹی پی شیئر نہ کریں۔"
+    if intent == "purpose":
+        return ("This campaign supports the NGO's verified welfare funding shortfall for eligible services."
+                if language == "en" else "یہ مہم اہل فلاحی خدمات کے لیے ادارے کی تصدیق شدہ مالی کمی پوری کرنے میں مدد دیتی ہے۔")
+    if intent == "target":
+        # Only the immutable campaign amount supplied by the trusted server.
+        from decimal import Decimal
+        if not isinstance(target_amount, Decimal) or not target_amount.is_finite() or target_amount <= 0:
+            return ""
+        amount = f"PKR {target_amount:,.2f}"
+        return (f"The original verified campaign target was {amount}. The current funding need may change."
+                if language == "en" else f"مہم کا اصل تصدیق شدہ ہدف {amount} تھا۔ موجودہ مالی ضرورت تبدیل ہو سکتی ہے۔")
+    if intent == "privacy":
+        return ("Never send account credentials, card details or OTPs here. Use the verified donation page."
+                if language == "en" else "یہاں اکاؤنٹ، کارڈ یا او ٹی پی کی معلومات نہ بھیجیں۔ تصدیق شدہ عطیہ صفحہ استعمال کریں۔")
     if intent == "contact":
         return "For personal assistance, contact the NGO through its official Page or verified contact details." if language == "en" else "ذاتی مدد کے لیے ادارے کے سرکاری صفحے یا تصدیق شدہ رابطہ معلومات استعمال کریں۔"
     return ""
@@ -139,7 +165,7 @@ class Facebook:
 
     def require_scope(self, name):
         if self.scopes is not None and name not in self.scopes:
-            raise SocialConfigError("The connected Page has not granted the required permission.")
+            raise SocialConfigError("The connected Page has not granted " + name + ". Reconnect it with the required permission.")
 
     def _request(self, method, path, *, video=False, **kwargs):
         if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:/[A-Za-z_]+)?", path):
@@ -206,6 +232,24 @@ class Facebook:
                 break
             after = cursor
         return events
+
+    def pending_messenger_threads(self):
+        """Bounded Page inbox read; only the backend consumes these transient rows.
+
+        Do not follow remote paging URLs or send a new message here. The worker
+        checks the latest inbound event, freshness, opt-out and existing replies.
+        """
+        if not messenger_poll_enabled():
+            raise SocialConfigError("Page inbox polling is disabled.")
+        for scope in ("pages_messaging", "pages_manage_metadata", "pages_read_engagement"):
+            self.require_scope(scope)
+        result = self._request("GET", self.page + "/conversations", params={
+            "platform": "MESSENGER", "limit": 10,
+            "fields": "id,messages.limit(8){id,created_time,from{id},message}"})
+        data = result.get("data")
+        if not isinstance(data, list):
+            raise SocialRemoteError("Page inbox response unavailable.")
+        return [thread for thread in data[:10] if isinstance(thread, dict)]
 
     def reply_comment(self, comment_id, text):
         self.require_scope("pages_manage_engagement")
