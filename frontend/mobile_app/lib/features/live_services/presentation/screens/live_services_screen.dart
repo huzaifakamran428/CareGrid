@@ -1,4 +1,5 @@
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:flutter/material.dart';
@@ -181,11 +182,14 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                               _action(Map<String, dynamic>.from(spec as Map)),
                       child: Text('${spec['label']}'))),
             const SizedBox(height: 16),
-            if ((_page!['records'] as List).isEmpty)
+            if (widget.offer != null && !(_page!['records'] as List).any(
+                (row) => widget.offer == 'offer-${row['id']}'))
+              const Text('This listing is no longer available.')
+            else if ((_page!['records'] as List).isEmpty)
               const Text('No records yet.'),
             for (final record in (_page!['records'] as List).where((row) =>
                 widget.offer == null || widget.offer == 'offer-${row['id']}'))
-              Card(
+              CareEntry(child: Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -224,7 +228,7 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                                               spec as Map),
                                           record['id'] as String),
                                   child: Text('${spec['label']}')),
-                          ]))),
+                          ])))),
           ],
         ]),
       );
