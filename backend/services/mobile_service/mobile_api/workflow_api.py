@@ -52,6 +52,9 @@ class WorkflowAPI(APIView):
     def get(self,request,module=None,pk=None):
         ctx=self._context(request)
         if not module: return Response({'modules':available(ctx),'role':ctx.role})
+        if module == "aid":
+            from .aid_portal import aid_summary
+            return Response(aid_summary(ctx, request.query_params))
         handler=resolve(ctx,module)
         if pk is None: return Response(handler.load(ctx))
         if not hasattr(handler,'download'): raise NotFound()
@@ -64,6 +67,9 @@ class WorkflowAPI(APIView):
     def post(self,request,module=None,pk=None):
         ctx=self._context(request)
         if not module or pk is not None: raise NotFound()
+        if module == "aid":
+            from .aid_portal import aid_change
+            return Response(aid_change(ctx, request.data))
         handler=resolve(ctx,module)
         action=request.data.get('action')
         if not isinstance(action,str): raise NotFound('Unknown action.')

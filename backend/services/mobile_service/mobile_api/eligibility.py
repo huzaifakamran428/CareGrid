@@ -49,7 +49,7 @@ class Case:
             return "Awaiting NGO review"
         if review.decision == "clarify":
             return "Clarification requested"
-        if self.issues or review.evidence_version != self.fingerprint:
+        if review.decision != "confirmed" or not review.valid_through or self.issues or review.evidence_version != self.fingerprint:
             return "Evidence needs review"
         if review.valid_through < today():
             return "Review expired"
@@ -118,6 +118,8 @@ def require_eligible(person, ngo):
 
 def review(ngo, actor, case, data):
     """Called only by the locked NGO-admin view. No automatic approval or rejection."""
+    if any(k in data for k in ("automated", "ai", "source", "percentage", "rate")):
+        raise ValidationError("An officer must review the evidence personally.")
     decision = data.get("decision")
     policy, message = (data.get(k, "").strip() for k in ("policy", "message"))
     if not 1 <= len(policy) <= 80 or not 1 <= len(message) <= 250:

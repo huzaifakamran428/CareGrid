@@ -26,9 +26,12 @@ def section_context(ngo, section):
         records = Beneficiary.objects.filter(ngo_reference=str(ngo.pk)).order_by("full_name", "pk")
         reviews = cases(ngo, records)
         needs = {n.beneficiary_id: n for n in FoodNeed.objects.filter(ngo=ngo, day=today())}
+        assigned = day_totals(ngo)
         for case in reviews.values():
             case.token = case_token(case)
             case.request = needs.get(case.person.pk)
+            case.assigned = assigned.get(case.person.user_id, 0)
+            case.remaining = max(0, case.request.portions - case.assigned) if case.request else 0
             if case.request:
                 case.ready = case.request.ready_at.astimezone(LOCAL).strftime("%H:%M")
         data["reviews"] = reviews.values()
@@ -41,14 +44,16 @@ def section_context(ngo, section):
 
 
 def save_need(ngo, actor, case, data):
+    if case.person.ngo_reference != str(ngo.pk) or not NgoAdministrator.objects.filter(ngo=ngo, user=actor).exists():
+        raise PermissionDenied
     if not case.eligible:
         raise ValidationError("Confirm eligibility and activate the Digital ID first.")
     try:
-        qty = int(data.get("portions", ""))
+        qty = int(str(data.get("portions", "")))
         ready = time.fromisoformat(data.get("ready", ""))
         if not 1 <= qty <= 100 or ready.tzinfo is not None:
             raise ValueError
-    except ValueError:
+    except (ValueError, TypeError):
         raise ValidationError("Enter 1 to 100 portions and a local pickup time.")
     if qty < day_totals(ngo).get(case.person.user_id, 0):
         raise ValidationError("Today's request cannot be below the amount already assigned.")
@@ -96,3 +101,53 @@ def submit(request):
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
     return redirect(reverse("registration_account") + "?section=" + target)
+
+
+def aid_summary(ctx, params):
+    """Return scoped flags and references, never application files or review notes."""
+    from .workflow_common import require, get, integer
+    require(ctx, "ngo", write=True)
+    if params.get("preview") == "1":
+        result = preview(ctx.ngo)
+        return {"token": result["token"], "assigned": result["assigned"],
+                "unmet_total": result["unmet_total"],
+                "unmet": [{"person": p.pk, "portions": q, "reason": reason}
+                          for p, q, reason in result["unmet"]]}
+    person = get(Beneficiary.objects.filter(ngo_reference=str(ctx.ngo.pk)), integer(params, "person", maximum=2**63-1))
+    case = cases(ctx.ngo, [person])[person.pk]
+    need = FoodNeed.objects.filter(ngo=ctx.ngo, beneficiary=person, day=today()).first()
+    assigned = day_totals(ctx.ngo).get(person.user_id, 0)
+    total = need.portions if need else 0
+    return {"eligible": case.eligible, "status": case.status, "card_active": case.card_active,
+            "review_required": case.status != "Confirmed",
+            "source": case.latest.policy if case.latest else None,
+            "valid_through": case.latest.valid_through if case.latest else None,
+            "day": today(), "total": total, "assigned": assigned, "remaining": max(0, total-assigned),
+            "ready": need.ready_at.astimezone(LOCAL).isoformat() if need else None}
+
+
+@transaction.atomic
+def aid_change(ctx, data):
+    from rest_framework.exceptions import ValidationError as Invalid
+    from .workflow_common import get, integer, require
+    from .welfare import lock_scope
+    from .subsidy_portal import assign, manage_status
+    require(ctx, "ngo")
+    action = data.get("action")
+    try:
+        if action in ("assign_rate", "status"):
+            operation = assign if action == "assign_rate" else manage_status
+            row = operation(ctx, integer(data, "person", maximum=2**63-1), data)
+            return {"version": row.pk, "effective_from": row.effective_from, "effective_until": row.effective_until}
+        require(ctx, "ngo", write=True)
+        ngo = lock_scope(ctx)
+        if action == "commit":
+            return {"assigned": commit_plan(ctx, data.get("token"))}
+        if action != "need":
+            raise Invalid("Unknown action.")
+        person = get(Beneficiary.objects.filter(ngo_reference=str(ngo.pk)),
+                     integer(data, "person", maximum=2**63-1), lock=True)
+        save_need(ngo, ctx.user, cases(ngo, [person])[person.pk], data)
+        return aid_summary(ctx, data)
+    except ValidationError as exc:
+        raise Invalid(exc.messages) from exc

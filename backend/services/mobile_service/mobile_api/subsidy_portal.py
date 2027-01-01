@@ -18,7 +18,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from services.finance_service.apps.live_workflows.models import PersonalSubsidyRate, MonthlySubsidyBudget
 from services.finance_service.apps.live_workflows.rate_periods import current_rate
-from .eligibility import LOCAL, cases, today
+from .eligibility import LOCAL, cases, today, require_eligible
 from .models import Beneficiary, NgoAdministrator, NgoActivity
 from .welfare import authorize_budget, lock_scope, usage
 from .workflow_common import audit, context, notice, require
@@ -30,13 +30,14 @@ class AssignmentForm(forms.Form):
     medicine_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
     lab_percentage = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
     monthly_limit = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
+    effective_from = forms.DateField(required=False)
     valid_through = forms.DateField(required=False)
     reason = forms.CharField(max_length=500)
     version = forms.IntegerField(min_value=0)
 
 
 class OversightForm(forms.Form):
-    status = forms.ChoiceField(choices=PersonalSubsidyRate.Status.choices)
+    status = forms.ChoiceField(choices=[*PersonalSubsidyRate.Status.choices, ("ended", "End")])
     version = forms.IntegerField(min_value=1)
     reason = forms.CharField(max_length=500)
 
@@ -120,6 +121,14 @@ def section_context(request, ngo):
         people = people.filter(Q(full_name__icontains=query) | Q(digital_id__icontains=query) | Q(user__email__icontains=query))
     page = Paginator(people, 15).get_page(request.GET.get("page"))
     page.object_list = attach_card_subsidies(ngo, page.object_list)
+    history = PersonalSubsidyRate.objects.filter(
+        ngo=ngo, beneficiary__in=page.object_list,
+    ).select_related("recorded_by", "closed_by").order_by("-effective_from")
+    by_person = {}
+    for rate in history:
+        by_person.setdefault(rate.beneficiary_id, []).append(rate)
+    for person in page.object_list:
+        person.rate_history = by_person.get(person.pk, [])
     month = today().replace(day=1)
     budget = MonthlySubsidyBudget.objects.filter(ngo=ngo, month=month).first()
     committed = usage(ngo, month)
@@ -139,9 +148,12 @@ def assign(ctx, person_id, data):
     ngo = lock_scope(ctx)
     if ngo.user_id != ctx.user.pk or NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
         raise PermissionDenied("Registered NGO account required.")
+    if any(k in data for k in ("automated", "ai", "source", "effective_until", "recorded_by")):
+        raise PermissionDenied("Only manual rate changes are supported.")
     if "status" in data:
         raise PermissionDenied("Only the designated NGO administrator controls subsidy status.")
     person = get_object_or_404(Beneficiary.objects.select_for_update(), ngo_reference=str(ngo.pk), pk=person_id)
+    require_eligible(person, ngo)
     form = AssignmentForm(data)
     if not form.is_valid():
         raise ValidationError("; ".join(f"{key}: {error}" for key, errors in form.errors.items() for error in errors))
@@ -152,24 +164,30 @@ def assign(ctx, person_id, data):
         raise ValidationError("The assignment has changed. Reload and try again.")
     if PersonalSubsidyRate.objects.filter(ngo=ngo, beneficiary=person, effective_from__gt=now).exists():
         raise ValidationError("A future assignment already exists. Review that schedule before making changes.")
+    start = values["effective_from"] or today()
+    if start < today() or start.year >= 9999:
+        raise ValidationError("Choose today or a future start.")
+    begins = now if start == today() else datetime.combine(start, time.min, LOCAL)
+    if start > today() and values["monthly_limit"] != person.monthly_limit:
+        raise ValidationError("Keep the current monthly limit when scheduling a future rate.")
     valid_through = values["valid_through"]
-    if valid_through and (valid_through < today() or valid_through.year >= 9999):
-        raise ValidationError("Choose a validity date on or after today.")
+    if valid_through and (valid_through < start or valid_through.year >= 9999):
+        raise ValidationError("Choose a validity date on or after the start.")
     until = datetime.combine(valid_through + timedelta(days=1), time.min, LOCAL) if valid_through else None
     committed = usage(ngo, today().replace(day=1), beneficiary=person.user)
     if values["monthly_limit"] < committed:
         raise ValidationError("The monthly limit cannot be below already committed subsidy.")
-    if previous:
-        if previous.effective_from >= now:
+    if previous and (not previous.effective_until or previous.effective_until > begins):
+        if previous.effective_from >= begins:
             raise ValidationError("Please retry the assignment.")
-        previous.effective_until = now
+        previous.effective_until = begins
         previous.closed_by = ctx.user
         previous.closed_at = now
         previous.save(update_fields=["effective_until", "closed_by", "closed_at"])
     row = PersonalSubsidyRate.objects.create(
         ngo=ngo, beneficiary=person, percentage=values["medicine_percentage"],
         medicine_percentage=values["medicine_percentage"], lab_percentage=values["lab_percentage"],
-        effective_from=now, effective_until=until,
+        effective_from=begins, effective_until=until,
         status=previous.status if previous else PersonalSubsidyRate.Status.ACTIVE,
         reason=values["reason"], recorded_by=ctx.user,
     )
@@ -206,6 +224,8 @@ def manage_status(ctx, person_id, data):
     if not NgoAdministrator.objects.filter(ngo=ngo, user=ctx.user).exists():
         raise PermissionDenied("NGO administrator required.")
     person = get_object_or_404(Beneficiary.objects.select_for_update(), ngo_reference=str(ngo.pk), pk=person_id)
+    if any(k in data for k in ("automated", "ai", "source", "percentage", "medicine_percentage", "lab_percentage")):
+        raise PermissionDenied("Manual status updates only.")
     form = OversightForm(data)
     if not form.is_valid():
         raise ValidationError("Choose an oversight status and provide a reason.")
@@ -216,11 +236,21 @@ def manage_status(ctx, person_id, data):
         raise ValidationError("No current assignment, or it has changed. Reload and try again.")
     if previous.status == values["status"]:
         raise ValidationError("The subsidy already has that status.")
+    if values["status"] == "active":
+        require_eligible(person, ngo)
     until = previous.effective_until
     previous.effective_until = now
     previous.closed_by = ctx.user
     previous.closed_at = now
     previous.save(update_fields=["effective_until", "closed_by", "closed_at"])
+    if values["status"] == "ended":
+        previous.end_reason = values["reason"]
+        previous.save(update_fields=["end_reason"])
+        NgoActivity.objects.create(ngo=ngo, actor=ctx.user, action="subsidy_ended",
+                                   beneficiary_reference=str(person.pk))
+        audit(ctx, "subsidy.rate.ended", previous)
+        notice(person.user, "Your subsidy has ended. Check your Digital ID for coverage.")
+        return previous
     row = PersonalSubsidyRate.objects.create(
         ngo=ngo, beneficiary=person, percentage=previous.percentage,
         medicine_percentage=previous.medicine_percentage, lab_percentage=previous.lab_percentage,
