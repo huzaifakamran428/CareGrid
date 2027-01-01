@@ -1,9 +1,12 @@
 """Publish, correct and withdraw listings without rewriting collection history."""
+from datetime import timezone as dt_zone
+
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
+from mobile_api.eligibility import LOCAL
 from mobile_api.workflow_common import audit, integer, notice, require, text
 from .listing_rules import quantity_error, submission_digest, withdrawal_error
 from .locations import pickup_coordinates
@@ -18,7 +21,7 @@ DETAIL_FIELDS = ('title', 'food_type', 'description', 'unit', 'pickup_address',
 
 def listing_values(data, existing=None):
     """Normalize first so a retry compares the same values even after an edit."""
-    datetime_field = serializers.DateTimeField()
+    datetime_field = serializers.DateTimeField(default_timezone=LOCAL)
     return {
         'title': text(data, 'title', 160),
         'food_type': text(data, 'food_type', 60, required=not (existing and not existing.food_type)),
@@ -46,7 +49,8 @@ def publish(ctx, data):
     if key is None:
         raise ValidationError('A submission key is required. Refresh or update the app.')
     values = listing_values(data)
-    digest = submission_digest(values)
+    digest = submission_digest({k: v.astimezone(dt_zone.utc) if k in ("pickup_from", "expires_at") and v else v
+                                for k, v in values.items()})
 
     # Serialize submissions by the restaurant; unique constraint is a second guard.
     get_user_model().objects.select_for_update().get(pk=ctx.user.pk)
@@ -59,6 +63,8 @@ def publish(ctx, data):
     validate_window(values)
     obj = FoodListing.objects.create(restaurant=ctx.user, ngo=ctx.ngo,
                                      submission_key=key, submission_digest=digest, **values)
+    from services.notification_service.apps.live_workflows.delivery import enqueue
+    enqueue(obj)
     audit(ctx, 'food.create', obj)
     return obj
 

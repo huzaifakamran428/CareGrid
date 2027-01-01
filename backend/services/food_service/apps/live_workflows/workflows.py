@@ -2,7 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from mobile_api.workflow_common import *
-from mobile_api.eligibility import cases, require_eligible, today
+from mobile_api.eligibility import LOCAL, cases, require_eligible, today
 from mobile_api.models import FoodNeed
 from .distribution import day_totals, UNITS, lot_for_listing
 from .models import (
@@ -39,8 +39,8 @@ def listing_fields(obj=None, *, quantity_only=False):
         field('pickup_address', 'Pickup address'),
         field('pickup_latitude', 'Pickup latitude (optional)', 'number', required=False),
         field('pickup_longitude', 'Pickup longitude (optional)', 'number', required=False),
-        field('pickup_from', 'Pickup starts (UTC; optional)', 'datetime', required=False),
-        field('expires_at', 'Collection deadline (UTC)', 'datetime'),
+        field('pickup_from', 'Pickup starts (PKT; optional)', 'datetime', required=False),
+        field('expires_at', 'Collection deadline (PKT)', 'datetime'),
     ]
     if not obj:
         next(item for item in fields if item['name'] == 'unit')['value'] = 'portions'
@@ -97,7 +97,7 @@ def load(ctx):
                 quantity_only = bool(pending_options or approved_options or totals['collected'])
                 actions.append(form('edit', 'Update quantity' if quantity_only else 'Update listing',
                                     listing_fields(obj, quantity_only=quantity_only)))
-            if not pending_options and not approved_options:
+            if active and not pending_options and not approved_options:
                 actions.append(form('cancel', 'Withdraw listing', [
                     field('reason', 'Withdrawal reason'), version,
                 ]))
@@ -109,7 +109,7 @@ def load(ctx):
         ):
             actions.append(form('request', 'Request collection', [
                 field('quantity', 'Requested portions', 'number'),
-                field('proposed_pickup_at', 'Proposed pickup', 'datetime',
+                field('proposed_pickup_at', 'Proposed pickup (PKT)', 'datetime',
                       required=False),
                 field('note', 'Pickup note', required=False),
             ]))
@@ -128,7 +128,7 @@ def load(ctx):
                 field('reason', 'Rejection reason'),
             ]))
 
-        if ctx.role == 'ngo' and ctx.can_manage and approved_options and active:
+        if ctx.role == 'ngo' and ctx.can_manage and approved_options and active and (not obj.pickup_from or timezone.now() >= obj.pickup_from):
             actions.append(form('collect', 'Confirm pickup', [
                 field('request_id', 'Booking', 'select',
                       options=approved_options),
@@ -136,7 +136,7 @@ def load(ctx):
                 field('reason', 'Reason for partial pickup', required=False),
             ]))
 
-        booking_options = pending_options + approved_options
+        booking_options = pending_options + (approved_options if active else [])
 
         if (
             ctx.role in ('ngo', 'restaurant')
@@ -175,13 +175,14 @@ def load(ctx):
                     field('beneficiary','Beneficiary','select',options=choice_options(eligible,lambda b:b.full_name)),
                     field('quantity','Quantity','number')]))
         rows.append(record(obj,obj.title,{'Quantity':f'{obj.quantity} {obj.unit}',
-            'Food type':obj.food_type, 'Description':obj.description, 'Pickup starts (UTC)':obj.pickup_from,
+            'Food type':obj.food_type, 'Description':obj.description, 'Pickup starts (PKT)':obj.pickup_from.astimezone(LOCAL).strftime('%d %b %Y %H:%M') if obj.pickup_from else 'Immediately',
             'Withdrawal reason':obj.withdrawal_reason,
             'Offered portions':totals['offered'],
             'Pending requests':totals['pending'],
             'Reserved portions':totals['reserved'],
+            'Missed pickups awaiting closure':len(approved_options) if not active else 0,
             'Collected portions':totals['collected'],
-            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (UTC)':obj.expires_at,'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status=='available' and not active else obj.status))},actions))
+            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (PKT)':obj.expires_at.astimezone(LOCAL).strftime('%d %b %Y %H:%M'),'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status in ('available','approved') and not active else obj.status))},actions))
     return page('Food redistribution',forms,rows,'List surplus food and coordinate collection within your NGO.')
 
 @transaction.atomic

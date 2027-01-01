@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+from mobile_api.eligibility import LOCAL
+from rest_framework import serializers
 from django.db import connection
 from django.utils import timezone
 
@@ -11,7 +13,6 @@ from mobile_api.workflow_common import (
     require,
     integer,
     text,
-    future,
     audit,
     notice,
 )
@@ -216,9 +217,8 @@ def execute_stock_action(ctx, action, listing, data):
                     raise ValidationError("Retry payload does not match.")
 
                 if pickup not in (None, ""):
-                    from rest_framework import serializers
 
-                    parsed = serializers.DateTimeField().run_validation(pickup)
+                    parsed = serializers.DateTimeField(default_timezone=LOCAL).run_validation(pickup)
 
                     if parsed != existing.proposed_pickup_at:
                         raise ValidationError("Retry pickup time differs.")
@@ -240,7 +240,9 @@ def execute_stock_action(ctx, action, listing, data):
         pickup_at = None
 
         if data.get("proposed_pickup_at") not in (None, ""):
-            pickup_at = future(data, "proposed_pickup_at")
+            pickup_at = serializers.DateTimeField(default_timezone=LOCAL).run_validation(data["proposed_pickup_at"])
+            if pickup_at <= now:
+                raise ValidationError("Choose a future pickup time.")
 
             if listing.pickup_from and pickup_at < listing.pickup_from:
                 raise ValidationError("Pickup must not precede the collection window.")
@@ -465,6 +467,9 @@ def execute_stock_action(ctx, action, listing, data):
 
         if request.status not in ("requested", "approved"):
             raise ValidationError("Booking has already been closed.")
+
+        if action == "cancel_request" and request.status == "approved" and now >= listing.expires_at:
+            raise ValidationError("The deadline passed. Close this booking as missed.")
 
         if action == "missed":
             if request.status != "approved":
