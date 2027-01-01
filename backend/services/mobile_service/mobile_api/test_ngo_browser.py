@@ -339,10 +339,11 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             with page.expect_response("**/workflows/notifications/"):
                 page.goto(self.live_server_url + "/account/")
             start = perf_counter()
-            def publish():
+
+            def publish(title):
                 try:
                     return client.post("/api/mobile/v1/workflows/food/", {
-                        "action": "create", "title": "Rice bowls", "food_type": "Meal", "description": "Fresh",
+                        "action": "create", "title": title, "food_type": "Meal", "description": "Fresh",
                         "quantity": 12, "unit": "portions", "pickup_address": "Kitchen",
                         "pickup_latitude": "31", "pickup_longitude": "74", "request_key": str(uuid4()),
                         "expires_at": (timezone.now()+timedelta(hours=3)).isoformat(),
@@ -351,9 +352,13 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
                     connections.close_all()
 
             with ThreadPoolExecutor(max_workers=1) as executor:
-                response = executor.submit(publish).result(timeout=10)
+                response = executor.submit(publish, "Rice bowls").result(timeout=10)
+                second = executor.submit(publish, "Fruit boxes").result(timeout=10)
+            self.assertEqual(second.status_code, 200)
             self.assertEqual(response.status_code, 200)
-            link = page.get_by_role("link", name="View pickup window")
+            links = page.get_by_role("link", name="View pickup window")
+            expect(links).to_have_count(2, timeout=30000)
+            link = page.locator('a[href$="#offer-' + response.json()["record_id"] + '"]')
             expect(link).to_be_visible(timeout=30000)
             elapsed = perf_counter() - start
             self.assertLess(elapsed, 30)
@@ -362,4 +367,5 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             card = page.locator("#offer-" + response.json()["record_id"])
             expect(card).to_contain_text("Rice bowls")
             expect(card).to_contain_text("Deadline (PKT)")
+            expect(links).to_have_count(0)
             browser.close()
