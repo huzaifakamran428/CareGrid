@@ -41,16 +41,17 @@
       }
       input.className='form-control'; input.name=f.name; input.required=f.required;
       if (f.value != null) input.value = f.kind === 'datetime' && f.value
-        ? new Date(f.value).toISOString().slice(0,19) : f.value;
+        ? new Date(Date.parse(f.value) + (current === 'food' ? 5 * 3600000 : 0)).toISOString().slice(0,19) : f.value;
+      if (f.kind === 'datetime') input.step = '1';
       input.dataset.kind=f.kind; label.append(input);box.append(label);
     }
     const submit=elem('button',spec.label,'btn btn-cg-primary mt-3');submit.type='submit';box.append(submit);
     box.addEventListener('submit',async e=>{
       e.preventDefault(); if(busy)return;
       const selected=current, data=new FormData(box);
-      // Workflow date fields are labelled UTC. Preserve the entered time in every browser zone.
+      // Food uses Pakistan time regardless of the device timezone.
       for(const input of box.querySelectorAll('[data-kind=datetime]')) {
-        if(input.value) data.set(input.name, input.value + 'Z');
+        if(input.value) data.set(input.name, input.value + (selected === 'food' ? '+05:00' : 'Z'));
       }
       busy=true;submit.disabled=true;error('');
       try { await request(selected+'/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:data}); if(current===selected) await load(selected); }
@@ -85,17 +86,35 @@
       description.textContent=result.description;
       description.hidden=!result.description;
       byId('live-forms').replaceChildren(...result.forms.map(s=>makeForm(s)));
-      const cards=result.records.map(r=>{
+      const cards=result.records.map((r,index)=>{
         const card=elem('section',null,'cg-card p-4');
         card.append(elem('h3',r.title,'h5 fw-bold'));
         const dl=elem('dl',null,'row small mb-3');
         for(const [k,v] of Object.entries(r.details)){dl.append(elem('dt',k,'col-sm-4'),elem('dd',v,'col-sm-8'));}
         card.append(dl);
+        if(module === 'food') card.id = 'offer-' + r.id;
+        if(module === 'notifications' && r.link) {
+          const link = elem('a','View pickup window','btn btn-cg-primary');
+          link.href = r.link;
+          card.append(link);
+        }
+        if(['food','notifications'].includes(module) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          card.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],
+            {duration:320,delay:Math.min(index,6)*40,easing:'cubic-bezier(.2,.7,.2,1)',fill:'backwards'});
+        }
         if(r.download){ const a=elem('a','Download document','btn btn-sm btn-cg-outline mb-3');a.href=base+module+'/'+encodeURIComponent(r.id)+'/download/';card.append(a); }
         for(const action of r.actions) card.append(makeForm(action,r.id));
         return card;
       });
       byId('live-list').replaceChildren(...(cards.length?cards:[elem('p','No records yet.','cg-card text-muted p-4 text-center')]));
+      if(module === 'food' && /^#offer-\d+$/.test(location.hash)) {
+        const offer = byId(location.hash.slice(1));
+        if (offer) {
+          offer.tabIndex = -1;
+          offer.focus({preventScroll:true});
+          offer.scrollIntoView({block:'center'});
+        }
+      }
     } catch(e) {if(seq===serial){error(e.message);byId('live-list').replaceChildren();}}
   }
   nav?.addEventListener('click',e=>{const b=e.target.closest('[data-module]');if(b&&!busy)load(b.dataset.module);});
