@@ -158,6 +158,6 @@
     sidebar.scrollTop = active.offsetTop - sidebar.clientHeight / 2;
   }
 </script>
-{% if is_ngo_admin and application.full_access and section != "notifications" and section != "food" %}<script src="{% static 'js/pickup_alerts.js' %}" defer></script>{% endif %}
+{% if is_ngo_admin and application.full_access %}<script src="{% static 'js/pickup_alerts.js' %}" defer></script>{% endif %}
 {% if live_module %}<script src="{% static 'js/live_workflows.js' %}?v=3" defer></script>{% endif %}
 {% endblock %}
