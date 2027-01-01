@@ -286,3 +286,63 @@ class SubsidyStoryTests(TestCase):
                                               {"action":"remove"}), other_detail)
         link.user.refresh_from_db()
         self.assertFalse(link.user.is_active)
+
+    def test_private_review_flags_and_daily_replacement(self):
+        from .models import FoodNeed, EligibilityReview
+        from services.food_service.apps.live_workflows.models import FoodListing, FoodAllocation
+        url = "/api/mobile/v1/workflows/aid/"
+        self.client.force_authenticate(self.manager)
+        params = {"person": self.person.pk}
+        summary = self.client.get(url, params).json()
+        self.assertTrue(summary["eligible"])
+        self.assertTrue(summary["source"])
+        self.assertNotIn("documents", summary)
+        food = FoodListing.objects.create(restaurant=self.users.create_user("kitchen"), ngo=self.ngo,
+            title="Rice", quantity=4, unit="portions", expires_at=timezone.now()+timedelta(hours=1))
+        FoodAllocation.objects.create(listing=food, beneficiary=self.person.user, quantity=2, assigned_by=self.manager)
+        data = dict(params, action="need", ready="12:00")
+        for qty, remaining in [(5, 3), (6, 4)]:
+            result = self.client.post(url, dict(data, portions=qty), format="json")
+            self.assertEqual(result.json()["remaining"], remaining)
+            self.assertIn("12:00:00+05:00", result.json()["ready"])
+        self.assertEqual(self.client.post(url, dict(data, portions=1)).status_code, 400)
+        self.assertEqual(self.client.post(url, dict(data, portions=8, ready="25:10")).status_code, 400)
+        self.client.force_authenticate(self.other_manager)
+        self.assertEqual(self.client.get(url, params).status_code, 404)
+        self.assertEqual(self.client.post(url, dict(data, portions=8)).status_code, 404)
+        self.assertEqual(FoodNeed.objects.get().portions, 6)
+        self.client.force_authenticate(self.person.user)
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+        self.client.force_authenticate(self.manager)
+        self.person.card_status = "blocked"
+        self.person.save()
+        self.assertFalse(self.client.get(url, params).json()["eligible"])
+        self.person.card_status = "active"
+        self.person.save()
+        EligibilityReview.objects.filter(beneficiary=self.person).update(valid_through=today()-timedelta(days=1))
+        self.assertTrue(self.client.get(url, params).json()["review_required"])
+        self.assertEqual(self.client.post(url, dict(data, portions=8)).status_code, 400)
+        self.client.force_authenticate(self.ngo.user)
+        rate = dict(params, action="assign_rate", version=0, medicine_percentage=50,
+                    lab_percentage=50, monthly_limit=100, reason="Private")
+        self.assertEqual(self.client.post(url, rate).status_code, 400)
+        self.assertFalse(PersonalSubsidyRate.objects.exists())
+
+    def test_scheduled_terms_and_private_end(self):
+        self.assertEqual(self.assign(self.person, automated=True).status_code, 403)
+        self.assign(self.person)
+        first = current_rate(self.ngo, self.person)
+        start = today() + timedelta(days=2)
+        self.assign(self.person, first.pk, medicine_percentage=60, effective_from=start)
+        self.assign(self.person, first.pk, medicine_percentage=80, effective_from=start)
+        self.assertEqual(current_rate(self.ngo, self.person).percentage, 40)
+        self.assertEqual(current_rate(self.ngo, self.person, timezone.now()+timedelta(days=3)).percentage, 60)
+        self.assertEqual(PersonalSubsidyRate.objects.count(), 2)
+        self.assign(self.second, medicine_percentage=50)
+        second = current_rate(self.ngo, self.second)
+        self.client.force_login(self.manager)
+        self.oversight(self.second, second.pk, "ended")
+        self.assertIsNone(current_rate(self.ngo, self.second))
+        second.refresh_from_db()
+        self.assertEqual(second.end_reason, "Private oversight")
+        self.assertNotIn(second.end_reason, str(self.card(self.second)))
