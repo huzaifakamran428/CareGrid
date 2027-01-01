@@ -80,7 +80,7 @@ def stock_snapshot(listing):
 
     available = (
         0
-        if expired or listing.status in CLOSED_LISTINGS
+        if expired or listing.withdrawal_reason or listing.status in CLOSED_LISTINGS
         else remaining
     )
 
@@ -95,7 +95,7 @@ def stock_snapshot(listing):
 
 
 def sync_listing_status(listing):
-    if listing.status in CLOSED_LISTINGS:
+    if listing.withdrawal_reason or listing.status in CLOSED_LISTINGS:
         return
 
     totals = stock_snapshot(listing)
@@ -242,6 +242,8 @@ def execute_stock_action(ctx, action, listing, data):
         if data.get("proposed_pickup_at") not in (None, ""):
             pickup_at = future(data, "proposed_pickup_at")
 
+            if listing.pickup_from and pickup_at < listing.pickup_from:
+                raise ValidationError("Pickup must not precede the collection window.")
             if pickup_at >= listing.expires_at:
                 raise ValidationError("Pickup must precede the deadline.")
 
@@ -377,6 +379,7 @@ def execute_stock_action(ctx, action, listing, data):
 
         if (
             listing.expires_at <= now
+            or (listing.pickup_from and now < listing.pickup_from)
             or listing.status in CLOSED_LISTINGS
         ):
             raise ValidationError("Collection is no longer available.")

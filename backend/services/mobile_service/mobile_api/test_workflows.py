@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
 from datetime import timedelta
+from uuid import uuid4
 from rest_framework.test import APIClient
 from .models import RegistrationApplication as App, Beneficiary, NgoAdministrator, SupportComplaint
 from services.food_service.apps.live_workflows.models import FoodCollectionLot, FoodListing
@@ -53,7 +54,7 @@ class WorkflowTests(TestCase):
 
     def test_food_workflow(self):
         self.confirm_welfare()
-        self.call(self.restaurant,'food','create',title='Bread',quantity=12,unit='portions',pickup_address='Test pickup',expires_at=self.future)
+        self.call(self.restaurant,'food','create',title='Bread',food_type='Bakery',description='Fresh bread',quantity=12,unit='portions',pickup_address='Test pickup',expires_at=self.future,request_key=str(uuid4()))
         r=FoodListing.objects.get()
         self.call(self.manager,'food','request',r.pk,note='Test')
         self.call(self.ben,'food','request',r.pk,expected=403)

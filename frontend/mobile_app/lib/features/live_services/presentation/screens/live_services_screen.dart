@@ -2,6 +2,7 @@ import 'package:caregrid_mobile/core/widgets/header_surface.dart';
 import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:flutter/material.dart';
+import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
 
@@ -230,6 +231,16 @@ class _ActionScreen extends StatefulWidget {
 
 class _ActionScreenState extends State<_ActionScreen> {
   final _key = GlobalKey<FormState>();
+  // Keep the same UUID for every retry on this form; a fresh form is a new offer.
+  late final String _submissionKey = _newSubmissionKey();
+  static String _newSubmissionKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
   final _values = <String, String>{};
   final _files = <String, PlatformFile>{};
   bool _busy = false;
@@ -255,6 +266,14 @@ class _ActionScreenState extends State<_ActionScreen> {
   Future<void> _submit() async {
     if (_busy || !_key.currentState!.validate()) return;
     _key.currentState!.save();
+    for (final field in widget.spec['fields'] as List) {
+      if (field['kind'] == 'hidden') {
+        _values[field['name'] as String] = field['value'] as String;
+      }
+    }
+    if (widget.module == 'food' && widget.spec['action'] == 'create') {
+      _values['request_key'] = _submissionKey;
+    }
     for (final field in widget.spec['fields'] as List) {
       if (field['kind'] == 'file' &&
           field['required'] == true &&
@@ -290,11 +309,46 @@ class _ActionScreenState extends State<_ActionScreen> {
   Widget _field(Map f) {
     final name = f['name'] as String;
     final kind = f['kind'];
-    final label = f['label'] as String;
+    final label = (f['label'] ?? '') as String;
     String? requiredValue(String? value) =>
         f['required'] == true && (value ?? '').trim().isEmpty
             ? 'Required'
             : null;
+    if (kind == 'hidden') return const SizedBox.shrink();
+    if (widget.module == 'food' && kind == 'datetime' &&
+        const ['pickup_from', 'expires_at'].contains(name)) {
+      return FormField<String>(
+        initialValue: (f['value'] ?? '') as String,
+        validator: requiredValue,
+        onSaved: (value) => _values[name] = value ?? '',
+        builder: (state) {
+          final local = DateTime.tryParse(state.value ?? '')?.toLocal();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.schedule),
+              label: Text(local == null
+                  ? label.replaceFirst('UTC', 'local time')
+                  : '${label.split(' (').first}: ${MaterialLocalizations.of(context).formatCompactDate(local)} ${TimeOfDay.fromDateTime(local).format(context)}'),
+              onPressed: _busy ? null : () async {
+                final now = DateTime.now();
+                final initial = local ?? now;
+                final day = await showDatePicker(
+                  context: context, initialDate: initial,
+                  firstDate: DateTime(now.year - 1), lastDate: DateTime(now.year + 5),
+                );
+                if (day == null || !mounted) return;
+                final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+                if (time == null || !mounted) return;
+                state.didChange(DateTime(day.year, day.month, day.day, time.hour, time.minute).toUtc().toIso8601String());
+              },
+            ),
+            if (f['required'] != true && local != null)
+              TextButton(onPressed: _busy ? null : () => state.didChange(''), child: const Text('Clear time')),
+            if (state.hasError) Text(state.errorText!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ]);
+        },
+      );
+    }
     if (kind == 'file')
       return OutlinedButton.icon(
           onPressed: _busy ? null : () => _pick(name),
@@ -315,6 +369,7 @@ class _ActionScreenState extends State<_ActionScreen> {
           validator: requiredValue,
           onSaved: (v) => _values[name] = v ?? '');
     return TextFormField(
+        initialValue: (f['value'] ?? '') as String,
         enabled: !_busy,
         obscureText: kind == 'password',
         decoration: InputDecoration(
@@ -323,7 +378,17 @@ class _ActionScreenState extends State<_ActionScreen> {
         keyboardType: kind == 'number'
             ? const TextInputType.numberWithOptions(decimal: true)
             : TextInputType.text,
-        validator: requiredValue,
+        validator: (v) {
+          final requiredError = requiredValue(v);
+          if (requiredError != null) return requiredError;
+          if (widget.module == 'food' && name == 'quantity') {
+            final amount = int.tryParse(v ?? '');
+            if (amount == null || amount < 1 || amount > 100000) {
+              return 'Enter a positive whole number (1–100000).';
+            }
+          }
+          return null;
+        },
         onSaved: (v) =>
             _values[name] = kind == 'password' ? (v ?? '') : (v ?? '').trim());
   }
@@ -338,9 +403,11 @@ class _ActionScreenState extends State<_ActionScreen> {
               Text(_error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             for (final field in widget.spec['fields'] as List)
-              Padding(
+              if (field['kind'] != 'hidden') Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: _field(field as Map)),
+            if (widget.module == 'food' && widget.spec['action'] == 'cancel')
+              const Text('Withdraw this offer? Existing collection records are retained.'),
             if ((widget.spec['fields'] as List).isEmpty)
               Text(widget.spec['action'] == 'delete'
                   ? 'Delete this submitted prescription and its file permanently?'

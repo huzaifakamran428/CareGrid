@@ -14,7 +14,7 @@ from .models import (
 )
 from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
-from .locations import pickup_coordinates
+from .listing_lifecycle import EDITABLE_STATES, change, publish
 from .manual_allocation import assign as assign_lot
 from .stock import (
     STOCK_ACTIONS,
@@ -29,17 +29,44 @@ def listings(ctx):
     qs=qs.filter(ngo=ctx.ngo)
     return qs.filter(restaurant=ctx.user) if ctx.role=='restaurant' else qs
 
+def listing_fields(obj=None, *, quantity_only=False):
+    fields = [
+        field('title', 'Food name'),
+        field('food_type', 'Food type', required=obj is None or bool(obj.food_type)),
+        field('description', 'Description', required=obj is None or bool(obj.description)),
+        field('quantity', 'Portions', 'number'),
+        field('unit', 'Unit (e.g. portions)'),
+        field('pickup_address', 'Pickup address'),
+        field('pickup_latitude', 'Pickup latitude (optional)', 'number', required=False),
+        field('pickup_longitude', 'Pickup longitude (optional)', 'number', required=False),
+        field('pickup_from', 'Pickup starts (UTC; optional)', 'datetime', required=False),
+        field('expires_at', 'Collection deadline (UTC)', 'datetime'),
+    ]
+    if not obj:
+        next(item for item in fields if item['name'] == 'unit')['value'] = 'portions'
+    if obj:
+        for item in fields:
+            value = getattr(obj, item['name'])
+            item['value'] = value.isoformat() if hasattr(value, 'isoformat') else str(value if value is not None else '')
+            if quantity_only and item['name'] != 'quantity':
+                item['kind'] = 'hidden'
+        fields.append({'name': 'version', 'kind': 'hidden', 'value': str(obj.version), 'required': True})
+    return fields
+
+
 def load(ctx):
     if ctx.role=='beneficiary':
         assignments=FoodAllocation.objects.filter(listing__ngo=ctx.ngo,beneficiary=ctx.user).select_related('listing').order_by('-created_at')[:100]
         return page('My food assistance',[],[record(a,a.listing.title,{'Quantity':f'{a.quantity} {a.listing.unit}','Status':a.listing.status,'NGO':ctx.ngo.full_name,'Assigned':a.created_at}) for a in assignments],'Your NGO manages food allocations. Contact the NGO for pickup arrangements.')
     forms=[]
     if ctx.role=='restaurant':
-        fields=[field('title','Food description'),field('quantity','Quantity','number'),field('unit','Unit (e.g. portions)'),field('pickup_address','Pickup address'),field('expires_at','Collection deadline (ISO date/time, UTC)','datetime')]
-        forms=[form('create','List surplus food',fields)]
+        forms=[form('create','List surplus food',listing_fields())]
     rows=[]
     eligible=None
-    for obj in listings(ctx).order_by('-created_at')[:100]:
+    qs = listings(ctx)
+    if ctx.role == 'ngo':
+        qs = qs.exclude(status='cancelled')
+    for obj in qs.order_by('-created_at')[:100]:
         active=obj.expires_at>timezone.now()
         actions=[]
         totals = stock_snapshot(obj)
@@ -64,18 +91,16 @@ def load(ctx):
             lambda r: f'#{r.pk} - {r.approved_quantity} reserved',
         )
 
-        if (
-            ctx.role == 'restaurant'
-            and obj.status == 'available'
-            and not obj.collection_requests.exists()
-        ):
-            actions.extend([
-                form('cancel', 'Cancel listing'),
-                form('edit', 'Update listing', [
-                    field('quantity', 'Quantity', 'number'),
-                    field('expires_at', 'Deadline (UTC)', 'datetime'),
-                ]),
-            ])
+        if ctx.role == 'restaurant' and obj.status in EDITABLE_STATES and not obj.withdrawal_reason:
+            version = {'name': 'version', 'kind': 'hidden', 'value': str(obj.version), 'required': True}
+            if active:
+                quantity_only = bool(pending_options or approved_options or totals['collected'])
+                actions.append(form('edit', 'Update quantity' if quantity_only else 'Update listing',
+                                    listing_fields(obj, quantity_only=quantity_only)))
+            if not pending_options and not approved_options:
+                actions.append(form('cancel', 'Withdraw listing', [
+                    field('reason', 'Withdrawal reason'), version,
+                ]))
 
         if (
             ctx.role == 'ngo'
@@ -150,19 +175,20 @@ def load(ctx):
                     field('beneficiary','Beneficiary','select',options=choice_options(eligible,lambda b:b.full_name)),
                     field('quantity','Quantity','number')]))
         rows.append(record(obj,obj.title,{'Quantity':f'{obj.quantity} {obj.unit}',
+            'Food type':obj.food_type, 'Description':obj.description, 'Pickup starts (UTC)':obj.pickup_from,
+            'Withdrawal reason':obj.withdrawal_reason,
             'Offered portions':totals['offered'],
             'Pending requests':totals['pending'],
             'Reserved portions':totals['reserved'],
             'Collected portions':totals['collected'],
-            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (UTC)':obj.expires_at,'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,'Status':('expired' if obj.status=='available' and not active else obj.status)},actions))
+            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (UTC)':obj.expires_at,'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status=='available' and not active else obj.status))},actions))
     return page('Food redistribution',forms,rows,'List surplus food and coordinate collection within your NGO.')
 
 @transaction.atomic
 def perform(ctx,action,pk,data,files):
     require(ctx,'restaurant','ngo',write=True)
     if action=='create':
-        require(ctx,'restaurant',write=True)
-        obj=FoodListing.objects.create(restaurant=ctx.user,ngo=ctx.ngo,title=text(data,'title',160),quantity=integer(data,'quantity'),unit=text(data,'unit',30),pickup_address=text(data,'pickup_address',300),expires_at=future(data,'expires_at'), **pickup_coordinates(data))
+        return publish(ctx, data)
     else:
         if action == 'allocate' and ctx.role == 'ngo':
             ngo = Application.objects.select_for_update().get(pk=ctx.ngo.pk)
@@ -170,24 +196,8 @@ def perform(ctx,action,pk,data,files):
                 raise ValidationError('Renew your NGO session.')
         obj=get(listings(ctx).select_related(None),pk,lock=True)
         active=obj.expires_at>timezone.now()
-        if action in ('cancel','edit') and ctx.role=='restaurant' and obj.status=='available':
-            if obj.collection_requests.exists():
-                raise ValidationError(
-                    'A listing with booking history cannot be edited or cancelled.'
-                )
-            if action=='cancel': obj.status='cancelled'
-            else:
-                obj.quantity = integer(data, 'quantity')
-                obj.expires_at = future(data, 'expires_at')
-
-                if (
-                    'pickup_latitude' in data or
-                    'pickup_longitude' in data
-                ):
-                    coordinates = pickup_coordinates(data)
-
-                    obj.pickup_latitude = coordinates['pickup_latitude']
-                    obj.pickup_longitude = coordinates['pickup_longitude']
+        if action in ('cancel', 'edit'):
+            return change(ctx, obj, action, data)
         elif action in STOCK_ACTIONS:
             return execute_stock_action(ctx, action, obj, data)
         elif action=='allocate' and ctx.role=='ngo':

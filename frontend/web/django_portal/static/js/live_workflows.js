@@ -20,7 +20,15 @@
     if (spec.fields.length && spec.label !== byId('live-title').textContent) box.append(elem('h3',spec.label,'h6 fw-bold'));
     const hidden = (name, value) => { const x=elem('input'); x.type='hidden';x.name=name;x.value=value;box.append(x); };
     hidden('action',spec.action); if (id != null) hidden('record_id',id);
+    if (current === 'food' && spec.action === 'create') {
+      // Generate once per form; retain the value if a response is lost.
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+      const hex = Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+      hidden('request_key', [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-'));
+    }
     for (const f of spec.fields) {
+      if (f.kind === 'hidden') { hidden(f.name, f.value); continue; }
       const label=elem('label',f.label,'form-label d-block mt-2'); let input;
       if(f.kind==='select') {
         input=elem('select');input.append(new Option('Select…',''));
@@ -28,10 +36,12 @@
       } else {
         input=elem('input');
         input.type=({file:'file',number:'number',datetime:'datetime-local',password:'password',email:'email'})[f.kind]||'text';
-        if(f.kind==='number') input.step='any';
+        if(f.kind==='number') input.step=(current==='food' && f.name==='quantity')?'1':'any';
         if(f.kind==='file') input.accept='.pdf,.png,.jpg,.jpeg';
       }
       input.className='form-control'; input.name=f.name; input.required=f.required;
+      if (f.value != null) input.value = f.kind === 'datetime' && f.value
+        ? new Date(f.value).toISOString().slice(0,19) : f.value;
       input.dataset.kind=f.kind; label.append(input);box.append(label);
     }
     const submit=elem('button',spec.label,'btn btn-cg-primary mt-3');submit.type='submit';box.append(submit);
