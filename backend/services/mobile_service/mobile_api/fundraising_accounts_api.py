@@ -1,7 +1,9 @@
 """Session-authenticated NGO Page management and social activity."""
+import os
 from urllib.parse import urlsplit
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 from django.http import HttpResponseRedirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
@@ -15,7 +17,8 @@ from .workflow_common import context
 from .fundraising_workspace import exact
 from services.finance_service.apps.live_workflows import social_accounts as accounts, social
 from services.finance_service.apps.live_workflows.fundraising import require_officer
-from services.finance_service.apps.live_workflows.models import SocialAccount, FundraisingAgentRun, SocialCampaignEvaluation
+from services.finance_service.apps.live_workflows.models import SocialAccount, FundraisingAgentRun, SocialCampaignEvaluation, VerifiedFundingNeed
+from financial_intelligence.engine import current_month, source_current
 from ai_services.fundraising_service import social_connector as meta
 
 
@@ -45,18 +48,44 @@ class SocialAccountAPI(WorkflowAPI):
                                "status": "legacy", "connected": False, "permissions": [], "messenger_subscribed": False}
             except meta.SocialConfigError:
                 pass
-        runs = FundraisingAgentRun.objects.filter(stage="awaiting_review", gap__need__ngo=ngo,
-            gap__budget__ngo=ngo).select_related("gap").order_by("-pk")[:50]
+        # A historic/stale run remains in the audit/history API, never in the
+        # default approval queue. Recheck the same financial source used at dispatch.
+        month = current_month()
+        latest = VerifiedFundingNeed.objects.filter(ngo=ngo, month=month).order_by("-verified_at", "-pk").first()
+        runs = []
+        review_blocker = ""
+        if latest:
+            candidates = FundraisingAgentRun.objects.filter(stage="awaiting_review", gap__need=latest,
+                gap__budget__ngo=ngo, gap__budget__month=month, gap__shortfall__gt=0,
+                gap__verified_amount=latest.amount, gap__budget__approved_at=F("gap__budget_approved_at"),
+                gap__budget__amount=F("gap__authorized_amount")).select_related("gap").order_by("-pk")
+            if candidates.exists():
+                try:
+                    if source_current(ngo, latest):
+                        runs = list(candidates[:50])
+                    else:
+                        review_blocker = "Financial evidence changed; waiting for reconciliation."
+                except ValidationError:
+                    review_blocker = "Financial reconciliation needs attention before approval."
+        reviewed = {}
+        for run_id, mode in social.scoped(ngo).filter(run_id__in=[r.pk for r in runs]).values_list("run_id", "mode"):
+            reviewed.setdefault(run_id, set()).add(mode)
         ready = [{"id": row.pk, "amount": str(row.gap.shortfall),
+                  "reviewed_modes": sorted(reviewed.get(row.pk, set())),
                   "languages": [lang for lang in ("en", "ur") if lang in row.manifest.get("languages", {})]}
                  for row in runs]
         snapshots = SocialCampaignEvaluation.objects.filter(run__gap__need__ngo=ngo,
             run__gap__budget__ngo=ngo).order_by("-pk")[:20]
         configuration = accounts.readiness()
+        configuration["automation_mode"] = social.automation_mode(ngo.pk)
+        selected = os.getenv("CAREGRID_LIVE_NGO_ID", "")
+        if selected and str(ngo.pk) != selected:
+            for key in ("publishing", "engagement", "insights", "messenger_poll"):
+                configuration[key] = False
         configuration["manual"] = configuration["manual"] and connection_transport(request)
         configuration["oauth"] = configuration["oauth"] and connection_transport(request, oauth=True)
         response = Response({"provider": "facebook", "configuration": configuration, "account": account,
-            "flows": accounts.pending(ctx, ngo), "ready_runs": ready,
+            "flows": accounts.pending(ctx, ngo), "ready_runs": ready, "review_blocker": review_blocker,
             "publications": social.list_publications(ctx)[:30], "exchanges": social.list_exchanges(ctx)[:30],
             "evaluations": [{"run_id": row.run_id, "mode": row.mode, "created_at": row.created_at,
                              "observations": row.observations} for row in snapshots]})
@@ -72,9 +101,12 @@ class SocialAccountAPI(WorkflowAPI):
                     raise ValidationError("Use the registered HTTPS CareGrid portal to connect via Facebook.")
                 exact(request, ())
                 return Response(accounts.start(ctx))
-            if action == "oauth/confirm":
-                if not connection_transport(request, oauth=True):
-                    raise ValidationError("Use the registered HTTPS CareGrid portal.")
+            if action in ("oauth/confirm", "manual/confirm"):
+                if action == "oauth/confirm":
+                    if not connection_transport(request, oauth=True):
+                        raise ValidationError("Use the registered HTTPS CareGrid portal.")
+                elif not connection_transport(request) or not accounts.readiness()["manual"]:
+                    raise ValidationError("Use the configured HTTPS or loopback development portal.")
                 return Response(accounts.confirm(ctx, **exact(request, ("flow_id", "page_id"))))
             if action == "manual":
                 if not connection_transport(request):
