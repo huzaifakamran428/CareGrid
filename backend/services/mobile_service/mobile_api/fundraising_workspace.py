@@ -92,7 +92,7 @@ class FundraisingWorkspaceAPI(WorkflowAPI):
         approvals = CampaignApproval.objects.filter(asset__in=assets)
         return Response({
             "budgets": list(MonthlySubsidyBudget.objects.filter(ngo=ngo).order_by("-month").values("month", "amount")[:100]),
-            "needs": recent(VerifiedFundingNeed.objects.filter(ngo=ngo), "month", "amount"),
+            "needs": recent(VerifiedFundingNeed.objects.filter(ngo=ngo), "month", "amount", "source_kind", "verified_at"),
             "gaps": recent(gaps, "need_id", "shortfall"),
             "campaigns": recent(campaigns, "gap_id", "target_amount", "status"),
             "assets": recent(assets, "campaign_id", "version"),
@@ -117,4 +117,7 @@ def fundraising_page(request):
             raise PermissionDenied("Fundraising access is not permitted.")
     except APIException:
         return render(request, "ngo/fundraising_workspace.html", {"denied": True, "mobile_backend_connected": True}, status=403)
+    # Reuse the existing NGO Studio design for both the menu and OAuth return URL.
+    if ctx.role == "ngo":
+        return render(request, "ngo/agent.html", {"fundraising_role": ctx.role, "mobile_backend_connected": True})
     return render(request, "ngo/fundraising_workspace.html", {"fundraising_role": ctx.role, "mobile_backend_connected": True})
