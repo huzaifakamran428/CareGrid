@@ -215,6 +215,8 @@ def execute_scan(claim):
         return {"stage": "obsolete_task", "run_id": None, "cancelled": True}
     if snapshot.blocked:
         return {"stage": "financial_reconciliation_blocked", "run_id": None}
+    if snapshot.authorized_budget is None and snapshot.effective_need > 0:
+        return {"stage": "missing_authorized_budget", "run_id": None}
     actor_id, ngo_id, month = claim.actor_id, claim.ngo_id, claim.month.isoformat()
     run_id, stage = agent.discover(actor_id, ngo_id, month)
     if run_id is None:
@@ -273,8 +275,8 @@ def finish(claim, result, *, transient=False):
         release_task(task, "queued", "database_retry", error)
         log(config, "database_retry", task, attempt=task.attempts)
         return True
-    if outcome == "awaiting_review" and task.run_id and not AgentTask.objects.filter(
-            config=config, run_id=task.run_id, outcome="awaiting_review", state="done").exclude(pk=task.pk).exists():
+    if outcome == "awaiting_review" and task.run_id and FundraisingAgentRun.objects.filter(
+            pk=task.run_id, review_notified_at__isnull=True).update(review_notified_at=timezone.now()):
         # Existing notification infrastructure; the review remains in the existing frontend.
         notice(config.actor, "CareGrid fundraising agent prepared a new campaign video for your review.")
     state = "failed" if outcome in ("failed", "database_error", "authorization_blocked", "invalid_source") else "done"

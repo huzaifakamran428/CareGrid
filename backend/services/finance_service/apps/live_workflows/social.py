@@ -3,7 +3,8 @@ from datetime import timedelta, datetime, timezone as utc
 import re
 import os
 from django.db import transaction
-from django.db.models import F
+from django.core.cache import cache
+from django.db.models import F, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import APIException, ValidationError, PermissionDenied, NotFound
@@ -45,6 +46,10 @@ def package(ctx, ngo, run_id, language, mode, when, *, open_file=False):
     if language not in ("en", "ur") or mode not in ("sandbox", "live"):
         raise ValidationError("Invalid language or mode.")
     run = get_run(ngo, run_id)
+    if mode == "live":
+        from financial_intelligence.engine import current_month
+        if run.gap.need.month != current_month():
+            raise ValidationError("The welfare month has changed; wait for the current funding scan.")
     try:
         binding = accounts.binding(ngo.pk, mode)
         page_id = binding["page_id"]
@@ -88,6 +93,40 @@ def preview(ctx, run_id, language, mode, scheduled_for):
     when = schedule_date(scheduled_for)
     val = package(ctx, ngo, run_id, language, mode, when)
     return {**val, "package_digest": digest(val), "publication_authorized": False}
+
+
+def automation_mode(ngo_id=None):
+    mode = os.getenv("CAREGRID_AUTOMATION_MODE", "sandbox")
+    if mode not in ("sandbox", "live"):
+        raise ValidationError("Configure CAREGRID_AUTOMATION_MODE as sandbox or live.")
+    selected = os.getenv("CAREGRID_LIVE_NGO_ID", "")
+    return "sandbox" if mode == "live" and selected and ngo_id is not None and str(ngo_id) != selected else mode
+
+
+@transaction.atomic
+def recommended_preview(ctx, run_id):
+    """Prepare an exact review, never an approval. Live mode fails closed."""
+    ngo = require_officer(ctx)
+    run = get_run(ngo, run_id)
+    mode = automation_mode(ngo.pk)
+    from financial_intelligence.engine import current_month
+    if run.gap.need.month != current_month():
+        raise ValidationError("This candidate is from an earlier welfare month.")
+    preferred = os.getenv("CAREGRID_AUTOMATION_LANGUAGE", "en")
+    if preferred not in ("en", "ur"):
+        raise ValidationError("Configure CAREGRID_AUTOMATION_LANGUAGE as en or ur.")
+    languages = run.manifest.get("languages", {})
+    language = next((lang for lang in (preferred, "en", "ur") if lang in languages), None)
+    if language is None:
+        raise ValidationError("No complete video language is available.")
+    if scoped(ngo).filter(run_id=run_id, mode=mode).exists():
+        raise ValidationError("This candidate already has a decision in the configured mode.")
+    if mode == "live" and os.getenv("CAREGRID_SOCIAL_LIVE") != "1":
+        raise ValidationError("Live publishing is not enabled; ask the operator to configure it.")
+    # Five minutes gives time to watch the candidate. The exact timestamp is
+    # approved, and the existing worker picks up the due job without another action.
+    when = (timezone.now() + timedelta(minutes=5)).replace(second=0, microsecond=0)
+    return preview(ctx, run_id, language, mode, when.isoformat())
 
 
 @transaction.atomic
@@ -223,7 +262,7 @@ def refresh_publication(actor_id, ngo_id, publication_id):
         # Confirm observed remote state even when a later financial gap changes.
         page, receipt, approved_package = row.page_id, row.receipt_id, row.package
     try:
-        confirmed = accounts.connector(ngo_id, page, approved_package).confirmed(receipt)
+        confirmed = accounts.connector(ngo_id, page).confirmed(receipt)
     except (meta.SocialConfigError, meta.SocialRemoteError):
         return "submitted"
     if confirmed:
@@ -233,8 +272,38 @@ def refresh_publication(actor_id, ngo_id, publication_id):
     return "submitted"
 
 
+def check_live_observation(ngo, pub):
+    """A historical confirmed publication remains observable after token renewal.
+
+    This never authorizes a new upload. Require the same tenant, Page, immutable
+    approved receipt and current connected credential before reading or ingesting.
+    """
+    if (pub.mode != "live" or pub.decision != "approved" or pub.status != "published"
+            or not meta.numeric_id(pub.receipt_id) or not isinstance(pub.package, dict)
+            or pub.package.get("page_id") != pub.page_id or pub.package.get("run_id") != pub.run_id
+            or pub.package.get("mode") != "live" or digest(pub.package) != pub.package_digest):
+        raise ValidationError("Confirmed approved live publication required.")
+    return accounts.connector(ngo.pk, pub.page_id)
+
+
+def live_reply_package(ctx, ngo, pub):
+    """Authorize replies against current facts; only the credential revision may differ.
+
+    A renewed token may retain the same Page without resurrecting any blocked or
+    queued upload. Stale finance/content still blocks generated replies.
+    """
+    check_live_observation(ngo, pub)
+    approver = officer_context(pub.approved_by_id, ngo.pk)
+    require_officer(approver)
+    val = package(approver, ngo, pub.run_id, pub.language, pub.mode, pub.scheduled_for)
+    ignored = {"connection_id", "connection_revision"}
+    if {k: v for k, v in val.items() if k not in ignored} != {k: v for k, v in pub.package.items() if k not in ignored}:
+        raise ValidationError("Campaign facts or destination changed; staff assistance required.")
+    return val
+
+
 def exchange_status(row):
-    return {"id": row.pk, "publication_id": row.publication_id, "channel": row.channel, "intent": row.intent,
+    return {"id": row.pk, "publication_id": row.publication_id, "mode": row.publication.mode, "channel": row.channel, "intent": row.intent,
             "language": row.language, "status": row.status, "reply": row.reply, "received_at": row.received_at,
             "receipt_id": row.receipt_id, "live_reply_confirmed": row.publication.mode == "live" and row.status == "sent"}
 
@@ -262,7 +331,16 @@ def ingest(ctx, publication_id, channel, event_id, viewer_id, target, text, at):
         raise ValidationError("Invalid inbound event.")
     if pub.mode == "live" and not meta.engagement_enabled():
         raise ValidationError("Live replies disabled.")
-    val = check_approved(ctx, ngo, pub)
+    if pub.mode == "live":
+        check_live_observation(ngo, pub)
+        try:
+            val = live_reply_package(ctx, ngo, pub)
+        except (APIException, meta.SocialConfigError, OSError):
+            # Preserve a minimized inbound event for staff even when campaign
+            # facts/approval changed; never generate a reply to stale facts.
+            val = None
+    else:
+        val = check_approved(ctx, ngo, pub)
     if at > timezone.now() + timedelta(minutes=5) or (pub.mode == "live" and at < pub.created_at):
         return None
     event = meta.fingerprint(pub.page_id, f"{channel}:event:{event_id}", pub.mode)
@@ -271,7 +349,7 @@ def ingest(ctx, publication_id, channel, event_id, viewer_id, target, text, at):
     if existing:
         return existing if existing.publication_id == pub.pk else None
     intent, language = meta.classify(text)
-    reply = meta.answer(intent, language, val["destination"])
+    reply = meta.answer(intent, language, val["destination"], pub.run.gap.shortfall) if val is not None else ""
     if intent == "stop":
         stage, reply = "opted_out", ""
     elif prior_opt_out(pub, channel, viewer):
@@ -314,12 +392,12 @@ def claim_exchange(actor_id, ngo_id, exchange_id, require_enabled=False):
         return None, row.status if row else "not_found"
     pub = row.publication
     try:
-        val = check_approved(ctx, ngo, pub)
+        val = live_reply_package(ctx, ngo, pub) if pub.mode == "live" else check_approved(ctx, ngo, pub)
         # Re-evaluate donor guidance and opt-out immediately before dispatch.
         if (pub.status != ("simulated" if pub.mode == "sandbox" else "published")
                 or prior_opt_out(pub, row.channel, row.viewer_digest)
                 or row.received_at < timezone.now() - timedelta(hours=23, minutes=45)
-                or not row.reply or row.reply != meta.answer(row.intent, row.language, val["destination"])
+                or not row.reply or row.reply != meta.answer(row.intent, row.language, val["destination"], pub.run.gap.shortfall)
                 or (pub.mode == "live" and not meta.engagement_enabled())):
             raise ValidationError("Reply not authorized.")
     except (APIException, meta.SocialConfigError, OSError):
@@ -334,7 +412,7 @@ def claim_exchange(actor_id, ngo_id, exchange_id, require_enabled=False):
     target = row.target_id
     row.target_id = ""  # discard raw recipient even if the process crashes during send
     row.save(update_fields=["status", "target_id", "updated_at"])
-    return (pub.page_id, row.channel, target, row.reply, pub.package), row.status
+    return (pub.page_id, row.channel, target, row.reply, val), row.status
 
 
 def dispatch_exchange(actor_id, ngo_id, exchange_id, require_enabled=False):
@@ -370,10 +448,10 @@ def poll_comments(actor_id, ngo_id, publication_id):
         pub = get_pub(ngo, publication_id)
         if pub.mode != "live" or pub.status != "published":
             return 0
-        check_approved(ctx, ngo, pub)
-        page, receipt, approved_package = pub.page_id, pub.receipt_id, pub.package
+        check_live_observation(ngo, pub)
+        page, receipt = pub.page_id, pub.receipt_id
     count = 0
-    for event in accounts.connector(ngo_id, page, approved_package).comments(receipt):
+    for event in accounts.connector(ngo_id, page).comments(receipt):
         if not isinstance(event, dict):
             continue
         sender = event.get("from")
@@ -389,6 +467,70 @@ def poll_comments(actor_id, ngo_id, publication_id):
             count += bool(row)
         except (APIException, ValueError, TypeError):
             continue
+    return count
+
+
+def poll_messenger(actor_id, ngo_id):
+    """Local, explicitly opted-in pull alternative to signed HTTPS webhooks.
+
+    Read at most one bounded page of conversations; only the newest unambiguous
+    inbound text per thread is a candidate. If the Page has since answered, skip
+    it. The ordinary ingest/outbox owns opt-outs, deduplication and reply policy.
+    """
+    if not meta.messenger_poll_enabled() or not accounts.live_enabled_for(ngo_id):
+        return 0
+    with transaction.atomic():
+        ctx = officer_context(actor_id, ngo_id)
+        ngo = require_officer(ctx)
+        pub = scoped(ngo).filter(mode="live", status="published", decision="approved").exclude(
+            receipt_id="").order_by("-pk").first()
+        if not pub:
+            return 0
+        # Observe older confirmed posts, but the normal ingest path will escalate
+        # rather than reply when the original campaign facts are no longer current.
+        check_live_observation(ngo, pub)
+        page, publication_id = pub.page_id, pub.pk
+        created_at = pub.created_at
+    # At most one request per minute per Page/NGO per cache. Deduplication remains
+    # in PostgreSQL, so cache eviction/restarts must never duplicate a send.
+    if not cache.add(f"caregrid:messenger-poll:{ngo_id}:{page}", 1, timeout=60):
+        return 0
+    count = 0
+    for thread in accounts.connector(ngo_id, page).pending_messenger_threads():
+        messages = thread.get("messages")
+        data = messages.get("data") if isinstance(messages, dict) else None
+        if not isinstance(data, list) or not data:
+            continue
+        parsed = []
+        for event in data[:8]:
+            if not isinstance(event, dict):
+                break
+            try:
+                at = parse_datetime(event.get("created_time", ""))
+            except (ValueError, TypeError):
+                break
+            sender = event.get("from")
+            sender = sender.get("id") if isinstance(sender, dict) else None
+            if at is None or timezone.is_naive(at) or not meta.numeric_id(sender) or not meta.safe_id(event.get("id")):
+                break
+            parsed.append((at, sender, event))
+        else:
+            if not parsed:
+                continue
+            parsed.sort(key=lambda item: item[0], reverse=True)
+            at, sender, event = parsed[0]
+            # Ambiguous same-second ordering fails closed. No old/unsolicited DMs.
+            if (len(parsed) > 1 and parsed[1][0] == at) or sender == page or at < created_at or at < timezone.now()-timedelta(hours=23, minutes=45):
+                continue
+            text = event.get("message")
+            if not isinstance(text, str) or not text.strip():
+                continue
+            try:
+                row = ingest(officer_context(actor_id, ngo_id), publication_id, "messenger",
+                             event["id"], sender, sender, text, at)
+                count += bool(row)
+            except (APIException, ValueError, TypeError):
+                continue
     return count
 
 
@@ -447,7 +589,7 @@ def worker_tick(actor_id, ngo_id, limit=10, require_enabled=False):
             status="uncertain", last_error="interrupted_remote_write", updated_at=timezone.now())
         SocialViewerExchange.objects.filter(publication__in=qs, status="sending", updated_at__lt=cutoff).update(
             status="uncertain", target_id="", updated_at=timezone.now())
-        work = qs if os.getenv("CAREGRID_SOCIAL_LIVE") == "1" else qs.filter(mode="sandbox")
+        work = qs if accounts.live_enabled_for(ngo_id) else qs.filter(mode="sandbox")
         awaiting = FundraisingAgentRun.objects.select_for_update(of=("self",)).filter(
             gap__need__ngo=ngo, gap__budget__ngo=ngo, stage="awaiting_review",
             review_notified_at__isnull=True).exclude(social_publications__decision="approved").order_by("pk")[:limit]
@@ -460,7 +602,8 @@ def worker_tick(actor_id, ngo_id, limit=10, require_enabled=False):
         queued = list(work.filter(status="queued", scheduled_for__lte=timezone.now()).order_by("scheduled_for", "pk").values_list("pk", flat=True)[:limit])
         submitted = list(work.filter(status="submitted").order_by("updated_at").values_list("pk", flat=True)[:limit])
         live = list(work.filter(mode="live", status="published").order_by(F("last_comment_poll_at").asc(nulls_first=True), "pk").values_list("pk", flat=True)[:limit])
-    stats = {"publications": [], "replies": [], "comment_poll_errors": 0, "review_notified": notified}
+    stats = {"publications": [], "replies": [], "comment_poll_errors": 0, "comment_events_seen": 0,
+             "messenger_events_seen": 0, "messenger_poll_errors": 0, "review_notified": notified}
     for pk in queued:
         stats["publications"].append([pk, dispatch_publication(actor_id, ngo_id, pk, require_enabled)])
     for pk in submitted:
@@ -468,11 +611,20 @@ def worker_tick(actor_id, ngo_id, limit=10, require_enabled=False):
     for pk in live:
         if require_enabled and not enabled(actor_id, ngo_id):
             break
-        qs.filter(pk=pk).update(last_comment_poll_at=timezone.now())
+        # Avoid hammering Meta every 15 seconds; each approved post is polled
+        # at most once per minute, with oldest poll first above.
+        if not meta.engagement_enabled() or not qs.filter(pk=pk).filter(
+                Q(last_comment_poll_at__isnull=True) | Q(last_comment_poll_at__lte=timezone.now()-timedelta(seconds=60))).update(last_comment_poll_at=timezone.now()):
+            continue
         try:
-            poll_comments(actor_id, ngo_id, pk)
+            stats["comment_events_seen"] += poll_comments(actor_id, ngo_id, pk)
         except (APIException, meta.SocialConfigError, meta.SocialRemoteError):
             stats["comment_poll_errors"] += 1
+    if meta.messenger_poll_enabled() and (not require_enabled or enabled(actor_id, ngo_id)):
+        try:
+            stats["messenger_events_seen"] = poll_messenger(actor_id, ngo_id)
+        except (APIException, meta.SocialConfigError, meta.SocialRemoteError):
+            stats["messenger_poll_errors"] += 1
     SocialViewerExchange.objects.filter(publication__in=scoped(ngo), status="queued",
         received_at__lt=timezone.now()-timedelta(hours=23, minutes=45)).update(status="blocked", target_id="", updated_at=timezone.now())
     reply_work = work if meta.engagement_enabled() else work.filter(mode="sandbox")
