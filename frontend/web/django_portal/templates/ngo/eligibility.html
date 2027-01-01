@@ -4,14 +4,15 @@
   <p class="mb-0">A confirmed review and a current Digital ID allow assistance. Record today’s food requests below, then <a href="?section=planner">preview the allocation</a>.</p>
 </div>
 {% for case in reviews %}
-<details class="cg-card p-3 mb-3">
+<details class="cg-review cg-card p-3 mb-3">
   <summary class="d-flex flex-wrap align-items-center gap-2">
     <strong>{{ case.person.full_name }}</strong>
     <span class="badge {% if case.eligible %}badge-active{% else %}badge-suspended{% endif %}">{{ case.status }}</span>
     {% if not case.card_active %}<span class="small">Digital ID inactive</span>{% endif %}
-    {% if case.request %}<span class="small">{{ case.request.portions }} requested today</span>{% endif %}
+    {% if case.request %}<span class="small">{{ case.request.portions }} requested today · {{ case.assigned }} assigned · <strong>{{ case.remaining }} remaining</strong> · {{ case.ready }} PKT</span>{% endif %}
     <span class="ms-auto text-decoration-underline">{% if case.status == "Confirmed" %}View confirmation{% else %}Review{% endif %}</span>
   </summary>
+  {% if case.status != "Confirmed" %}<p class="mt-3 text-muted">A human review is required before assignment.</p>{% endif %}
   {% if case.latest %}
   <p class="mt-3">Last review on {{ case.latest.created_at|date:"d M Y" }} under {{ case.latest.policy }}{% if case.latest.valid_through %}, valid through {{ case.latest.valid_through|date:"d M Y" }}{% endif %}. {{ case.latest.message }}</p>
   {% endif %}

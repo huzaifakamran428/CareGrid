@@ -1,6 +1,7 @@
+{% load tz %}
 <section class="cg-card p-3 p-lg-4 mb-4">
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-    <div><h2 class="h5 fw-bold">Authorized subsidy funds</h2><p class="text-muted small mb-0">{{ subsidy_month|date:"F Y" }} · shared medicine and laboratory budget</p></div>
+    <div><h2 class="h5 fw-bold">Authorized subsidy funds</h2><p class="text-muted small mb-0">{{ subsidy_month|date:"F Y" }} · shared medicine and laboratory budget · Donated meals never use this allowance.</p></div>
   </div>
   <div class="row g-3 mb-3">
     <div class="col-md-4"><div class="cg-mint-box p-3"><div class="cg-label">Authorized</div><strong class="fs-5">PKR {{ subsidy_budget|floatformat:2 }}</strong></div></div>
@@ -21,7 +22,7 @@
   </form>
   <datalist id="percentage-presets">{% for value in subsidy_presets %}<option value="{{ value }}">{{ value }}%</option>{% endfor %}</datalist>
   {% for person in subsidy_people %}
-  <article class="border rounded-3 p-3 mb-3">
+  <article class="cg-review border rounded-3 p-3 mb-3">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
       <div><h3 class="h6 fw-bold mb-1">{{ person.full_name }}</h3><small class="text-muted">{{ person.digital_id|default:"Digital ID not issued" }} · {{ person.user.email }}</small></div>
       <span class="badge {% if person.subsidy.active %}badge-active{% else %}badge-suspended{% endif %}">{{ person.subsidy.status|capfirst }}</span>
@@ -31,19 +32,30 @@
       <div class="col-6 col-md-4"><div class="cg-mint-box p-2"><span class="cg-label">Laboratory</span><br><strong>{{ person.subsidy.lab_percent|floatformat:"-2" }}%</strong></div></div>
       <div class="col-12 col-md-4"><div class="cg-mint-box p-2"><span class="cg-label">Monthly limit</span><br><strong>PKR {{ person.monthly_limit|floatformat:2 }}</strong></div></div>
     </div>
+    {% if person.rate_history %}
+    <details class="cg-history mb-3"><summary class="btn btn-cg-outline btn-sm">Private rate history</summary>
+      <ol class="list-unstyled mt-2">{% for row in person.rate_history %}
+        <li class="cg-mint-box p-3 mb-2">
+          <strong>{{ row.medicine_percentage|default_if_none:row.percentage }}% medicine · {{ row.lab_percentage|default_if_none:row.percentage }}% lab</strong>
+          <div>{{ row.effective_from|timezone:"Asia/Karachi"|date:"d M Y H:i" }} PKT → {% if row.effective_until %}{{ row.effective_until|timezone:"Asia/Karachi"|date:"d M Y H:i" }} PKT{% else %}Open{% endif %}</div>
+          <small>{{ row.get_status_display }} · {{ row.recorded_by.get_username }} · {{ row.reason }}</small>
+          {% if row.end_reason %}<div>Ended by {{ row.closed_by.get_username }} · {{ row.end_reason }}</div>{% endif %}
+        </li>{% endfor %}</ol>
+    </details>{% endif %}
     {% if person.subsidy.assigned and not person.subsidy.active %}<p class="small text-muted">Assigned medicine: {{ person.subsidy.medicine_percentage|floatformat:"-2" }}%, laboratory: {{ person.subsidy.lab_percentage|floatformat:"-2" }}%. {{ person.subsidy.inactive_reason|default:"Not currently applicable." }}</p>{% endif %}
     <p class="small text-muted">Eligibility: <strong>{{ person.subsidy.eligibility_status }}</strong>{% if person.subsidy.eligibility_valid_through %} · Reviewed through {{ person.subsidy.eligibility_valid_through|date:"d M Y" }}{% endif %}</p>
-    {% if person.subsidy.assigned %}<p class="small text-muted">Effective {{ person.subsidy.effective_from|date:"d M Y" }} · {% if person.subsidy.valid_through %}Valid through {{ person.subsidy.valid_through|date:"d M Y" }}{% else %}No fixed end date{% endif %}</p>{% endif %}
+    {% if person.subsidy.assigned %}<p class="small text-muted">Effective {{ person.subsidy.effective_from|timezone:"Asia/Karachi"|date:"d M Y" }} · {% if person.subsidy.valid_through %}Valid through {{ person.subsidy.valid_through|date:"d M Y" }}{% else %}No fixed end date{% endif %}</p>{% endif %}
     {% if is_ngo_admin %}
       {% if person.subsidy_rate %}
         <p class="small text-muted">Last revised by {{ person.subsidy_rate.recorded_by.email|default:person.subsidy_rate.recorded_by.username }}</p>
         <details><summary class="btn btn-cg-outline btn-sm">{% if person.subsidy_rate.status == 'suspended' %}Reinstate{% else %}Suspend{% endif %} coverage</summary>
           <form method="post" action="{% url 'live_subsidy_oversight' person.pk %}" class="mt-3">
             {% csrf_token %}<input type="hidden" name="version" value="{{ person.subsidy_rate.pk }}">
-            <input type="hidden" name="status" value="{% if person.subsidy_rate.status == 'suspended' %}active{% else %}suspended{% endif %}">
+
             <label class="cg-label" for="oversight-reason-{{ person.pk }}">Oversight reason</label>
             <textarea class="form-control form-control-cg mb-2" id="oversight-reason-{{ person.pk }}" name="reason" rows="2" required maxlength="500"></textarea>
-            <button class="btn {% if person.subsidy_rate.status == 'suspended' %}btn-cg-primary{% else %}btn-outline-danger{% endif %} btn-sm">{% if person.subsidy_rate.status == 'suspended' %}Reinstate coverage{% else %}Suspend coverage{% endif %}</button>
+            <button name="status" value="{% if person.subsidy_rate.status == 'suspended' %}active{% else %}suspended{% endif %}" class="btn {% if person.subsidy_rate.status == 'suspended' %}btn-cg-primary{% else %}btn-outline-danger{% endif %} btn-sm">{% if person.subsidy_rate.status == 'suspended' %}Reinstate coverage{% else %}Suspend coverage{% endif %}</button>
+            <button class="btn btn-outline-danger btn-sm" name="status" value="ended">End coverage now</button>
           </form>
         </details>
       {% else %}<p class="small text-muted mb-0">No current rate to manage. The NGO account can assign a new rate.</p>{% endif %}
@@ -56,6 +68,7 @@
           <div class="col-md-4"><label class="cg-label" for="medicine-{{ person.pk }}">Medicine (%)</label><input class="form-control form-control-cg" id="medicine-{{ person.pk }}" name="medicine_percentage" type="number" min="0" max="100" step=".01" list="percentage-presets" value="{{ person.subsidy.medicine_percentage|default_if_none:0|floatformat:"2u" }}" required></div>
           <div class="col-md-4"><label class="cg-label" for="lab-{{ person.pk }}">Laboratory (%)</label><input class="form-control form-control-cg" id="lab-{{ person.pk }}" name="lab_percentage" type="number" min="0" max="100" step=".01" list="percentage-presets" value="{{ person.subsidy.lab_percentage|default_if_none:0|floatformat:"2u" }}" required></div>
           <div class="col-md-4"><label class="cg-label" for="limit-{{ person.pk }}">Monthly limit (PKR)</label><input class="form-control form-control-cg" id="limit-{{ person.pk }}" name="monthly_limit" type="number" min="0" max="99999999.99" step=".01" value="{{ person.monthly_limit|floatformat:"2u" }}" required></div>
+          <label class="col-md-4 cg-label">Start date (PKT, defaults to now)<input type="date" name="effective_from" class="form-control form-control-cg"></label>
           <div class="col-md-4"><label class="cg-label" for="valid-{{ person.pk }}">Valid through (optional)</label><input class="form-control form-control-cg" id="valid-{{ person.pk }}" type="date" name="valid_through" {% if person.subsidy_rate and person.subsidy.valid_through %}value="{{ person.subsidy.valid_through|date:'Y-m-d' }}"{% endif %}></div>
           <div class="col-12"><label class="cg-label" for="reason-{{ person.pk }}">Assignment reason</label><textarea class="form-control form-control-cg" id="reason-{{ person.pk }}" name="reason" rows="2" required maxlength="500"></textarea></div>
         </div><div class="row g-2 mt-2 mb-3">
