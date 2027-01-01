@@ -7,7 +7,7 @@ void main() {
   testWidgets('Only NGO Admin can enter fundraising and verification', (
     tester,
   ) async {
-    final api = MobileApi();
+    final api = MobileApi(baseUrl: 'https://caregrid.example/api/mobile/v1');
     addTearDown(api.close);
     Uri? opened;
     Future<bool> openPortal(Uri uri) async {
@@ -43,10 +43,12 @@ void main() {
     }
     await tester.tap(find.text('Fundraising Agent'));
     await tester.pumpAndSettle();
+    expect(opened?.host, 'caregrid.example');
     expect(opened?.path, '/fundraising/');
     expect(opened?.queryParameters['tab'], isNull);
     await tester.tap(find.text('Social media connections'));
     await tester.pumpAndSettle();
+    expect(opened?.host, 'caregrid.example');
     expect(opened?.path, '/fundraising/');
     expect(opened?.queryParameters['tab'], 'social');
     await tester.pumpWidget(const SizedBox.shrink());
