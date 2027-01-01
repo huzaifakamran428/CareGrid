@@ -1,5 +1,4 @@
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
-import 'package:caregrid_mobile/features/sponsor/presentation/screens/fundraising_donor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
@@ -34,9 +33,10 @@ class StudioLink extends StatelessWidget {
 }
 
 class AiStudio extends StatefulWidget {
-  const AiStudio({super.key, required this.api, required this.role});
+  const AiStudio({super.key, required this.api, required this.role, this.openPortal});
   final MobileApi api;
   final String role;
+  final Future<bool> Function(Uri)? openPortal;
   @override
   State<AiStudio> createState() => _AiStudioState();
 }
@@ -141,17 +141,7 @@ class _AiStudioState extends State<AiStudio> {
         ),
         subtitle: const Text('Manage linked Pages, approvals and activity'),
         trailing: const Icon(Icons.open_in_new),
-        onTap: () async {
-          try {
-            final opened = await launchUrl(
-              widget.api.portalUri('/fundraising/'),
-              mode: LaunchMode.externalApplication,
-            );
-            if (!opened && mounted) alert('Unable to open the CareGrid portal');
-          } catch (_) {
-            if (mounted) alert('Unable to open the CareGrid portal');
-          }
-        },
+        onTap: () => openFundraising(social: true),
       ),
     for (final i in allowed)
       ListTile(
@@ -171,14 +161,22 @@ class _AiStudioState extends State<AiStudio> {
         onTap: () => choose(i),
       ),
   ];
-  void choose(int i) {
+  Future<void> openFundraising({bool social = false}) async {
+    try {
+      final uri = widget.api.portalUri('/fundraising/');
+      final target = social ? uri.replace(queryParameters: {'tab': 'social'}) : uri;
+      final opened = await (widget.openPortal?.call(target) ??
+          launchUrl(target, mode: LaunchMode.externalApplication));
+      if (!opened && mounted) alert('Unable to open the CareGrid portal');
+    } catch (_) {
+      if (mounted) alert('Unable to open the CareGrid portal');
+    }
+  }
+
+  Future<void> choose(int i) async {
     if (!allowed.contains(i)) return;
     if (i == 0) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const FundraisingDonorScreen(donor: false),
-        ),
-      );
+      await openFundraising();
       return;
     }
     setState(() => tab = i);

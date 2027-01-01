@@ -9,6 +9,12 @@ void main() {
   ) async {
     final api = MobileApi();
     addTearDown(api.close);
+    Uri? opened;
+    Future<bool> openPortal(Uri uri) async {
+      opened = uri;
+      return true;
+    }
+
     for (final role in [
       'ngo',
       'sponsor',
@@ -20,7 +26,9 @@ void main() {
     ]) {
       await tester.pumpWidget(
         MaterialApp(
-          home: AiStudio(key: ValueKey(role), api: api, role: role),
+          home: AiStudio(
+            key: ValueKey(role), api: api, role: role, openPortal: openPortal,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -35,10 +43,12 @@ void main() {
     }
     await tester.tap(find.text('Fundraising Agent'));
     await tester.pumpAndSettle();
-    expect(find.text('Verify inputs'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, '70000');
-    await tester.pump();
-    expect(find.text('PKR 80,000'), findsOneWidget);
+    expect(opened?.path, '/fundraising/');
+    expect(opened?.queryParameters['tab'], isNull);
+    await tester.tap(find.text('Social media connections'));
+    await tester.pumpAndSettle();
+    expect(opened?.path, '/fundraising/');
+    expect(opened?.queryParameters['tab'], 'social');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
