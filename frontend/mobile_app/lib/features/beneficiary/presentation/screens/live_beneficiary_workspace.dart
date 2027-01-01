@@ -289,11 +289,53 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
             Text(text, style: const TextStyle(color: CareGridPalette.danger)),
       );
 
+  Future<void> _openOfficerPortal() async {
+    final section = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+        children: [
+          Text('NGO services', style: Theme.of(sheet).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          const Text('Opens the secure portal in your browser. Sign in with your NGO account if prompted.'),
+          const Divider(),
+          for (final task in const [
+            ('notifications', Icons.notifications_outlined, 'Listing alerts'),
+            ('food', Icons.local_shipping_outlined, 'Pickups and bookings'),
+            ('eligibility', Icons.fact_check_outlined, 'Eligibility and daily needs'),
+            ('planner', Icons.restaurant_outlined, 'Food allocation'),
+            ('subsidies', Icons.percent, 'Personal subsidies'),
+          ])
+            CareEntry(
+              child: ListTile(
+                leading: Icon(task.$2, color: CareGridPalette.primaryDeep),
+                title: Text(task.$3),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => Navigator.pop(sheet, task.$1),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (section == null || !mounted) return;
+    try {
+      final url = _api.portalUri('/account/').replace(queryParameters: {'section': section});
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The configured portal may be unavailable on this device.
+    }
+    if (mounted) setState(() => _error = 'Could not open the NGO portal.');
+  }
+
   Widget _login() {
     if (_challenge == null) {
       return UnifiedAuthScreen(
         onAuthenticated: widget.onDemoAuthenticated ?? (_) {},
         onLiveSignIn: _beginLogin,
+        onOfficerPortal: _openOfficerPortal,
         onLiveSignup: _api.signup,
         onGoogleSignIn: _googleAvailable ? _beginGoogleLogin : null,
         onCancelGoogle: _googleWaiting ? _cancelGoogle : null,
@@ -431,7 +473,13 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
                               child: StudioLink(
                                   api: _api,
                                   role: _profile!['role'] as String))),
-                    if (!const ['ngo', 'ngo-admin'].contains(_profile?['role']))
+                    if (const ['ngo', 'ngo-admin'].contains(_profile?['role']))
+                      FilledButton.icon(
+                        onPressed: _openOfficerPortal,
+                        icon: const Icon(Icons.open_in_new),
+                        label: const Text('NGO officer portal'),
+                      )
+                    else
                       FilledButton(
                           onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(

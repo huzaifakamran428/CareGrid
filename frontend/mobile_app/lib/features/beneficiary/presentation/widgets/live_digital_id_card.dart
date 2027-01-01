@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../app/theme/brand_tokens.dart';
 import 'live_components.dart';
@@ -26,6 +27,13 @@ class LiveDigitalIdCard extends StatelessWidget {
   String _title(String value) {
     final words = value.replaceAll('_', ' ');
     return words.isEmpty ? 'Unavailable' : words[0].toUpperCase() + words.substring(1);
+  }
+
+  String _pakistanDate(dynamic value) {
+    final date = DateTime.tryParse('$value');
+    if (date == null) return 'Not recorded';
+    final local = date.isUtc ? date.add(const Duration(hours: 5)) : date;
+    return DateFormat('d MMM y', 'en_US').format(local);
   }
 
   Widget _rate(String label, IconData icon, String value) => Expanded(
@@ -210,7 +218,7 @@ class LiveDigitalIdCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: Text(
-                          'Rate validity: ${dateText(subsidy?['effective_from'])} — ${subsidy?['valid_through'] == null ? 'No fixed end date' : dateText(subsidy?['valid_through'])}',
+                          'Rate validity: ${_pakistanDate(subsidy?['effective_from'])} — ${subsidy?['valid_through'] == null ? 'No fixed end date' : _pakistanDate(subsidy?['valid_through'])}',
                           style: const TextStyle(fontSize: 10, color: CareGridPalette.secondaryText),
                         ),
                       ),

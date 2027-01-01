@@ -1,4 +1,5 @@
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
+import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:flutter/material.dart';
@@ -75,7 +76,9 @@ class LiveModuleScreen extends StatefulWidget {
       {required this.api,
       required this.module,
       required this.title,
+      this.offer,
       this.initialAction});
+  final String? offer;
   final String? initialAction;
   final MobileApi api;
   final String module, title;
@@ -179,10 +182,14 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                               _action(Map<String, dynamic>.from(spec as Map)),
                       child: Text('${spec['label']}'))),
             const SizedBox(height: 16),
-            if ((_page!['records'] as List).isEmpty)
+            if (widget.offer != null && !(_page!['records'] as List).any(
+                (row) => widget.offer == 'offer-${row['id']}'))
+              const Text('This listing is no longer available.')
+            else if ((_page!['records'] as List).isEmpty)
               const Text('No records yet.'),
-            for (final record in _page!['records'] as List)
-              Card(
+            for (final record in (_page!['records'] as List).where((row) =>
+                widget.offer == null || widget.offer == 'offer-${row['id']}'))
+              CareEntry(child: Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -196,6 +203,15 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                               Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text('${item.key}: ${item.value}')),
+                            if (widget.module == 'notifications' && record['link'] is String && record['link'] != '')
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.schedule),
+                                  label: const Text('View pickup window'),
+                                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => LiveModuleScreen(api: widget.api, module: 'food',
+                                      title: 'Food collection', offer: Uri.parse(record['link'] as String).fragment),
+                                  )),
+                                ),
                             if (record['download'] == true)
                               TextButton.icon(
                                   onPressed: _busy
@@ -212,7 +228,7 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                                               spec as Map),
                                           record['id'] as String),
                                   child: Text('${spec['label']}')),
-                          ]))),
+                          ])))),
           ],
         ]),
       );
@@ -316,21 +332,21 @@ class _ActionScreenState extends State<_ActionScreen> {
             : null;
     if (kind == 'hidden') return const SizedBox.shrink();
     if (widget.module == 'food' && kind == 'datetime' &&
-        const ['pickup_from', 'expires_at'].contains(name)) {
+        const ['pickup_from', 'expires_at', 'proposed_pickup_at'].contains(name)) {
       return FormField<String>(
         initialValue: (f['value'] ?? '') as String,
         validator: requiredValue,
         onSaved: (value) => _values[name] = value ?? '',
         builder: (state) {
-          final local = DateTime.tryParse(state.value ?? '')?.toLocal();
+          final local = DateTime.tryParse(state.value ?? '')?.toUtc().add(const Duration(hours: 5));
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.schedule),
               label: Text(local == null
-                  ? label.replaceFirst('UTC', 'local time')
-                  : '${label.split(' (').first}: ${MaterialLocalizations.of(context).formatCompactDate(local)} ${TimeOfDay.fromDateTime(local).format(context)}'),
+                  ? label
+                  : '${label.split(' (').first}: ${MaterialLocalizations.of(context).formatCompactDate(local)} ${TimeOfDay.fromDateTime(local).format(context)} PKT'),
               onPressed: _busy ? null : () async {
-                final now = DateTime.now();
+                final now = DateTime.now().toUtc().add(const Duration(hours: 5));
                 final initial = local ?? now;
                 final day = await showDatePicker(
                   context: context, initialDate: initial,
@@ -339,7 +355,7 @@ class _ActionScreenState extends State<_ActionScreen> {
                 if (day == null || !mounted) return;
                 final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
                 if (time == null || !mounted) return;
-                state.didChange(DateTime(day.year, day.month, day.day, time.hour, time.minute).toUtc().toIso8601String());
+                state.didChange(DateTime.utc(day.year, day.month, day.day, time.hour, time.minute).subtract(const Duration(hours: 5)).toIso8601String());
               },
             ),
             if (f['required'] != true && local != null)

@@ -145,3 +145,100 @@ class RestaurantListingTests(TestCase):
         self.assertEqual(request.collection_lot.quantity, 20)
         self.assertEqual(stock_snapshot(listing)['available'], 0)
         self.assertEqual(self.records(self.manager)[0]['details']['Status'], 'withdrawn')
+
+    def test_alert_timing_scope_and_fallback(self):
+        from time import perf_counter
+        from unittest.mock import patch
+        import httpx
+        from services.food_service.apps.live_workflows.models import FoodServiceArea
+        from services.notification_service.apps.live_workflows import delivery
+
+        area = FoodServiceArea.objects.create(ngo=self.ngo, name="Local", center_latitude=31.5,
+            center_longitude=74.3, radius_km=5, created_by=self.manager)
+        self.values["pickup_latitude"] = "33"
+        self.publish()
+        self.assertFalse(Notice.objects.exists())
+        self.values["pickup_latitude"] = "31.5"
+        start = perf_counter()
+        item = self.publish()
+        notice = Notice.objects.get(recipient=self.manager, listing=item)
+        elapsed = perf_counter() - start
+        self.assertLess(elapsed, 30)
+        for value in ("kitchen", "Bread rolls", "30 portions", "PKT"):
+            self.assertIn(value, notice.text)
+        self.assertTrue(notice.link.endswith(f"#offer-{item.pk}"))
+        delivery.enqueue(item)
+        with patch.dict("os.environ", CAREGRID_PUSH_URL="https://gateway.invalid", CAREGRID_PUSH_TOKEN="fixture"), \
+                patch.object(httpx, "post", side_effect=[httpx.ReadTimeout("timeout"),
+                    httpx.Response(202, request=httpx.Request("POST", "https://gateway.invalid"))]) as post:
+            with self.assertLogs(delivery.logger, level="WARNING"):
+                self.assertTrue(delivery.deliver_one())
+            notice.refresh_from_db()
+            self.assertEqual(notice.push_attempts, 1)
+            self.assertFalse(delivery.deliver_one())
+            Notice.objects.update(push_due=timezone.now())
+            self.assertTrue(delivery.deliver_one())
+            self.assertFalse(delivery.deliver_one())
+            self.assertEqual(post.call_args_list[0].kwargs["headers"]["Idempotency-Key"],
+                             post.call_args_list[1].kwargs["headers"]["Idempotency-Key"])
+        self.assertEqual(Notice.objects.count(), 1)
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.pushed_at)
+        print(f"Inbox visible in test transaction {elapsed:.4f}s. Mock timeout, retry accepted, one notice.")
+        area.active = False
+        area.save()
+        self.publish()
+        self.assertEqual(Notice.objects.count(), 1)
+
+    def test_deadline_history_and_missed_retry(self):
+        from mobile_api.eligibility import LOCAL
+        from unittest.mock import patch
+        deadline = (timezone.now()+timedelta(hours=2)).astimezone(LOCAL).replace(microsecond=0)
+        self.values["expires_at"] = deadline.replace(tzinfo=None).isoformat()
+        self.post(self.restaurant, "create", expected=400, request_key=str(uuid4()),
+                  pickup_from=self.values["expires_at"], **self.values)
+        obj = self.publish()
+        self.assertEqual(obj.expires_at, deadline)
+        for qty in [3, 5]:
+            self.post(self.manager, "request", listing=obj, quantity=qty)
+        first, second = obj.collection_requests.order_by("pk")
+        self.post(self.restaurant, "approve", listing=obj, request_id=first.pk, approved_quantity=3)
+        with patch.object(timezone, "now", return_value=deadline):
+            self.post(self.restaurant, "approve", listing=obj, request_id=second.pk, expected=400)
+            self.post(self.manager, "collect", listing=obj, request_id=first.pk, expected=400)
+            self.post(self.manager, "request", listing=obj, quantity=1, expected=400)
+            row = self.records(self.restaurant)[0]
+            self.assertEqual(row["details"]["Missed pickups awaiting closure"], "1")
+            self.assertEqual(row["details"]["Status"], "expired")
+            before = Notice.objects.count()
+            for _ in range(2):
+                self.post(self.manager, "missed", listing=obj, request_id=first.pk, reason="No arrival")
+            first.refresh_from_db()
+            self.assertEqual((first.closed_at, first.closed_by, first.close_reason), (deadline, self.manager, "No arrival"))
+            self.assertEqual(first.stock_events.filter(kind="released").count(), 1)
+            self.assertEqual(Notice.objects.count(), before + 2)
+            self.assertEqual(stock_snapshot(obj)["available"], 0)
+
+    def test_cancel_preserves_previous_collection(self):
+        listing = self.publish()
+        for qty in (6, 9):
+            self.post(self.manager, "request", listing=listing, quantity=qty)
+            booking = listing.collection_requests.get(requested_quantity=qty)
+            self.post(self.restaurant, "approve", listing=listing, request_id=booking.pk)
+            if qty == 6:
+                self.post(self.manager, "collect", listing=listing, request_id=booking.pk,
+                          collected_quantity=4, reason="Two damaged")
+        before = Notice.objects.count()
+        for _ in range(2):
+            self.post(self.manager, "cancel_request", listing=listing, request_id=booking.pk,
+                      reason="Transport unavailable")
+        booking.refresh_from_db()
+        self.assertEqual(booking.closed_by, self.manager)
+        self.assertIsNotNone(booking.closed_at)
+        self.assertEqual(booking.close_reason, "Transport unavailable")
+        self.assertEqual(booking.stock_events.get(kind="released").quantity, 9)
+        self.assertEqual(Notice.objects.count(), before + 2)
+        totals = stock_snapshot(listing)
+        self.assertEqual((totals["collected"], totals["available"]), (4, 26))
+        self.client.force_authenticate(self.restaurant)
+        self.assertEqual(self.client.get("/api/mobile/v1/workflows/aid/", {"person": 1}).status_code, 403)

@@ -306,3 +306,60 @@ class NgoDashboardBrowserTests(StaticLiveServerTestCase):
             browser.close()
         allocation = FoodAllocation.objects.get()
         self.assertEqual((allocation.collection_lot_id, allocation.quantity), (lot.pk, 3))
+
+    def test_nearby_alert_opens_the_correct_offer(self):
+        from time import perf_counter
+        from uuid import uuid4
+        from playwright.sync_api import sync_playwright, expect
+        from rest_framework.test import APIClient
+        from services.food_service.apps.live_workflows.models import FoodServiceArea
+
+        users = get_user_model().objects
+        day = timezone.localdate()
+        ngo = RegistrationApplication.objects.create(
+            user=users.create_user("owner"), role="ngo", status="approved", full_name="Care kitchen",
+            membership_plan="annual", membership_started_on=day, membership_expires_on=day+timedelta(days=60))
+        manager = users.create_user("coordinator")
+        NgoAdministrator.objects.create(ngo=ngo, user=manager)
+        restaurant = users.create_user("kitchen")
+        RegistrationApplication.objects.create(
+            user=restaurant, role="restaurant", status="approved", requested_ngo=ngo, full_name="Local kitchen")
+        FoodServiceArea.objects.create(ngo=ngo, name="Local", created_by=manager,
+            center_latitude=31, center_longitude=74, radius_km=2)
+        self.client.force_login(manager)
+        client = APIClient()
+        client.force_authenticate(restaurant)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+            page = browser.new_page(viewport={"width": 390, "height": 844}, timezone_id="America/New_York")
+            cookie = settings.SESSION_COOKIE_NAME
+            page.context.add_cookies([{"name": cookie, "value": self.client.cookies[cookie].value,
+                                       "url": self.live_server_url}])
+            page.route("https://**/*", lambda route: route.abort())
+            with page.expect_response("**/workflows/notifications/"):
+                page.goto(self.live_server_url + "/account/")
+            start = perf_counter()
+            def publish():
+                try:
+                    return client.post("/api/mobile/v1/workflows/food/", {
+                        "action": "create", "title": "Rice bowls", "food_type": "Meal", "description": "Fresh",
+                        "quantity": 12, "unit": "portions", "pickup_address": "Kitchen",
+                        "pickup_latitude": "31", "pickup_longitude": "74", "request_key": str(uuid4()),
+                        "expires_at": (timezone.now()+timedelta(hours=3)).isoformat(),
+                    }, format="json")
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                response = executor.submit(publish).result(timeout=10)
+            self.assertEqual(response.status_code, 200)
+            link = page.get_by_role("link", name="View pickup window")
+            expect(link).to_be_visible(timeout=30000)
+            elapsed = perf_counter() - start
+            self.assertLess(elapsed, 30)
+            print(f"Publish to visible browser alert in {elapsed:.3f}s at 390px", flush=True)
+            link.click()
+            card = page.locator("#offer-" + response.json()["record_id"])
+            expect(card).to_contain_text("Rice bowls")
+            expect(card).to_contain_text("Deadline (PKT)")
+            browser.close()
