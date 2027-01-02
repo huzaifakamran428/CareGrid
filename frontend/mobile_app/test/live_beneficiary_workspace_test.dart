@@ -28,7 +28,8 @@ void main() {
     expect(find.text('Restaurant dashboard'), findsOneWidget);
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('All services'));
+    await tester.scrollUntilVisible(find.text('All services'), 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('All services'));
     await tester.pumpAndSettle();
     expect(find.text('Food listings'), findsOneWidget);
