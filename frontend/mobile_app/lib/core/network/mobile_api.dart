@@ -231,10 +231,36 @@ class MobileApi {
     if (response.statusCode >= 500) return 'Service temporarily unavailable.';
     try {
       final result = jsonDecode(response.body);
-      if (result is Map && result['detail'] is String) return result['detail'] as String;
-      if (result is Map || result is List) return result.toString();
+      final messages = _workflowMessages(result);
+      if (messages.isNotEmpty) return messages.join('\n');
     } catch (_) {}
     return 'Request rejected (HTTP ${response.statusCode}).';
+  }
+
+  /// Django REST validation errors may be strings, lists or field maps.
+  /// Keep the meaningful message without displaying JSON/list punctuation.
+  List<String> _workflowMessages(dynamic value, [String? label]) {
+    if (value is String && value.trim().isNotEmpty) {
+      return [if (label == null) value.trim() else '$label: ${value.trim()}'];
+    }
+    if (value is List) {
+      return [for (final item in value) ..._workflowMessages(item, label)];
+    }
+    if (value is Map) {
+      return [
+        for (final entry in value.entries)
+          ..._workflowMessages(entry.value,
+              const {'detail', 'non_field_errors'}.contains(entry.key)
+                  ? label
+                  : _readableField(entry.key.toString())),
+      ];
+    }
+    return [];
+  }
+
+  String _readableField(String field) {
+    final label = field.replaceAll('_', ' ');
+    return label.isEmpty ? 'Field' : label[0].toUpperCase() + label.substring(1);
   }
 
   Future<void> workflowAction(String module, Map<String, String> fields, Map<String, PlatformFile> files) async {
@@ -272,3 +298,4 @@ class MobileApi {
 
   void close() => _client.close();
 }
+

@@ -14,6 +14,9 @@ void main() {
       baseUrl: 'https://caregrid.example/api/mobile/v1',
       client: MockClient((request) async {
         if (revoked) return http.Response('{}', 401);
+        if (request.url.path.endsWith('/workflows/food/')) {
+          return http.Response('{"records":[],"forms":[]}', 200);
+        }
         if (request.url.path.endsWith('/workflows/')) {
           return http.Response('{"modules":[{"id":"food","label":"Food listings"}]}', 200);
         }
@@ -22,8 +25,11 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp(home: LiveBeneficiaryWorkspace(api: api)));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Open live services'));
-    await tester.tap(find.text('Open live services'));
+    expect(find.text('Restaurant dashboard'), findsOneWidget);
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('All services'));
+    await tester.tap(find.text('All services'));
     await tester.pumpAndSettle();
     expect(find.text('Food listings'), findsOneWidget);
     // Widget tests do not automatically enter the foreground. Trigger the
@@ -70,3 +76,4 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
+

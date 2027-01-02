@@ -99,4 +99,20 @@ void main() {
     expect(api.signedIn,isFalse);
     api.close();
   });
+  test('workflow validation uses readable messages for lists and fields', () async {
+    var response = '["This field is required."]';
+    final api = MobileApi(baseUrl: 'https://example.test/api/mobile/v1',
+      client: MockClient((request) async => request.url.path.endsWith('/verify/')
+          ? http.Response('{"token":"test-token","role":"restaurant"}', 200)
+          : http.Response(response, 400)));
+    await api.verify('challenge', '123456', remember: false);
+    await expectLater(api.workflowAction('food', {'action': 'create'}, {}),
+        throwsA(isA<MobileApiException>().having((e) => e.message, 'message', 'This field is required.')));
+    response = '{"pickup_address":["Enter a pickup address."],"detail":"Please retry."}';
+    await expectLater(api.workflowAction('food', {'action': 'create'}, {}),
+        throwsA(isA<MobileApiException>().having((e) => e.message, 'message',
+            'Pickup address: Enter a pickup address.\nPlease retry.')));
+    api.close();
+  });
 }
+

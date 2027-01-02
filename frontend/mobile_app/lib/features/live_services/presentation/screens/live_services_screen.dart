@@ -3,9 +3,36 @@ import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
 import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:flutter/material.dart';
-import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
+import '../../../restaurant/presentation/screens/food_listing_form.dart';
+
+/// Open a server-authorized action. Full food listing forms have a dedicated
+/// UI; constrained edits and other workflows retain their descriptor fields.
+Future<bool?> showWorkflowAction(
+  BuildContext context, {
+  required MobileApi api,
+  required String module,
+  required Map<String, dynamic> spec,
+  String? id,
+  String pickupAddress = '',
+}) {
+  for (final field in spec['fields'] as List) {
+    if (field['kind'] == 'select' &&
+        field['required'] == true &&
+        (field['options'] as List).isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('No options for ${field["label"]} yet. Contact your NGO.'),
+      ));
+      return Future.value(false);
+    }
+  }
+  return Navigator.of(context).push<bool>(MaterialPageRoute(
+    builder: (_) => FoodListingForm.supports(module, spec)
+        ? FoodListingForm(api: api, spec: spec, recordId: id, pickupAddress: pickupAddress)
+        : _ActionScreen(api: api, module: module, spec: spec, id: id),
+  ));
+}
 
 /// Shared API-driven mobile service navigator. Only approved modules and actions
 /// returned for the signed-in user are rendered. No fallback sample records.
@@ -133,19 +160,8 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
 
   Future<void> _action(Map<String, dynamic> spec, [String? id]) async {
     if (_busy) return;
-    for (final field in spec['fields'] as List) {
-      if (field['kind'] == 'select' &&
-          field['required'] == true &&
-          (field['options'] as List).isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                'No options for ${field["label"]} yet. Contact your NGO.')));
-        return;
-      }
-    }
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => _ActionScreen(
-            api: widget.api, module: widget.module, spec: spec, id: id)));
+    final saved = await showWorkflowAction(context, api: widget.api,
+        module: widget.module, spec: spec, id: id);
     if (mounted && saved == true) await _load();
   }
 
@@ -250,16 +266,7 @@ class _ActionScreen extends StatefulWidget {
 
 class _ActionScreenState extends State<_ActionScreen> {
   final _key = GlobalKey<FormState>();
-  // Keep the same UUID for every retry on this form; a fresh form is a new offer.
-  late final String _submissionKey = _newSubmissionKey();
-  static String _newSubmissionKey() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-  }
+  late final String _submissionKey = newFoodSubmissionKey();
   final _values = <String, String>{};
   final _files = <String, PlatformFile>{};
   bool _busy = false;
@@ -338,7 +345,15 @@ class _ActionScreenState extends State<_ActionScreen> {
         const ['pickup_from', 'expires_at', 'proposed_pickup_at'].contains(name)) {
       return FormField<String>(
         initialValue: (f['value'] ?? '') as String,
-        validator: requiredValue,
+        validator: (value) {
+          final missing = requiredValue(value);
+          if (missing != null) return missing;
+          final time = DateTime.tryParse(value ?? '');
+          if ((value ?? '').isNotEmpty && time == null) return 'Choose a valid date and time.';
+          if (name == 'proposed_pickup_at' && time != null &&
+              !time.isAfter(DateTime.now())) return 'Choose a future pickup time.';
+          return null;
+        },
         onSaved: (value) => _values[name] = value ?? '',
         builder: (state) {
           final local = DateTime.tryParse(state.value ?? '')?.toUtc().add(const Duration(hours: 5));
@@ -347,10 +362,10 @@ class _ActionScreenState extends State<_ActionScreen> {
               icon: const Icon(Icons.schedule),
               label: Text(local == null
                   ? label
-                  : '${label.split(' (').first}: ${MaterialLocalizations.of(context).formatCompactDate(local)} ${TimeOfDay.fromDateTime(local).format(context)} PKT'),
+                  : '${label.split(' (').first}: ${MaterialLocalizations.of(context).formatMediumDate(local)} ${TimeOfDay.fromDateTime(local).format(context)} PKT'),
               onPressed: _busy ? null : () async {
                 final now = DateTime.now().toUtc().add(const Duration(hours: 5));
-                final initial = local ?? now;
+                final initial = local ?? now.add(const Duration(hours: 1));
                 final day = await showDatePicker(
                   context: context, initialDate: initial,
                   firstDate: DateTime(now.year - 1), lastDate: DateTime(now.year + 5),
@@ -400,7 +415,7 @@ class _ActionScreenState extends State<_ActionScreen> {
         validator: (v) {
           final requiredError = requiredValue(v);
           if (requiredError != null) return requiredError;
-          if (widget.module == 'food' && name == 'quantity') {
+          if (widget.module == 'food' && const {'quantity', 'approved_quantity', 'collected_quantity'}.contains(name)) {
             final amount = int.tryParse(v ?? '');
             if (amount == null || amount < 1 || amount > 100000) {
               return 'Enter a positive whole number (1–100000).';
@@ -433,6 +448,7 @@ class _ActionScreenState extends State<_ActionScreen> {
                   : 'Confirm this action.'),
             FilledButton(
                 onPressed: _busy ? null : _submit,
-                child: Text(_busy ? 'Saving…' : 'Confirm')),
+                child: Text(_busy ? 'Saving…' : widget.module == 'food' ? widget.spec['label'].toString() : 'Confirm')),
           ])));
 }
+
