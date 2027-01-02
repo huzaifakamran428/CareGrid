@@ -103,7 +103,10 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
       _error = null;
     });
     try {
-      final data = await widget.api.request('workflows/${widget.module}/');
+      final assignment = widget.module == 'food' &&
+          RegExp(r'^assignment-\d+$').hasMatch(widget.offer ?? '')
+          ? '?assignment=${widget.offer!.substring(11)}' : '';
+      final data = await widget.api.request('workflows/${widget.module}/$assignment');
       if (!mounted) return;
       setState(() => _page = data);
       if (!_opened && widget.initialAction != null) {
@@ -183,12 +186,12 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                       child: Text('${spec['label']}'))),
             const SizedBox(height: 16),
             if (widget.offer != null && !(_page!['records'] as List).any(
-                (row) => widget.offer == 'offer-${row['id']}'))
-              const Text('This listing is no longer available.')
+                (row) => widget.offer == (row['anchor'] ?? 'offer-${row['id']}')))
+              const Text('This food record is no longer available to your account.')
             else if ((_page!['records'] as List).isEmpty)
               const Text('No records yet.'),
             for (final record in (_page!['records'] as List).where((row) =>
-                widget.offer == null || widget.offer == 'offer-${row['id']}'))
+                widget.offer == null || widget.offer == (row['anchor'] ?? 'offer-${row['id']}')))
               CareEntry(child: Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: Padding(
@@ -206,7 +209,7 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
                             if (widget.module == 'notifications' && record['link'] is String && record['link'] != '')
                                 FilledButton.icon(
                                   icon: const Icon(Icons.schedule),
-                                  label: const Text('View pickup window'),
+                                  label: Text(record['link_label'] as String? ?? 'View pickup window'),
                                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                                     builder: (_) => LiveModuleScreen(api: widget.api, module: 'food',
                                       title: 'Food collection', offer: Uri.parse(record['link'] as String).fragment),

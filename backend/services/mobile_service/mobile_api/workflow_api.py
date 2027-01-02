@@ -56,7 +56,10 @@ class WorkflowAPI(APIView):
             from .aid_portal import aid_summary
             return Response(aid_summary(ctx, request.query_params))
         handler=resolve(ctx,module)
-        if pk is None: return Response(handler.load(ctx))
+        if pk is None:
+            if module == 'food' and 'assignment' in request.query_params:
+                return Response(handler.load(ctx, assignment_id=request.query_params['assignment']))
+            return Response(handler.load(ctx))
         if not hasattr(handler,'download'): raise NotFound()
         data,mime,name=handler.download(ctx,pk)
         ext={'application/pdf':'.pdf','image/jpeg':'.jpg','image/png':'.png'}[mime]

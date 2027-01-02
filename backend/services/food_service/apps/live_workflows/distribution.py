@@ -14,6 +14,7 @@ from .models import (
 )
 
 from .optimizer import plan
+from .assignment_history import assignment_message
 
 from .planner_inputs import (
     UNITS,
@@ -252,8 +253,8 @@ def commit_plan(ctx, token):
 
         notice(
             person.user,
-            f"Your NGO assigned {quantity} portions of "
-            f"{listing.title}. Contact them for pickup.",
+            assignment_message(allocation, ngo),
+            workflow_link=f"/workflows/?module=food#assignment-{allocation.pk}",
         )
 
     return result["assigned"]

@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
 from .listing_lifecycle import EDITABLE_STATES, change, publish
 from .invitations import recipient_for
+from .assignment_history import own_records
 from .manual_allocation import assign as assign_lot
 from .stock import (
     STOCK_ACTIONS,
@@ -70,10 +71,12 @@ def booking_details(obj):
     return details
 
 
-def load(ctx):
+def load(ctx, assignment_id=None):
+    if assignment_id is not None and ctx.role != 'beneficiary':
+        raise NotFound('Assignment not found.')
     if ctx.role=='beneficiary':
-        assignments=FoodAllocation.objects.filter(listing__ngo=ctx.ngo,beneficiary=ctx.user).select_related('listing').order_by('-created_at')[:100]
-        return page('My food assistance',[],[record(a,a.listing.title,{'Quantity':f'{a.quantity} {a.listing.unit}','Status':a.listing.status,'NGO':ctx.ngo.full_name,'Assigned':a.created_at}) for a in assignments],'Your NGO manages food allocations. Contact the NGO for pickup arrangements.')
+        return page('My food assistance', [], own_records(ctx, assignment_id),
+                    'Your private assignments and pickup history. Refresh for the latest status.')
     forms=[]
     if ctx.role=='restaurant':
         forms=[form('create','List surplus food',listing_fields())]
