@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'live_dashboard.dart';
+import '../../../restaurant/presentation/screens/live_restaurant_workspace.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/brand_tokens.dart';
 import '../../../../core/network/mobile_api.dart';
@@ -533,10 +534,19 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
   @override
   Widget build(BuildContext context) {
     if (_api.signedIn) {
-      if (const ['restaurant', 'sponsor', 'ngo', 'ngo-admin', 'pharmacy', 'lab']
+      if (_profile?['role'] == 'restaurant') {
+        return LiveRestaurantWorkspace(
+          api: _api,
+          profile: _profile!,
+          onRefresh: _refresh,
+          onSignOut: _logout,
+        );
+      }
+      if (const ['sponsor', 'ngo', 'ngo-admin', 'pharmacy', 'lab']
           .contains(_profile?['role'])) return _partnerDashboard();
       return _dashboard();
     }
     return CareEntry(key: ValueKey(_challenge != null), child: _login());
   }
 }
+

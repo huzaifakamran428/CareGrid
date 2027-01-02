@@ -1,5 +1,5 @@
 name: caregrid_mobile
-version: 1.0.1+2
+version: 1.0.2+3
 description: CareGrid mobile application for Beneficiaries, Restaurants and Sponsors.
 publish_to: 'none'
 
@@ -24,3 +24,4 @@ flutter:
   assets:
     - assets/images/caregrid_logo.png
     - assets/images/caregrid_logo.jpg
+
