@@ -77,7 +77,7 @@ class WorkflowAPI(APIView):
         action=request.data.get('action')
         if not isinstance(action,str): raise NotFound('Unknown action.')
         result = handler.perform(ctx,action,request.data.get('record_id'),request.data,request.FILES)
-        if module == 'food' and action in ('create', 'edit', 'cancel'):
+        if module == 'food' and action in ('create', 'edit', 'cancel', 'suspend', 'resume'):
             return Response({'ok': True, 'record_id': str(result.pk)})
         return Response({'ok':True})
 

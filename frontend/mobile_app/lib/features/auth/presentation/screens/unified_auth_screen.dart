@@ -16,7 +16,6 @@ class UnifiedAuthScreen extends StatefulWidget {
   final SubmitRegistration? onLiveSignup;
   final Future<void> Function(bool remember)? onGoogleSignIn;
   final VoidCallback? onCancelGoogle;
-  final VoidCallback? onOfficerPortal;
   final bool busy;
   final String? error;
   final bool allowDemoPreview;
@@ -27,7 +26,6 @@ class UnifiedAuthScreen extends StatefulWidget {
       this.onLiveSignup,
       this.onGoogleSignIn,
       this.onCancelGoogle,
-      this.onOfficerPortal,
       this.busy = false,
       this.error,
       this.allowDemoPreview = false});
@@ -226,7 +224,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           };
 
     final headerSubtitle = !_isSignup
-        ? 'Access your personal or partner workspace'
+        ? 'Sign in with your registered account'
         : switch (_signupStep) {
             0 => _live
                 ? 'Complete your application and upload documents'
@@ -320,7 +318,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                     children: [
                       Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() => _isSignup = false),
+                          onTap: widget.busy ? null : () => setState(() => _isSignup = false),
                           child: AnimatedContainer(
                             duration: MediaQuery.disableAnimationsOf(context)
                                 ? Duration.zero
@@ -347,7 +345,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                       ),
                       Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() {
+                          onTap: widget.busy ? null : () => setState(() {
                             _isSignup = true;
                             _signupStep = 0;
                           }),
@@ -551,7 +549,8 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                     icon: Icon(
                         _obscure ? Icons.visibility_off : Icons.visibility,
                         size: 20),
-                    onPressed: () => setState(() => _obscure = !_obscure),
+                    tooltip: _obscure ? 'Show password' : 'Hide password',
+                onPressed: widget.busy ? null : () => setState(() => _obscure = !_obscure),
                   ),
                 ],
               ),
@@ -640,7 +639,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           const SizedBox(height: 12),
           Center(
             child: GestureDetector(
-              onTap: () => setState(() => _isSignup = false),
+              onTap: widget.busy ? null : () => setState(() => _isSignup = false),
               child: const Text.rich(
                 TextSpan(
                   text: 'Already have an account? ',
@@ -971,7 +970,7 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
   }
 
   Widget _buildLoginForm() {
-    return Form(
+    return AutofillGroup(child: Form(
       key: _loginFormKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -979,23 +978,35 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
           TextFormField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autocorrect: false,
+            enabled: !widget.busy,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
             decoration: const InputDecoration(
-              labelText: 'Email Address',
+              labelText: 'Email address',
               prefixIcon: Icon(Icons.email_outlined),
             ),
             validator: (v) =>
-                (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                (v == null || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim()))
+                    ? 'Enter a valid email address' : null,
           ),
           const SizedBox(height: 14),
           TextFormField(
             controller: _passCtrl,
             obscureText: _obscure,
+            enabled: !widget.busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _handleSignIn(),
             decoration: InputDecoration(
               labelText: 'Password',
               prefixIcon: const Icon(Icons.lock_outline),
               suffixIcon: IconButton(
                 icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
-                onPressed: () => setState(() => _obscure = !_obscure),
+                tooltip: _obscure ? 'Show password' : 'Hide password',
+                onPressed: widget.busy ? null : () => setState(() => _obscure = !_obscure),
               ),
             ),
             validator: (v) =>
@@ -1025,27 +1036,26 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
             ),
           CheckboxListTile(
             value: _keepSignedIn,
-            onChanged: (v) => setState(() => _keepSignedIn = v ?? true),
+            onChanged: widget.busy ? null : (v) => setState(() => _keepSignedIn = v ?? false),
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: CareGridPalette.primary,
             title: Text(
                 _live
-                    ? 'Keep me signed in securely'
+                    ? 'Keep me signed in'
                     : 'Demo session (not saved across restarts)',
                 style: const TextStyle(
                     fontSize: 13, color: CareGridPalette.secondaryText)),
           ),
           const SizedBox(height: 12),
           if (_live) ...[
-            const Text(
-                'Use your approved CareGrid account. Pending applications can be tracked through the unified web gateway. Membership staff use the web portal.'),
             if (widget.error != null)
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(widget.error!,
-                      style: const TextStyle(color: CareGridPalette.danger))),
-            if (widget.busy) const Center(child: CircularProgressIndicator()),
+                      style: TextStyle(color: widget.onCancelGoogle != null
+                          ? CareGridPalette.secondaryText : CareGridPalette.danger))),
+            if (widget.busy) const LinearProgressIndicator(),
           ],
           FilledButton(
             onPressed: widget.busy ? null : _handleSignIn,
@@ -1056,27 +1066,45 @@ class _UnifiedAuthScreenState extends State<UnifiedAuthScreen> {
                   borderRadius: BorderRadius.circular(14)),
             ),
             child: const Text(
-              'Sign In & Launch Portal',
+              'Sign in',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
           ),
           if (_live && widget.onGoogleSignIn != null) ...[
-            const SizedBox(height: 10),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Row(children: [
+                Expanded(child: Divider()),
+                Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('or')),
+                Expanded(child: Divider()),
+              ]),
+            ),
             OutlinedButton(
+              key: const Key('google-sign-in'),
               onPressed: widget.busy ? null : () => widget.onGoogleSignIn!(_keepSignedIn),
-              child: const Text('Continue with Google'),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF1F1F1F),
+                side: const BorderSide(color: Color(0xFF747775)),
+                minimumSize: const Size.fromHeight(48),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Image.asset('assets/images/google-g-logo.png',
+                  key: const Key('google-sign-in-logo'), width: 20, height: 20,
+                  fit: BoxFit.contain, excludeFromSemantics: true),
+                const SizedBox(width: 12),
+                const Flexible(child: Text('Continue with Google',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500))),
+              ]),
             ),
           ],
-          if (_live && widget.onOfficerPortal != null)
-            TextButton.icon(
-              onPressed: widget.busy ? null : widget.onOfficerPortal,
-              icon: const Icon(Icons.open_in_new, size: 18),
-              label: const Text('NGO officer portal'),
-            ),
           if (_live && widget.onCancelGoogle != null)
             TextButton(onPressed: widget.onCancelGoogle, child: const Text('Cancel Google sign-in')),
         ],
       ),
-    );
+    ));
   }
 }

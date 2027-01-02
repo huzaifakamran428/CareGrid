@@ -15,6 +15,7 @@ class FoodListing(models.Model):
     submission_digest = models.CharField(max_length=64, blank=True)
     version = models.PositiveIntegerField(default=1)
     withdrawal_reason = models.CharField(max_length=500, blank=True)
+    suspension_reason = models.CharField(max_length=500, blank=True)
     quantity = models.PositiveIntegerField()
     unit = models.CharField(max_length=30)
     pickup_address = models.CharField(max_length=300)

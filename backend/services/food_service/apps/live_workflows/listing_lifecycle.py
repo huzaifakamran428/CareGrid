@@ -1,4 +1,4 @@
-"""Publish, correct and withdraw listings without rewriting collection history."""
+"""Publish, manage and withdraw listings without rewriting collection history."""
 from datetime import timezone as dt_zone
 
 from django.contrib.auth import get_user_model
@@ -89,6 +89,26 @@ def change(ctx, obj, action, data):
     if integer(data, 'version', maximum=2147483647) != obj.version:
         raise ValidationError('Listing changed. Refresh before trying again.')
 
+    if action in ('suspend', 'resume'):
+        if obj.expires_at <= timezone.now():
+            raise ValidationError('Expired listings cannot be suspended or resumed.')
+        if action == 'suspend':
+            if obj.suspension_reason:
+                raise ValidationError('This listing is already suspended.')
+            obj.suspension_reason = text(data, 'reason', 500)
+            message = (f'{obj.title}: listing suspended. Approved pickups remain valid; '
+                       f'new requests and approvals are paused. Reason: {obj.suspension_reason}')
+        else:
+            if not obj.suspension_reason:
+                raise ValidationError('This listing is not suspended.')
+            obj.suspension_reason = ''
+            message = f'{obj.title}: listing resumed; remaining stock is available for collection.'
+        obj.version += 1
+        obj.save(update_fields=['suspension_reason', 'version'])
+        notify_affected(obj, message)
+        audit(ctx, 'food.' + action, obj)
+        return obj
+
     totals = stock_snapshot(obj)
     open_bookings = obj.collection_requests.filter(status__in=('requested', 'approved')).exists()
     if action == 'cancel':
@@ -96,11 +116,12 @@ def change(ctx, obj, action, data):
         if error:
             raise ValidationError(error)
         obj.withdrawal_reason = text(data, 'reason', 500)
+        obj.suspension_reason = ''
         # Keep already-collected lots available for distribution. The withdrawal
         # reason closes remaining offer stock; historical collected lots stay valid.
         obj.status = 'collected' if totals['collected'] else 'cancelled'
         message = f'{obj.title}: listing withdrawn. {obj.withdrawal_reason}'
-    else:
+    elif action == 'edit':
         if obj.expires_at <= timezone.now():
             raise ValidationError('Expired listings cannot be edited.')
         values = listing_values(data, existing=obj)
@@ -116,6 +137,8 @@ def change(ctx, obj, action, data):
         for name, value in values.items():
             setattr(obj, name, value)
         message = f'{obj.title}: listing updated; offered quantity {obj.quantity} {obj.unit}.'
+    else:
+        raise ValidationError('Invalid listing management action.')
 
     obj.version += 1
     obj.save()
