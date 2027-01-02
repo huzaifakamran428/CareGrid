@@ -8,6 +8,7 @@ from mobile_api.eligibility import require_eligible, today, LOCAL
 from mobile_api.workflow_common import require, audit, notice
 from .models import FoodAllocation, FoodCollectionLot, FoodListing, FoodHandover
 from .planner_inputs import assigned_today, UNITS
+from .assignment_history import assignment_message
 
 @transaction.atomic
 def assign(ctx, listing_id, lot_id, person_id, quantity):
@@ -38,5 +39,6 @@ def assign(ctx, listing_id, lot_id, person_id, quantity):
         raise ValidationError("Quantity exceeds available stock or outstanding need.")
     allocation=FoodAllocation.objects.create(listing=listing,collection_lot=lot,food_need=need,beneficiary=person.user,quantity=quantity,assigned_by=ctx.user)
     audit(ctx,"food.allocate",allocation)
-    notice(person.user,"Your NGO assigned food assistance: "+listing.title)
+    notice(person.user, assignment_message(allocation, ngo),
+           workflow_link=f"/workflows/?module=food#assignment-{allocation.pk}")
     return allocation

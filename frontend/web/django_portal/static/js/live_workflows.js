@@ -75,7 +75,9 @@
     byId('live-list').replaceChildren(elem('p','Loading records…'));
     byId('live-forms').replaceChildren();
     try {
-      const result=await request(module+'/');
+      const assignment = module === 'food' && /^#assignment-\d+$/.test(location.hash)
+        ? '?assignment=' + location.hash.slice(12) : '';
+      const result=await request(module+'/' + assignment);
       if(seq!==serial)return;
       const heading = byId('live-title');
       heading.textContent = fixedModule ? ({
@@ -92,9 +94,9 @@
         const dl=elem('dl',null,'row small mb-3');
         for(const [k,v] of Object.entries(r.details)){dl.append(elem('dt',k,'col-sm-4'),elem('dd',v,'col-sm-8'));}
         card.append(dl);
-        if(module === 'food') card.id = 'offer-' + r.id;
+        if(module === 'food') card.id = r.anchor || ('offer-' + r.id);
         if(module === 'notifications' && r.link) {
-          const link = elem('a','View pickup window','btn btn-cg-primary');
+          const link = elem('a',r.link_label || 'View pickup window','btn btn-cg-primary');
           link.href = r.link;
           card.append(link);
         }
@@ -107,7 +109,7 @@
         return card;
       });
       byId('live-list').replaceChildren(...(cards.length?cards:[elem('p','No records yet.','cg-card text-muted p-4 text-center')]));
-      if(module === 'food' && /^#offer-\d+$/.test(location.hash)) {
+      if(module === 'food' && /^#(?:offer|assignment)-\d+$/.test(location.hash)) {
         const offer = byId(location.hash.slice(1));
         if (offer) {
           offer.tabIndex = -1;
