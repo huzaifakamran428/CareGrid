@@ -30,6 +30,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('All services'), 200,
         scrollable: find.byType(Scrollable).first);
+    // A cached ListView child may be built but still below the visible viewport.
+    await tester.ensureVisible(find.text('All services'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('All services'));
     await tester.pumpAndSettle();
     expect(find.text('Food listings'), findsOneWidget);
