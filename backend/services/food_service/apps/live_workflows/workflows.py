@@ -54,6 +54,20 @@ def listing_fields(obj=None, *, quantity_only=False):
     return fields
 
 
+def booking_details(obj):
+    """Expose decisions only inside the existing listing/tenant scope."""
+    details = {}
+    for req in obj.collection_requests.select_related('ngo').order_by('-created_at', '-pk'):
+        pickup = (req.proposed_pickup_at or obj.pickup_from)
+        when = pickup.astimezone(LOCAL).strftime('%d %b %Y %H:%M PKT') if pickup else 'Arrange with NGO'
+        details[f'Incoming NGO request #{req.pk}'] = (
+            f'{req.ngo.full_name} | {req.requested_quantity} requested | {when} | '
+            f'{req.status.title()} | {req.approved_quantity} approved'
+            + (f' | Reason: {req.close_reason}' if req.close_reason else '')
+        )
+    return details
+
+
 def load(ctx):
     if ctx.role=='beneficiary':
         assignments=FoodAllocation.objects.filter(listing__ngo=ctx.ngo,beneficiary=ctx.user).select_related('listing').order_by('-created_at')[:100]
@@ -83,7 +97,8 @@ def load(ctx):
 
         pending_options = choice_options(
             pending,
-            lambda r: f'#{r.pk} - {r.requested_quantity} requested',
+            lambda r: f'#{r.pk} - {r.ngo.full_name}: {r.requested_quantity} requested' +
+                (f' at {r.proposed_pickup_at.astimezone(LOCAL):%d %b %H:%M} PKT' if r.proposed_pickup_at else ''),
         )
 
         approved_options = choice_options(
@@ -182,7 +197,8 @@ def load(ctx):
             'Reserved portions':totals['reserved'],
             'Missed pickups awaiting closure':len(approved_options) if not active else 0,
             'Collected portions':totals['collected'],
-            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (PKT)':obj.expires_at.astimezone(LOCAL).strftime('%d %b %Y %H:%M'),'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status in ('available','approved') and not active else obj.status))},actions))
+            'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (PKT)':obj.expires_at.astimezone(LOCAL).strftime('%d %b %Y %H:%M'),'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,
+            **(booking_details(obj) if ctx.role in ('restaurant', 'ngo', 'admin') else {}),'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status in ('available','approved') and not active else obj.status))},actions))
     return page('Food redistribution',forms,rows,'List surplus food and coordinate collection within your NGO.')
 
 @transaction.atomic

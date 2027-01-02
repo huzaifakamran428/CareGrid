@@ -166,10 +166,10 @@ def event(request, actor, kind, quantity):
 
 
 def notify_participants(listing, request, message):
-    notice(listing.restaurant, message)
+    notice(listing.restaurant, message, workflow_link=f"/workflows/?module=food#offer-{listing.pk}")
 
     if request.requester_id != listing.restaurant_id:
-        notice(request.requester, message)
+        notice(request.requester, message, workflow_link=f"/account/?section=food#offer-{listing.pk}")
 
 
 def execute_stock_action(ctx, action, listing, data):
@@ -275,7 +275,8 @@ def execute_stock_action(ctx, action, listing, data):
             note=note,
         )
 
-        notice(listing.restaurant, f"Collection requested: {listing.title}")
+        notice(listing.restaurant, f"Collection requested: {listing.title}",
+               workflow_link=f"/workflows/?module=food#offer-{listing.pk}")
         audit(ctx, "food.request", request)
 
         return request
@@ -301,12 +302,16 @@ def execute_stock_action(ctx, action, listing, data):
                 )
                 if quantity != request.approved_quantity:
                     raise ValidationError("Approval retry quantity differs.")
+            if action == "reject" and text(data, "reason", 500) != request.close_reason:
+                raise ValidationError("Rejection retry reason differs.")
             return request
 
         if request.status != "requested":
             raise ValidationError("Request is no longer pending.")
 
         if action == "approve":
+            if request.proposed_pickup_at and request.proposed_pickup_at <= now:
+                raise ValidationError("Proposed pickup time has passed.")
             totals = stock_snapshot(listing)
 
             quantity = quantity_from(
@@ -360,7 +365,9 @@ def execute_stock_action(ctx, action, listing, data):
         notify_participants(
             listing,
             request,
-            f"{listing.title}: collection {request.status}",
+            (f"{listing.title}: collection {request.status}; booking #{request.pk}. "
+             + (f"{request.approved_quantity} {listing.unit} reserved." if action == "approve"
+                else f"Reason: {request.close_reason}")),
         )
 
         audit(ctx, "food." + action, request)
