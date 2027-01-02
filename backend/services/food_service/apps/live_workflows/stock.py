@@ -38,6 +38,9 @@ STOCK_ACTIONS = {
     "collect",
     "cancel_request",
     "missed",
+    "invite",
+    "accept_invitation",
+    "decline_invitation",
 }
 
 
@@ -115,10 +118,13 @@ def sync_listing_status(listing):
     listing.save(update_fields=["status"])
 
 
-def request_for_action(listing, data, statuses):
+def request_for_action(listing, data, statuses, *, direction=None):
     qs = listing.collection_requests.select_for_update().filter(
         ngo_id=listing.ngo_id
     )
+
+    if direction:
+        qs = qs.filter(direction=direction)
 
     request_id = data.get("request_id")
 
@@ -195,7 +201,7 @@ def execute_stock_action(ctx, action, listing, data):
 
         if key is not None:
             existing = listing.collection_requests.filter(
-                request_key=key
+                request_key=key, direction="request"
             ).first()
 
             if existing:
@@ -253,6 +259,7 @@ def execute_stock_action(ctx, action, listing, data):
         if key is None:
             existing = listing.collection_requests.filter(
                 requester=ctx.user,
+                direction="request",
                 status="requested",
                 requested_quantity=quantity,
                 note=note,
@@ -281,35 +288,44 @@ def execute_stock_action(ctx, action, listing, data):
 
         return request
 
-    if action in ("approve", "reject"):
+    if action == "invite":
         require(ctx, "restaurant", write=True)
+        from .invitations import invite
+        return invite(ctx, listing, data)
 
-        if listing.restaurant_id != ctx.user.pk:
+    if action in ("approve", "reject", "accept_invitation", "decline_invitation"):
+        invitation = action in ("accept_invitation", "decline_invitation")
+        approving = action in ("approve", "accept_invitation")
+        require(ctx, "ngo" if invitation else "restaurant", write=True)
+
+        if not invitation and listing.restaurant_id != ctx.user.pk:
             raise ValidationError("Restaurant does not own the listing.")
 
         request = request_for_action(
             listing,
             data,
-            ("requested",),
+            ("requested",), direction="invitation" if invitation else "request",
         )
+        if invitation and request.requester_id != ctx.user.pk:
+            raise ValidationError("Invitation belongs to another recipient.")
 
-        target = "approved" if action == "approve" else "rejected"
+        target = "approved" if approving else "rejected"
 
         if request.status == target:
-            if action == "approve":
+            if approving:
                 quantity = quantity_from(
                     data, "approved_quantity", request.approved_quantity
                 )
                 if quantity != request.approved_quantity:
                     raise ValidationError("Approval retry quantity differs.")
-            if action == "reject" and text(data, "reason", 500) != request.close_reason:
+            if not approving and text(data, "reason", 500) != request.close_reason:
                 raise ValidationError("Rejection retry reason differs.")
             return request
 
         if request.status != "requested":
             raise ValidationError("Request is no longer pending.")
 
-        if action == "approve":
+        if approving:
             if request.proposed_pickup_at and request.proposed_pickup_at <= now:
                 raise ValidationError("Proposed pickup time has passed.")
             totals = stock_snapshot(listing)
@@ -366,7 +382,7 @@ def execute_stock_action(ctx, action, listing, data):
             listing,
             request,
             (f"{listing.title}: collection {request.status}; booking #{request.pk}. "
-             + (f"{request.approved_quantity} {listing.unit} reserved." if action == "approve"
+             + (f"{request.approved_quantity} {listing.unit} reserved." if approving
                 else f"Reason: {request.close_reason}")),
         )
 

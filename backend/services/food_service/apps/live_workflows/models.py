@@ -72,6 +72,7 @@ class CollectionRequest(models.Model):
         on_delete=models.PROTECT,
         related_name='collection_requests',
     )
+    direction = models.CharField(max_length=12, default="request", choices=[("request", "NGO request"), ("invitation", "Restaurant invitation")])
     requested_quantity = models.PositiveIntegerField()
     approved_quantity = models.PositiveIntegerField(default=0)
     collected_quantity = models.PositiveIntegerField(default=0)
@@ -111,6 +112,10 @@ class CollectionRequest(models.Model):
             models.UniqueConstraint(
                 fields=['listing', 'request_key'],
                 name='food_request_unique_retry_key',
+            ),
+            models.UniqueConstraint(
+                fields=["listing", "ngo"], condition=models.Q(direction="invitation"),
+                name="food_unique_ngo_invitation",
             ),
         ]
 
