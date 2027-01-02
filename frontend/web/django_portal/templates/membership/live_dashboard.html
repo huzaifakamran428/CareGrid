@@ -19,7 +19,7 @@
   {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}">{{ message }}</div>{% endfor %}
   <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Membership sections">
     <a href="{% url 'security_preferences' %}" class="btn btn-cg-outline"><i class="bi bi-shield-lock me-2" aria-hidden="true"></i>Security</a>
-    <a href="{% url 'ngo_administrators'}" class="btn btn-cg-primary"><i class="bi bi-person-gear me-2"></i>NGO administrators</a><a href="#cg-license-registry" class="btn btn-cg-outline">License registry</a><a href="#cg-requests" class="btn btn-cg-outline">Registration requests</a><a href="#cg-register-ngo" class="btn btn-cg-outline">Register NGO</a><a href="#cg-license-registry" class="btn btn-cg-outline" id="restrictedFilter">Suspended / blocked</a>
+    <a href="{% url 'ngo_administrators' %}" class="btn btn-cg-primary"><i class="bi bi-person-gear me-2"></i>NGO administrators</a><a href="#cg-license-registry" class="btn btn-cg-outline">License registry</a><a href="#cg-requests" class="btn btn-cg-outline">Registration requests</a><a href="#cg-register-ngo" class="btn btn-cg-outline">Register NGO</a><a href="#cg-license-registry" class="btn btn-cg-outline" id="restrictedFilter">Suspended / blocked</a>
   </nav>
   <div class="row g-4">
     <section class="col-12" id="cg-requests"><div class="cg-card p-4">
