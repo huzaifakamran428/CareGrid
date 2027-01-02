@@ -15,6 +15,7 @@ from .models import (
 from django.core.exceptions import ValidationError as ModelValidationError
 from django.db.models import Sum
 from .listing_lifecycle import EDITABLE_STATES, change, publish
+from .invitations import recipient_for
 from .manual_allocation import assign as assign_lot
 from .stock import (
     STOCK_ACTIONS,
@@ -60,7 +61,8 @@ def booking_details(obj):
     for req in obj.collection_requests.select_related('ngo').order_by('-created_at', '-pk'):
         pickup = (req.proposed_pickup_at or obj.pickup_from)
         when = pickup.astimezone(LOCAL).strftime('%d %b %Y %H:%M PKT') if pickup else 'Arrange with NGO'
-        details[f'Incoming NGO request #{req.pk}'] = (
+        direction = "Outgoing restaurant invitation" if req.direction == "invitation" else "Incoming NGO request"
+        details[f"{direction} #{req.pk}"] = (
             f'{req.ngo.full_name} | {req.requested_quantity} requested | {when} | '
             f'{req.status.title()} | {req.approved_quantity} approved'
             + (f' | Reason: {req.close_reason}' if req.close_reason else '')
@@ -96,9 +98,14 @@ def load(ctx):
         ).select_related('requester')
 
         pending_options = choice_options(
-            pending,
+            pending.filter(direction="request"),
             lambda r: f'#{r.pk} - {r.ngo.full_name}: {r.requested_quantity} requested' +
                 (f' at {r.proposed_pickup_at.astimezone(LOCAL):%d %b %H:%M} PKT' if r.proposed_pickup_at else ''),
+        )
+
+        invitation_options = choice_options(
+            pending.filter(direction="invitation"),
+            lambda r: f'#{r.pk} - {r.requested_quantity} invited',
         )
 
         approved_options = choice_options(
@@ -109,10 +116,10 @@ def load(ctx):
         if ctx.role == 'restaurant' and obj.status in EDITABLE_STATES and not obj.withdrawal_reason:
             version = {'name': 'version', 'kind': 'hidden', 'value': str(obj.version), 'required': True}
             if active:
-                quantity_only = bool(pending_options or approved_options or totals['collected'])
+                quantity_only = bool(pending_options or invitation_options or approved_options or totals['collected'])
                 actions.append(form('edit', 'Update quantity' if quantity_only else 'Update listing',
                                     listing_fields(obj, quantity_only=quantity_only)))
-            if active and not pending_options and not approved_options:
+            if active and not pending_options and not invitation_options and not approved_options:
                 actions.append(form('cancel', 'Withdraw listing', [
                     field('reason', 'Withdrawal reason'), version,
                 ]))
@@ -127,6 +134,28 @@ def load(ctx):
                 field('proposed_pickup_at', 'Proposed pickup (PKT)', 'datetime',
                       required=False),
                 field('note', 'Pickup note', required=False),
+            ]))
+
+        if ctx.role == 'restaurant' and active and totals['available'] > 0:
+            recipient = recipient_for(obj)
+            if recipient and not obj.collection_requests.filter(direction='invitation', ngo=recipient.ngo).exists():
+                actions.append(form('invite', 'Invite nearby NGO', [
+                    field('ngo_id', 'Eligible NGO', 'select', options=[{
+                        'value': str(recipient.ngo_id), 'label': recipient.ngo.full_name,
+                    }]),
+                    field('quantity', 'Invited portions', 'number'),
+                    field('proposed_pickup_at', 'Pickup time (PKT)', 'datetime'),
+                    field('note', 'Pickup note', required=False),
+                ]))
+
+        if ctx.role == 'ngo' and ctx.can_manage and invitation_options:
+            if active and totals['available'] > 0:
+                actions.append(form('accept_invitation', 'Accept invitation', [
+                    field('request_id', 'Invitation', 'select', options=invitation_options),
+                ]))
+            actions.append(form('decline_invitation', 'Decline invitation', [
+                field('request_id', 'Invitation', 'select', options=invitation_options),
+                field('reason', 'Decline reason'),
             ]))
 
         if ctx.role == 'restaurant' and pending_options:
@@ -151,7 +180,7 @@ def load(ctx):
                 field('reason', 'Reason for partial pickup', required=False),
             ]))
 
-        booking_options = pending_options + (approved_options if active else [])
+        booking_options = pending_options + invitation_options + (approved_options if active else [])
 
         if (
             ctx.role in ('ngo', 'restaurant')
