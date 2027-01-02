@@ -105,9 +105,9 @@ def audit(ctx, action, obj, *, target_ngo=None):
         action=action, record=str(obj.pk),
     )
 
-def notice(user,text):
+def notice(user,text,*,workflow_link=""):
     from services.notification_service.apps.live_workflows.models import Notice
-    Notice.objects.create(recipient=user,text=text[:300])
+    Notice.objects.create(recipient=user,text=text[:300],workflow_link=workflow_link)
 
 def beneficiary_card_required(ctx):
     b=Beneficiary.objects.filter(user=ctx.user,account_status='active',card_status='active',digital_id__isnull=False,issued_at__isnull=False,expires_at__gte=timezone.localdate()).exclude(digital_id='').first()

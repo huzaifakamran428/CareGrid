@@ -23,6 +23,9 @@ def load(ctx):
         row = record(item, item.text, details, actions)
         if item.listing_id and item.listing.expires_at > now and item.listing.status == "available":
             row["link"] = item.link
+        elif item.workflow_link:
+            row["link"] = item.workflow_link
+            row["link_label"] = "View food record"
         records.append(row)
     return page("Notifications", [], records)
 
