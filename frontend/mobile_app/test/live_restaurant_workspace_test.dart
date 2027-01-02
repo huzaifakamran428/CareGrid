@@ -100,6 +100,15 @@ void main() {
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
     expect(find.text('test@example.test'), findsOneWidget);
+    await tester.tap(find.byTooltip('Security Preferences'));
+    await tester.pumpAndSettle();
+    expect(find.text('Account security'), findsOneWidget);
+    expect(find.text('Verified email'), findsOneWidget);
+    expect(find.text('Two-step verification'), findsOneWidget);
+    expect(find.byKey(const Key('open-security-preferences')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Restaurant account'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     api.close();
@@ -169,4 +178,77 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     api.close();
   });
+  testWidgets('suspend and resume use server actions and keep hidden version data', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() { tester.view.resetPhysicalSize(); tester.view.resetDevicePixelRatio(); });
+    var suspended = false;
+    var version = 1;
+    final submissions = <Map<String, dynamic>>[];
+    final api = MobileApi(baseUrl: 'https://caregrid.example/api/mobile/v1',
+      client: MockClient((request) async {
+        if (request.method == 'POST') {
+          final data = jsonDecode(request.body) as Map<String, dynamic>;
+          submissions.add(data);
+          suspended = data['action'] == 'suspend';
+          version++;
+          return http.Response('{"ok":true,"record_id":"1"}', 200);
+        }
+        final record = listing('Test rice');
+        final details = record['details'] as Map;
+        details['Status'] = suspended ? 'suspended' : 'available';
+        details['Available portions'] = suspended ? '0' : '12';
+        details['Suspension reason'] = suspended ? 'Kitchen maintenance' : '';
+        record['actions'] = [
+          {
+            'action': suspended ? 'resume' : 'suspend',
+            'label': suspended ? 'Resume listing' : 'Suspend listing',
+            'fields': [
+              if (!suspended) {'name': 'reason', 'kind': 'text', 'label': 'Suspension reason', 'required': true},
+              {'name': 'version', 'kind': 'hidden', 'value': '$version', 'required': true},
+            ],
+          },
+        ];
+        return http.Response(jsonEncode({'forms': [createSpec()], 'records': [record]}), 200);
+      }));
+    await api.restore();
+    await tester.pumpWidget(MaterialApp(theme: CareGridTheme.light, home: LiveRestaurantWorkspace(
+      api: api, profile: const {'full_name': 'Test restaurant'}, onRefresh: () async {}, onSignOut: () async {},
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Listings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test rice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Suspend listing'));
+    await tester.pumpAndSettle();
+    expect(find.text('version'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Suspend listing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Required'), findsOneWidget);
+    expect(submissions, isEmpty);
+    await tester.enterText(find.byType(TextFormField), 'Kitchen maintenance');
+    await tester.tap(find.widgetWithText(FilledButton, 'Suspend listing'));
+    await tester.pumpAndSettle();
+    expect(submissions.single, {'action': 'suspend', 'record_id': '1', 'reason': 'Kitchen maintenance', 'version': '1'});
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Suspended'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test rice'), findsOneWidget);
+    await tester.tap(find.text('Test rice'));
+    await tester.pumpAndSettle();
+    expect(find.text('New requests and approvals are paused. Existing approved pickups remain valid.'), findsOneWidget);
+    await tester.tap(find.text('Resume listing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Resume listing'));
+    await tester.pumpAndSettle();
+    expect(submissions.last, {'action': 'resume', 'record_id': '1', 'version': '2'});
+    expect(find.text('Test rice'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test rice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.close();
+  });
+
 }

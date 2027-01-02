@@ -336,7 +336,6 @@ class _LiveBeneficiaryWorkspaceState extends State<LiveBeneficiaryWorkspace>
       return UnifiedAuthScreen(
         onAuthenticated: widget.onDemoAuthenticated ?? (_) {},
         onLiveSignIn: _beginLogin,
-        onOfficerPortal: _openOfficerPortal,
         onLiveSignup: _api.signup,
         onGoogleSignIn: _googleAvailable ? _beginGoogleLogin : null,
         onCancelGoogle: _googleWaiting ? _cancelGoogle : null,

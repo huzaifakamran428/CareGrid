@@ -40,6 +40,8 @@ def invite(ctx, listing, data):
                 and existing.proposed_pickup_at == pickup and existing.note == note):
             return existing
         raise ValidationError("An invitation already exists for this offer and NGO.")
+    if listing.suspension_reason:
+        raise ValidationError("This listing is suspended. No new invitations are allowed.")
     if pickup <= timezone.now() or pickup >= listing.expires_at or (
             listing.pickup_from and pickup < listing.pickup_from):
         raise ValidationError("Choose a future pickup within the listing window.")

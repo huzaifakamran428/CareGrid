@@ -242,3 +242,90 @@ class RestaurantListingTests(TestCase):
         self.assertEqual((totals["collected"], totals["available"]), (4, 26))
         self.client.force_authenticate(self.restaurant)
         self.assertEqual(self.client.get("/api/mobile/v1/workflows/aid/", {"person": 1}).status_code, 403)
+
+    def test_suspend_resume_preserves_confirmed_pickups_and_version(self):
+        from services.food_service.apps.live_workflows.models import FoodServiceArea
+
+        FoodServiceArea.objects.create(ngo=self.ngo, name="Local", center_latitude=31.5,
+            center_longitude=74.3, radius_km=5, created_by=self.manager)
+        listing = self.publish()
+        self.post(self.manager, 'request', listing=listing, quantity=8)
+        approved = listing.collection_requests.get()
+        self.post(self.restaurant, 'approve', listing=listing, request_id=approved.pk)
+        key = str(uuid4())
+        self.post(self.manager, 'request', listing=listing, quantity=4, request_key=key)
+        pending = listing.collection_requests.get(request_key=key)
+
+        self.post(self.other, 'suspend', listing=listing, version=1, reason='Closed', expected=404)
+        self.post(self.manager, 'suspend', listing=listing, version=1, reason='Closed', expected=403)
+        self.post(self.restaurant, 'suspend', listing=listing, version=1, reason='', expected=400)
+        self.post(self.restaurant, 'suspend', listing=listing, version=1, reason='Kitchen temporarily closed')
+        listing.refresh_from_db()
+        self.assertEqual((listing.version, listing.suspension_reason), (2, 'Kitchen temporarily closed'))
+        self.assertEqual((stock_snapshot(listing)['reserved'], stock_snapshot(listing)['available']), (8, 0))
+        row = self.records(self.restaurant)[0]
+        self.assertEqual(row['details']['Status'], 'suspended')
+        self.assertIn('resume', {a['action'] for a in row['actions']})
+        self.assertNotIn('suspend', {a['action'] for a in row['actions']})
+        self.assertNotIn('approve', {a['action'] for a in row['actions']})
+        self.assertNotIn('request', {a['action'] for a in self.records(self.manager)[0]['actions']})
+
+        # Stale retries and cross-role actions cannot change the state.
+        self.post(self.restaurant, 'suspend', listing=listing, version=1, reason='Retry', expected=400)
+        self.post(self.other, 'resume', listing=listing, version=2, expected=404)
+        self.post(self.manager, 'resume', listing=listing, version=2, expected=403)
+        self.post(self.restaurant, 'resume', listing=listing, version=1, expected=400)
+        self.post(self.manager, 'request', listing=listing, quantity=1, expected=400)
+        self.post(self.restaurant, 'approve', listing=listing, request_id=pending.pk, expected=400)
+        self.post(self.restaurant, 'invite', listing=listing, ngo_id=self.ngo.pk, quantity=1,
+                  proposed_pickup_at=(timezone.now()+timedelta(minutes=30)).isoformat(), expected=400)
+
+        # An exact request retry returns the original request rather than adding stock.
+        self.post(self.manager, 'request', listing=listing, quantity=4, request_key=key)
+        self.assertEqual(listing.collection_requests.count(), 2)
+        # Existing commitments can still be completed, but released stock stays paused.
+        self.post(self.manager, 'collect', listing=listing, request_id=approved.pk)
+        listing.refresh_from_db()
+        approved.refresh_from_db()
+        self.assertEqual(approved.collection_lot.quantity, 8)
+        self.assertEqual(stock_snapshot(listing)['available'], 0)
+        self.assertEqual(self.records(self.restaurant)[0]['details']['Status'], 'suspended')
+        self.post(self.restaurant, 'resume', listing=listing, version=2)
+        listing.refresh_from_db()
+        self.assertEqual((listing.version, listing.suspension_reason), (3, ''))
+        self.assertEqual(stock_snapshot(listing)['available'], 22)
+        self.post(self.restaurant, 'approve', listing=listing, request_id=pending.pk)
+        self.assertEqual(stock_snapshot(listing)['reserved'], 4)
+        for action in ('suspend', 'resume'):
+            self.assertEqual(WorkflowAudit.objects.filter(action='food.'+action).count(), 1)
+        self.assertEqual(Notice.objects.filter(recipient=self.manager, text__contains='listing suspended').count(), 1)
+
+    def test_suspended_invitation_and_expiry_are_enforced(self):
+        from services.food_service.apps.live_workflows.models import FoodServiceArea
+        from unittest.mock import patch
+
+        FoodServiceArea.objects.create(ngo=self.ngo, name="Local", center_latitude=31.5,
+            center_longitude=74.3, radius_km=5, created_by=self.manager)
+        listing = self.publish()
+        self.post(self.restaurant, 'invite', listing=listing, ngo_id=self.ngo.pk, quantity=5,
+                  proposed_pickup_at=(timezone.now()+timedelta(minutes=30)).isoformat())
+        invitation = listing.collection_requests.get()
+        self.post(self.restaurant, 'suspend', listing=listing, version=1, reason='Temporarily paused')
+        self.post(self.manager, 'accept_invitation', listing=listing, request_id=invitation.pk, expected=400)
+        self.post(self.manager, 'decline_invitation', listing=listing, request_id=invitation.pk, reason='Unavailable')
+        listing.refresh_from_db()
+        self.assertEqual(stock_snapshot(listing)['available'], 0)
+        with patch.object(timezone, 'now', return_value=listing.expires_at):
+            self.post(self.restaurant, 'resume', listing=listing, version=2, expected=400)
+            row = self.records(self.restaurant)[0]
+            self.assertEqual(row['details']['Status'], 'expired')
+            self.assertNotIn('resume', {a['action'] for a in row['actions']})
+
+    def test_withdraw_suspended_offer_without_bookings(self):
+        listing = self.publish()
+        self.post(self.restaurant, 'suspend', listing=listing, version=1, reason='Paused')
+        self.post(self.restaurant, 'cancel', listing=listing, version=2, reason='No food left')
+        listing.refresh_from_db()
+        self.assertEqual(listing.suspension_reason, '')
+        self.assertEqual(self.records(self.restaurant)[0]['details']['Status'], 'withdrawn')
+        self.post(self.restaurant, 'resume', listing=listing, version=3, expected=400)

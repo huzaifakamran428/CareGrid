@@ -1,11 +1,11 @@
 import 'package:caregrid_mobile/core/widgets/header_surface.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_motion.dart';
-import 'package:caregrid_mobile/core/widgets/delivery_route.dart';
 import 'package:caregrid_mobile/core/widgets/caregrid_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/network/mobile_api.dart';
 import '../../../restaurant/presentation/screens/food_listing_form.dart';
+import '../../../auth/presentation/screens/account_security_screen.dart';
 
 /// Open a server-authorized action. Full food listing forms have a dedicated
 /// UI; constrained edits and other workflows retain their descriptor fields.
@@ -180,11 +180,18 @@ class LiveModuleScreenState extends State<LiveModuleScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(flexibleSpace: const HeaderSurface(), title: CareGridPageTitle(widget.title), actions: [
+          if (widget.module == 'food')
+            IconButton(
+              tooltip: 'Security Preferences',
+              icon: const Icon(Icons.security),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => AccountSecurityScreen(api: widget.api),
+              )),
+            ),
           IconButton(
               onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))
         ]),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          if (widget.module=='food') const DeliveryRoute(),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null)
             Text(_error!,
@@ -409,8 +416,10 @@ class _ActionScreenState extends State<_ActionScreen> {
         decoration: InputDecoration(
             labelText: label,
             hintText: kind == 'datetime' ? '2027-01-01T12:00:00Z' : null),
+        maxLines: name == 'reason' || name == 'note' ? 3 : 1,
+        maxLength: name == 'reason' || name == 'note' ? 500 : null,
         keyboardType: kind == 'number'
-            ? const TextInputType.numberWithOptions(decimal: true)
+            ? (widget.module == 'food' ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true))
             : TextInputType.text,
         validator: (v) {
           final requiredError = requiredValue(v);
@@ -442,6 +451,12 @@ class _ActionScreenState extends State<_ActionScreen> {
                   child: _field(field as Map)),
             if (widget.module == 'food' && widget.spec['action'] == 'cancel')
               const Text('Withdraw this offer? Existing collection records are retained.'),
+            if (widget.module == 'food' && widget.spec['action'] == 'suspend')
+              const Padding(padding: EdgeInsets.only(bottom: 12),
+                child: Text('Pause new requests, invitations and approvals. Existing approved pickups remain valid. You can resume before the deadline.')),
+            if (widget.module == 'food' && widget.spec['action'] == 'resume')
+              const Padding(padding: EdgeInsets.only(bottom: 12),
+                child: Text('Resume accepting requests for the remaining portions. The original collection deadline still applies.')),
             if ((widget.spec['fields'] as List).isEmpty)
               Text(widget.spec['action'] == 'delete'
                   ? 'Delete this submitted prescription and its file permanently?'

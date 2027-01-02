@@ -84,7 +84,7 @@ def stock_snapshot(listing):
 
     available = (
         0
-        if expired or listing.withdrawal_reason or listing.status in CLOSED_LISTINGS
+        if expired or listing.withdrawal_reason or listing.suspension_reason or listing.status in CLOSED_LISTINGS
         else remaining
     )
 
@@ -104,9 +104,10 @@ def sync_listing_status(listing):
 
     totals = stock_snapshot(listing)
 
+    # Keep the underlying stock state independent of the temporary pause.
     if totals["expired"]:
         listing.status = "expired"
-    elif totals["available"] > 0:
+    elif totals["offered"] > totals["reserved"] + totals["collected"]:
         listing.status = "available"
     elif totals["reserved"] > 0:
         listing.status = "approved"
@@ -269,6 +270,9 @@ def execute_stock_action(ctx, action, listing, data):
             if existing:
                 return existing
 
+        if listing.suspension_reason:
+            raise ValidationError("This listing is suspended. No new requests are allowed.")
+
         if quantity <= 0 or quantity > totals["available"]:
             raise ValidationError("Requested quantity exceeds available stock.")
 
@@ -326,6 +330,8 @@ def execute_stock_action(ctx, action, listing, data):
             raise ValidationError("Request is no longer pending.")
 
         if approving:
+            if listing.suspension_reason:
+                raise ValidationError("This listing is suspended. No new approvals are allowed.")
             if request.proposed_pickup_at and request.proposed_pickup_at <= now:
                 raise ValidationError("Proposed pickup time has passed.")
             totals = stock_snapshot(listing)

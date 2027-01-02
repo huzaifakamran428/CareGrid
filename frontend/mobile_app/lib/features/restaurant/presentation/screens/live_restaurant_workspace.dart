@@ -6,6 +6,7 @@ import '../../../../core/network/mobile_api.dart';
 import '../../../../core/widgets/caregrid_brand.dart';
 import '../../../live_services/presentation/screens/live_services_screen.dart';
 import 'food_listing_form.dart';
+import '../../../auth/presentation/screens/account_security_screen.dart';
 
 /// The restaurant's live, tenant-scoped food records (never demo counters).
 class RestaurantListing {
@@ -28,7 +29,9 @@ class RestaurantListing {
   int get pending => amount('Pending requests');
   int get collected => amount('Collected portions');
   int get missed => amount('Missed pickups awaiting closure');
-  bool get isOpen => !const {'expired', 'withdrawn', 'cancelled', 'distributed'}.contains(status);
+  bool get isSuspended => status == 'suspended';
+  bool get isClosed => const {'expired', 'withdrawn', 'cancelled', 'distributed'}.contains(status);
+  bool get isOpen => !isClosed && !isSuspended;
   bool get hasPickup => pending > 0 || reserved > 0 || missed > 0 || bookings.isNotEmpty;
   bool get needsAttention => missed > 0 || actions.any((a) =>
       const {'approve', 'reject', 'missed'}.contains(a['action']));
@@ -140,6 +143,10 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
     }
   }
 
+  void _security() => Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => AccountSecurityScreen(api: widget.api),
+  ));
+
   void _module(String module, String title) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
         LiveModuleScreen(api: widget.api, module: module, title: title)));
@@ -179,6 +186,7 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
   List<Widget> _overview() {
     final open = _listings.where((listing) => listing.isOpen && listing.available > 0).length;
     final attention = _listings.where((listing) => listing.needsAttention).toList();
+    final suspended = _listings.where((listing) => listing.isSuspended).length;
     return [
       Text('Restaurant dashboard', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 6),
@@ -216,6 +224,14 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
           const SizedBox(width: 10),
           _metric('Listings needing review', '${attention.length}', Icons.pending_actions_outlined),
         ]),
+        if (suspended > 0) OutlinedButton.icon(
+          icon: const Icon(Icons.pause_circle_outline),
+          label: Text('Suspended listings ($suspended)'),
+          onPressed: () {
+            _searchController.clear();
+            setState(() { _filter = 'Suspended'; _search = ''; _tab = 1; });
+          },
+        ),
         if (_listings.length >= 100) const Padding(
           padding: EdgeInsets.only(top: 7),
           child: Text('Counts reflect the latest 100 listings returned by CareGrid.'),
@@ -285,7 +301,8 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
     final query = _search.trim().toLowerCase();
     final items = _listings.where((listing) {
       if (_filter == 'Open' && !listing.isOpen) return false;
-      if (_filter == 'Closed' && listing.isOpen) return false;
+      if (_filter == 'Suspended' && !listing.isSuspended) return false;
+      if (_filter == 'Closed' && !listing.isClosed) return false;
       return query.isEmpty || '${listing.title} ${listing.details['Food type'] ?? ''}'.toLowerCase().contains(query);
     }).toList();
     return [
@@ -304,7 +321,7 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
       ),
       const SizedBox(height: 8),
       Wrap(spacing: 8, children: [
-        for (final filter in ['All', 'Open', 'Closed'])
+        for (final filter in ['All', 'Open', 'Suspended', 'Closed'])
           ChoiceChip(label: Text(filter), selected: _filter == filter,
             onSelected: (_) => setState(() => _filter = filter)),
       ]),
@@ -337,6 +354,14 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
   List<Widget> _profilePage() => [
     Text('Restaurant account', style: Theme.of(context).textTheme.headlineMedium),
     const SizedBox(height: 14),
+    Card(elevation: 0, child: ListTile(
+      leading: const Icon(Icons.security, color: CareGridPalette.primary),
+      title: const Text('Security Preferences'),
+      subtitle: const Text('Email, two-step verification and Google sign-in'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: _security,
+    )),
+    const SizedBox(height: 10),
     Card(
       elevation: 0,
       child: Column(children: [
@@ -385,6 +410,7 @@ class _LiveRestaurantWorkspaceState extends State<LiveRestaurantWorkspace> {
         title: const CareGridBrandStrip(compact: true, inverse: false),
         actions: [
           IconButton(tooltip: 'Refresh', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: 'Security Preferences', onPressed: _security, icon: const Icon(Icons.security)),
           IconButton(tooltip: 'Notifications', onPressed: () => _module('notifications', 'Notifications'),
               icon: const Icon(Icons.notifications_none_rounded)),
         ],
@@ -431,15 +457,16 @@ class _Status extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final positive = const {'available', 'approved', 'collected', 'distributed'}.contains(status);
+    final suspended = status == 'suspended';
     final text = status.isEmpty ? 'Unknown' : status[0].toUpperCase() + status.substring(1).replaceAll('_', ' ');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: positive ? CareGridPalette.paleMint : CareGridPalette.paleNeutral,
+        color: suspended ? CareGridPalette.goldTint : positive ? CareGridPalette.paleMint : CareGridPalette.paleNeutral,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(text, style: TextStyle(
-        color: positive ? CareGridPalette.primaryDeep : CareGridPalette.secondaryText,
+        color: suspended ? CareGridPalette.goldDeep : positive ? CareGridPalette.primaryDeep : CareGridPalette.secondaryText,
         fontWeight: FontWeight.w700, fontSize: 12,
       )),
     );
@@ -494,8 +521,8 @@ class _RestaurantListingDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pickup = listing.details['Pickup'] ?? '';
-    final management = listing.actions.where((a) => const {'edit', 'cancel'}.contains(a['action']));
-    final bookings = listing.actions.where((a) => !const {'edit', 'cancel'}.contains(a['action']));
+    final management = listing.actions.where((a) => const {'edit', 'cancel', 'suspend', 'resume'}.contains(a['action']));
+    final bookings = listing.actions.where((a) => !const {'edit', 'cancel', 'suspend', 'resume'}.contains(a['action']));
     return Scaffold(
       appBar: AppBar(title: const CareGridPageTitle('Food listing details')),
       body: ListView(
@@ -504,6 +531,28 @@ class _RestaurantListingDetail extends StatelessWidget {
           Text(listing.title, style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 6),
           Align(alignment: Alignment.centerLeft, child: _Status(status: listing.status)),
+          if (listing.isSuspended) ...[
+            const SizedBox(height: 12),
+            const Text('New requests and approvals are paused. Existing approved pickups remain valid.'),
+          ],
+          if (management.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text('Manage this listing', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final action in management)
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton.icon(
+                onPressed: () => _action(context, action),
+                icon: Icon(switch (action['action']) {
+                  'suspend' => Icons.pause_circle_outline,
+                  'resume' => Icons.play_circle_outline,
+                  'cancel' => Icons.remove_circle_outline,
+                  _ => Icons.edit_outlined,
+                }),
+                style: action['action'] == 'cancel'
+                    ? OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error) : null,
+                label: Text(action['label'].toString()),
+              )),
+          ],
           const SizedBox(height: 14),
           Card(
             elevation: 0,
@@ -512,7 +561,7 @@ class _RestaurantListingDetail extends StatelessWidget {
                 Text('Stock and food', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
                 _StockSummary(listing: listing),
-                for (final key in ['Quantity', 'Food type', 'Description', 'Withdrawal reason'])
+                for (final key in ['Quantity', 'Food type', 'Description', 'Suspension reason', 'Withdrawal reason'])
                   if ((listing.details[key] ?? '').isNotEmpty) ...[
                     const SizedBox(height: 10), Text(key, style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text(listing.details[key]!),
@@ -558,15 +607,6 @@ class _RestaurantListingDetail extends StatelessWidget {
             const SizedBox(height: 10),
             for (final action in bookings)
               Padding(padding: const EdgeInsets.only(bottom: 8), child: FilledButton(
-                onPressed: () => _action(context, action), child: Text(action['label'].toString()),
-              )),
-          ],
-          if (management.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            Text('Manage this listing', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final action in management)
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton(
                 onPressed: () => _action(context, action), child: Text(action['label'].toString()),
               )),
           ],

@@ -122,6 +122,12 @@ def load(ctx, assignment_id=None):
                 quantity_only = bool(pending_options or invitation_options or approved_options or totals['collected'])
                 actions.append(form('edit', 'Update quantity' if quantity_only else 'Update listing',
                                     listing_fields(obj, quantity_only=quantity_only)))
+                if obj.suspension_reason:
+                    actions.append(form('resume', 'Resume listing', [version]))
+                else:
+                    actions.append(form('suspend', 'Suspend listing', [
+                        field('reason', 'Suspension reason'), version,
+                    ]))
             if active and not pending_options and not invitation_options and not approved_options:
                 actions.append(form('cancel', 'Withdraw listing', [
                     field('reason', 'Withdrawal reason'), version,
@@ -224,13 +230,19 @@ def load(ctx, assignment_id=None):
         rows.append(record(obj,obj.title,{'Quantity':f'{obj.quantity} {obj.unit}',
             'Food type':obj.food_type, 'Description':obj.description, 'Pickup starts (PKT)':obj.pickup_from.astimezone(LOCAL).strftime('%d %b %Y %H:%M') if obj.pickup_from else 'Immediately',
             'Withdrawal reason':obj.withdrawal_reason,
+            'Suspension reason':obj.suspension_reason,
             'Offered portions':totals['offered'],
             'Pending requests':totals['pending'],
             'Reserved portions':totals['reserved'],
             'Missed pickups awaiting closure':len(approved_options) if not active else 0,
             'Collected portions':totals['collected'],
             'Available portions':totals['available'],'Pickup':obj.pickup_address,'Deadline (PKT)':obj.expires_at.astimezone(LOCAL).strftime('%d %b %Y %H:%M'),'Restaurant':obj.restaurant.get_full_name() or obj.restaurant.get_username(),'Assigned quantity':obj.allocations.aggregate(total=Sum('quantity'))['total'] or 0,
-            **(booking_details(obj) if ctx.role in ('restaurant', 'ngo', 'admin') else {}),'Status':('withdrawn' if obj.withdrawal_reason else ('expired' if obj.status in ('available','approved') and not active else obj.status))},actions))
+            **(booking_details(obj) if ctx.role in ('restaurant', 'ngo', 'admin') else {}),'Status':(
+                'withdrawn' if obj.withdrawal_reason else
+                'expired' if (obj.status in ('available','approved') or obj.suspension_reason) and not active and obj.status not in ('cancelled','distributed') else
+                'suspended' if obj.suspension_reason and obj.status in EDITABLE_STATES and active else
+                obj.status
+            )},actions))
     return page('Food redistribution',forms,rows,'List surplus food and coordinate collection within your NGO.')
 
 @transaction.atomic
@@ -245,7 +257,7 @@ def perform(ctx,action,pk,data,files):
                 raise ValidationError('Renew your NGO session.')
         obj=get(listings(ctx).select_related(None),pk,lock=True)
         active=obj.expires_at>timezone.now()
-        if action in ('cancel', 'edit'):
+        if action in ('cancel', 'edit', 'suspend', 'resume'):
             return change(ctx, obj, action, data)
         elif action in STOCK_ACTIONS:
             return execute_stock_action(ctx, action, obj, data)
