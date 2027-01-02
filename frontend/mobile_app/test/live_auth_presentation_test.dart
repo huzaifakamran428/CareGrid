@@ -15,7 +15,7 @@ void main() {
     bool? remember;
     await tester.pumpWidget(MaterialApp(theme: CareGridTheme.light, home: UnifiedAuthScreen(
       onAuthenticated: (_) {},
-      onLiveSignIn: (_, _, _) async {},
+      onLiveSignIn: (email, password, remember) async {},
       onGoogleSignIn: (value) async { remember = value; },
     )));
     await tester.pumpAndSettle();
@@ -42,7 +42,7 @@ void main() {
 
   testWidgets('Google sign-in stays hidden when not configured', (tester) async {
     await tester.pumpWidget(MaterialApp(theme: CareGridTheme.light, home: UnifiedAuthScreen(
-      onAuthenticated: (_) {}, onLiveSignIn: (_, _, _) async {},
+      onAuthenticated: (_) {}, onLiveSignIn: (email, password, remember) async {},
     )));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('google-sign-in')), findsNothing);

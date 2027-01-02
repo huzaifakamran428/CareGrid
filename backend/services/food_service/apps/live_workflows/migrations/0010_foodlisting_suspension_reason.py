@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [('food_live', '0008_restaurant_listing_lifecycle')]
+    dependencies = [('food_live', '0009_collectionrequest_direction_and_more')]
 
     operations = [
         migrations.AddField(
