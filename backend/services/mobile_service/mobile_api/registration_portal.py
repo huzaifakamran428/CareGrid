@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Prefetch
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
@@ -166,6 +167,10 @@ def gateway(request, security_only=False):
     return begin_sign_in(request,user,ctx,security_only=security_only)
 
 
+# Only fixed section names may cross the authentication boundary.
+OFFICER_SECTIONS = frozenset({"food", "notifications", "eligibility", "planner", "subsidies"})
+
+
 def complete_sign_in(request,user,*,security_only=False):
     from .account_security import profile, SecurityError
     target = "security_preferences" if security_only and mobile_security_allowed(user) else (destination(user) if not security_only else None)
@@ -184,8 +189,12 @@ def complete_sign_in(request,user,*,security_only=False):
     if is_system_admin(user):
         mark_workspace(request)
     app = ngo_for_user(user)
+    section = request.session.pop("cg_officer_section", None)
     if app:
         request.session["cg_membership_version"] = app.membership_access_version
+        if target == "registration_account" and app.full_access and section in OFFICER_SECTIONS:
+            if section not in {"eligibility", "planner"} or NgoAdministrator.objects.filter(ngo=app, user=user).exists():
+                return redirect(reverse(target) + "?section=" + section)
     return redirect(target)
 
 
@@ -220,6 +229,10 @@ def begin_sign_in(request,user,ctx=None,google_sub=None,*,security_only=False):
 @never_cache
 def account(request):
     if not request.user.is_authenticated:
+        section = request.GET.get("section")
+        request.session.pop("cg_officer_section", None)
+        if section in OFFICER_SECTIONS:
+            request.session["cg_officer_section"] = section
         return redirect("web_login")
     if is_system_admin(request.user):
         return HttpResponseForbidden("Use an NGO Admin or Membership Admin account.")
